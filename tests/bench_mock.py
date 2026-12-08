@@ -72,6 +72,9 @@ local rows = NS.Rank()
 print("rank rows: " .. #rows)
 line("Rank (crafts, alts, sub-crafts)", ms(function() NS.Rank() end, 3))
 line("RankFlips", ms(function() NS.RankFlips() end, 3))
+s.matsInBags = true
+line("Rank with Mats in bags on", ms(function() NS.Rank() end, 3))
+s.matsInBags = false
 -- main window
 if not CraftRankFrame then NS.ToggleUI() end
 CraftRankFrame:Show()

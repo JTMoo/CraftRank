@@ -15,6 +15,7 @@ local OPTIONS = {
   { type = "check", key = "tooltipLines", label = "CraftRank lines on item tooltips" },
   { type = "check", key = "useAlts", label = "Use alts' recipes (same realm)" },
   { type = "check", key = "hideRare", label = "Hide rarely seen items" },
+  { type = "check", key = "matsInBags", label = "Only crafts I can make from my bags and bank" },
   { type = "number", key = "minSeen", label = "Rarely seen means fewer sightings than", min = 1, max = 999 },
   { type = "number", key = "maxDepth", label = "Sub-craft depth (how many crafts deep)", min = 1, max = 6 },
 }

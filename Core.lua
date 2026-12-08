@@ -16,6 +16,7 @@ local defaults = {
     profFilter = "",    -- profession shown in Crafts mode, "" = all
     mode = "crafts",   -- "crafts" | "flips"
     announceFlips = true,
+    matsInBags = false, -- only crafts you can make once from bags and bank
     hideRare = false,  -- hide items the price source has seen fewer than minSeen times
     minSeen = 5,
     maxDepth = 4,

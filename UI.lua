@@ -26,7 +26,7 @@ local fmtCount = ns.FormatCount
 local function seenText(d)
   if d.seen == nil then return "|cff808080-|r" end
   local color = d.seen < (ns.db.settings.minSeen or 5) and "|cffff8040" or "|cffffffff"
-  return color .. fmtCount(d.seen) .. "|r"
+  return color .. fmtCount(d.seen) .. "|r" .. (d.risky and " |cffff9933?|r" or "")
 end
 
 -- Tooltip line about how reliable the AH price is.
@@ -38,6 +38,9 @@ local function addSeenLine(d)
     GameTooltip:AddDoubleLine("Seen on AH", fmtCount(d.seen) .. "x", 1, 0.82, 0, 1, 1, 1)
     if d.seen < (ns.db.settings.minSeen or 5) then
       GameTooltip:AddLine("Rarely seen: the market value may be unreliable.", 1, 0.5, 0.25, true)
+    end
+    if d.risky then
+      GameTooltip:AddLine(("Risky price (?): the AH price is about %dx what a vendor pays and few sales were seen. It may be a single overpriced listing."):format(math.floor(d.risky + 0.5)), 1, 0.6, 0.2, true)
     end
   end
 end
@@ -258,7 +261,7 @@ local function countPriced(list, limit)
 end
 
 -- Step checklist for an empty list. Returns the text.
-local function onboardingText(flips, raw, skipped, hidden)
+local function onboardingText(flips, raw, skipped, hidden, missing)
   local steps, allDone = {}, true
   local function step(done, text)
     steps[#steps + 1] = (done and "|cff40ff40Done|r   " or "|cffffd100To do|r   ") .. text
@@ -307,6 +310,8 @@ local function onboardingText(flips, raw, skipped, hidden)
     elseif skipped > 0 then
       why = ("%d %s skipped because a price is missing. Scan the AH for those items."):format(skipped,
         flips and "items were" or "recipes were")
+    elseif (missing or 0) > 0 then
+      why = ("No craft can be made from your bags and bank (%d need more materials). Untick Mats in bags to see them."):format(missing)
     elseif hidden > 0 then why = ("%d hidden as rarely seen. Untick Hide rarely seen to show them."):format(hidden)
     elseif ns.db.settings.onlyProfitable then why = "Nothing profitable right now. Untick Only profitable to see everything."
     else why = "Nothing to show yet." end
@@ -354,9 +359,9 @@ function ns.RefreshUI(keepPrices)
   if not frame or not frame:IsShown() then cache = nil; return end
   keepPrices = keepPrices and ns.Prices.CacheAge() < 60
   local flips = ns.db.settings.mode == "flips"
-  local rows, skipped, hidden
-  if flips then rows, skipped, hidden = ns.RankFlips(nil, keepPrices) else rows, skipped, hidden = ns.Rank(keepPrices) end
-  cache = { flips = flips, rows = rows, skipped = skipped, hidden = hidden, sortSig = sortSig() }
+  local rows, skipped, hidden, missing
+  if flips then rows, skipped, hidden = ns.RankFlips(nil, keepPrices) else rows, skipped, hidden, missing = ns.Rank(keepPrices) end
+  cache = { flips = flips, rows = rows, skipped = skipped, hidden = hidden, missing = missing or 0, sortSig = sortSig() }
   refilter()
 end
 
@@ -372,7 +377,7 @@ end
 function refilter()
   local s = ns.db.settings
   for _, cb in ipairs(checks) do cb:SetChecked(s[cb.key] and true or false) end
-  local flips, skipped, hidden = cache.flips, cache.skipped, cache.hidden
+  local flips, skipped, hidden, missing = cache.flips, cache.skipped, cache.hidden, cache.missing
   if cache.sortSig ~= sortSig() then
     ns.SortRows(cache.rows)
     cache.sortSig = sortSig()
@@ -401,7 +406,7 @@ function refilter()
   render()
   if not flips then ns.UpdateShoppingList(data) end
   if #data == 0 then
-    emptyText:SetText(onboardingText(flips, raw, skipped, hidden))
+    emptyText:SetText(onboardingText(flips, raw, skipped, hidden, missing))
     emptyText:Show()
     statusText:SetText(flips and "No vendor flips to show." or "No crafts to show.")
     return
@@ -416,6 +421,7 @@ function refilter()
   end
   if skipped > 0 then parts[#parts + 1] = ("%d skipped (no price)"):format(skipped) end
   if hidden > 0 then parts[#parts + 1] = ("%d hidden (rarely seen)"):format(hidden) end
+  if missing > 0 then parts[#parts + 1] = ("%d need more materials"):format(missing) end
   if ns.lastScan and not flips then parts[#parts + 1] = "last scan " .. ns.lastScan end
   if flips then
     parts[#parts + 1] = "vendor data " .. (ns.VendorDB.HasLive() and "TylesserData (live)" or (ns.vendorDB.built or "bundled"))
@@ -580,6 +586,7 @@ local function build()
   craftOnly[#craftOnly + 1] = makeCheck(frame, "Include unlearned", "includeUnlearned", 245)
   frame.rareLabel = makeCheck(frame, "", "hideRare", 380).label
   craftOnly[#craftOnly + 1] = makeCheck(frame, "Use alts' recipes", "useAlts", 385, -54)
+  craftOnly[#craftOnly + 1] = makeCheck(frame, "Mats in bags", "matsInBags", 520, -54)
 
   local modeBtn = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
   modeBtn:SetSize(140, 22)
@@ -681,8 +688,18 @@ local function build()
 
   -- Item names load lazily; redraw once they arrive.
   local pending = false
+  local bagPending = false
   frame:RegisterEvent("GET_ITEM_INFO_RECEIVED")
-  ns.OnScript(frame, "OnEvent", function()
+  frame:RegisterEvent("BAG_UPDATE_DELAYED")
+  ns.OnScript(frame, "OnEvent", function(_, event)
+    if event == "BAG_UPDATE_DELAYED" then
+      -- Only matters for the Mats in bags filter; one refresh per burst, prices untouched.
+      if ns.db.settings.matsInBags and frame:IsShown() and not bagPending and ns.db.settings.mode ~= "flips" then
+        bagPending = true
+        ns.After(1, function() bagPending = false; if frame:IsShown() then ns.RefreshUI(true) end end, "bag refresh")
+      end
+      return
+    end
     if pending or not frame:IsShown() then return end
     pending = true
     ns.After(0.3, function() pending = false; if frame:IsShown() then render() end end)

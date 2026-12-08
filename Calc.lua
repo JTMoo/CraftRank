@@ -152,6 +152,15 @@ function ns.SortRows(rows)
 end
 
 -- True when the price source has a seen count below the user's limit (unknown counts never hide).
+-- A price far above what a vendor pays, backed by few sightings, is often one lonely listing.
+-- Returns how many times the AH price exceeds the vendor sell price, or nil when it looks fine.
+local RISKY_RATIO = 10
+local function riskyRatio(itemID, ah, seen)
+  if not (ah and seen and seen < (ns.db.settings.minSeen or 5)) then return end
+  local vs = ns.Prices.VendorSell(itemID)
+  if vs and vs > 0 and ah > vs * RISKY_RATIO then return ah / vs end
+end
+
 local function tooRare(seen)
   local s = ns.db.settings
   return s.hideRare and seen ~= nil and seen < (s.minSeen or 5)
@@ -170,7 +179,7 @@ local function evalRecipe(run, recipeID, e)
   if not (cost and net and cost.total > 0) then return end
   local profit = net - cost.total
   cost.recipeID, cost.crafters, cost.mine = recipeID, e.crafters, e.mine
-  return {
+  local row = {
     kind = "craft", itemID = r.output, costTotal = cost.total, profession = r.profession,
     col3 = r.profession .. ((e.learned and not e.mine) and " (Alt)" or ""),
     crafters = e.crafters, mine = e.mine, cd = r.cd,
@@ -178,19 +187,24 @@ local function evalRecipe(run, recipeID, e)
     seen = via == "AH" and ns.Prices.AHSeen(r.output) or nil,
     profit = profit, margin = profit / cost.total, yield = y,
   }
+  row.risky = via == "AH" and riskyRatio(r.output, ah, row.seen) or nil
+  return row
 end
 
 ns.NewRun = newRun
 ns.EvalRecipe = evalRecipe
 
+local canMakeNow -- needs expandTree, defined further down
+
 -- Builds the ranked list. Returns rows, number of recipes skipped for missing prices,
--- number hidden as rarely seen. Prices are looked up fresh unless keepPrices is set (then the
+-- number hidden as rarely seen, number hidden because their materials are not in your bags. Prices are looked up fresh unless keepPrices is set (then the
 -- price cache of a recent run is reused, which saves the price addon calls).
 function ns.Rank(keepPrices)
   if not keepPrices then ns.Prices.ClearCache() end
   local s = ns.db.settings
   local run = newRun()
-  local rows, skipped, hidden = {}, 0, 0
+  local rows, skipped, hidden, missing = {}, 0, 0, 0
+  local counts = {}
 
   for recipeID, e in pairs(run.pool) do
     if e.learned or s.includeUnlearned then
@@ -201,6 +215,8 @@ function ns.Rank(keepPrices)
         -- not shown
       elseif tooRare(row.seen) then
         hidden = hidden + 1
+      elseif s.matsInBags and not canMakeNow(row, counts) then
+        missing = missing + 1
       else
         rows[#rows + 1] = row
       end
@@ -208,7 +224,7 @@ function ns.Rank(keepPrices)
   end
 
   ns.SortRows(rows)
-  return rows, skipped, hidden
+  return rows, skipped, hidden, missing
 end
 
 -- How many of an item you own (bags and bank). 0 when the API is unavailable.
@@ -274,6 +290,20 @@ local function expandTree(parts, crafts, have)
     return a.itemID < b.itemID
   end)
   return mats, steps
+end
+
+-- True when one craft of the row can be made from what is in bags and bank, using the same
+-- cheapest-source tree as the shopping list (sub-crafts included, owned intermediates count).
+function canMakeNow(row, counts)
+  local function have(id)
+    local n = counts[id]
+    if n == nil then n = ownedCount(id); counts[id] = n end
+    return n
+  end
+  for _, m in ipairs((expandTree(row.cost.parts, 1, have))) do
+    if m.buy > 0 then return false end
+  end
+  return true
 end
 
 -- Splits a shopping list into the order you would do it in:
@@ -450,6 +480,7 @@ function ns.RankFlips(only, keepPrices)
           kind = "flip", itemID = itemID, vendor = v, where = where,
           col3 = where[1] and where[1].name or "?", costTotal = v.unit, seen = seen,
           net = net, via = "AH", profit = profit, margin = profit / v.unit, yield = 1,
+          risky = riskyRatio(itemID, ah, seen),
         }
       end
     elseif v then
