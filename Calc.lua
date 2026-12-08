@@ -504,9 +504,33 @@ local function mergeVendors(vmats, add)
   for _, e in ipairs(open) do add(nil, e.m) end
 end
 
-local function buildGroups(mats, steps)
+-- The "Learn first" entry for a craft nobody on your realm has learned: how to get the recipe.
+-- { recipe = true, name, itemID, kind = "vendor"|"ah"|"trainer"|"unknown", cost, plain, acq, need, have, buy, done,
+--   mat = the vendor purchase when the recipe item comes from a vendor (it joins the vendor stops) }
+local function learnEntry(row)
+  local r = row.recipe
+  if row.kind ~= "craft" or type(r) ~= "table" or r.learned ~= false then return end
+  local acq = ns.RecipeAcquire(row.recipeID, r)
+  local best = acq.best
+  local L = { recipe = true, recipeID = row.recipeID, name = r.name or "?", itemID = acq.itemID, acq = acq,
+              kind = best and best.kind or "unknown", cost = acq.cost, plain = acq.plain, profession = r.profession,
+              need = 0, have = 0, buy = 0 }
+  if acq.itemID and (L.kind == "vendor" or L.kind == "ah") then
+    L.need, L.have = 1, ownedCount(acq.itemID)
+    L.done = L.have >= 1 -- the recipe item is already in your bags: just use it
+    L.buy = L.done and 0 or 1
+    if L.kind == "vendor" and L.buy > 0 then
+      L.mat = { itemID = acq.itemID, need = 1, have = 0, buy = 1, unit = acq.cost, cost = acq.cost, source = "Vendor",
+                recipe = true, where = ns.VendorDB.Where(best.info) }
+    end
+  end
+  return L
+end
+
+local function buildGroups(mats, steps, learn)
   local ah, vendors, order, unknown, owned = { kind = "ah", title = "Auction house", cost = 0, items = {} }, {}, {}, nil, {}
   local vmats = {}
+  if learn and learn.mat then vmats[1] = { m = learn.mat, cands = vendorCandidates(learn.mat) } end
   for _, m in ipairs(mats) do
     if m.buy <= 0 then
       if m.need > 0 then owned[#owned + 1] = m end
@@ -547,6 +571,7 @@ local function buildGroups(mats, steps)
   if unknown then order[#order + 1] = unknown end
 
   local groups = {}
+  if learn then groups[1] = { kind = "learn", title = "Learn first", items = { learn } } end
   if #ah.items > 0 then groups[#groups + 1] = ah end
   for _, g in ipairs(order) do groups[#groups + 1] = g end
   if #steps > 0 then
@@ -587,8 +612,12 @@ function ns.ShoppingList(row, crafts)
   end
   for _, m in ipairs(allMats) do totalCost = totalCost + m.cost end
   local revenue = row.net * crafts
-  return { row = row, crafts = crafts, makes = row.yield * crafts, mats = mats, steps = steps,
-           groups = buildGroups(mats, steps), buyCost = buyCost, totalCost = totalCost, revenue = revenue, profit = revenue - totalCost }
+  local learn = learnEntry(row)
+  -- The recipe is a one-time cost: reported next to the totals, never part of the profit.
+  local recipeCost = learn and not learn.done and learn.cost or nil
+  return { row = row, crafts = crafts, makes = row.yield * crafts, mats = mats, steps = steps, learn = learn,
+           groups = buildGroups(mats, steps, learn), buyCost = buyCost, totalCost = totalCost, revenue = revenue, profit = revenue - totalCost,
+           recipeCost = recipeCost, payoff = ns.PaysOffAfter(recipeCost, row.profit) }
 end
 
 -- "3h 20m", "2d 4h", "5m", "under 1m".
@@ -640,7 +669,12 @@ function ns.PrintShoppingList(list)
       ns.Print(g.title)
     end
     for _, e in ipairs(g.items) do
-      if g.kind == "craft" then
+      if g.kind == "learn" then
+        local how = e.done and "the recipe item is in your bags"
+          or (e.cost and (ns.DescribeAcquire(e.acq.best) .. ", " .. ns.Money(e.cost)) or "price unknown")
+        ns.Print(("  learn %s: %s"):format(e.name, how))
+        if e.plain and e.plain ~= "" then ns.Print("    " .. e.plain:gsub("\n", ", ")) end
+      elseif g.kind == "craft" then
         local who = (not e.mine and e.crafters and e.crafters[1]) and (" by " .. table.concat(e.crafters, "/")) or ""
         ns.Print(("  craft%s %s x %s (%d batch%s, have %s of %s)"):format(who, ns.FormatCount(e.output),
           ns.ItemName(e.itemID), e.batches, e.batches == 1 and "" or "es", ns.FormatCount(e.have), ns.FormatCount(e.need)))
@@ -654,6 +688,10 @@ function ns.PrintShoppingList(list)
   end
   ns.Print(("Buy now %s. All materials at market %s. Sells for %s. Profit %s."):format(
     ns.Money(list.buyCost), ns.Money(list.totalCost), ns.Money(list.revenue), ns.Money(list.profit)))
+  if list.recipeCost then
+    ns.Print(("Plus the recipe %s (not in the profit above)%s."):format(ns.Money(list.recipeCost),
+      list.payoff and (", pays off after " .. list.payoff .. " craft" .. (list.payoff == 1 and "" or "s")) or ""))
+  end
 end
 
 -- Short buying advice for a flip row: the stock when you saw it, else half the sightings (at most 20).

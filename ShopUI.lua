@@ -60,6 +60,10 @@ local function pendingAH()
   for _, g in ipairs(list and list.groups or {}) do
     if g.kind == "ah" then
       for _, m in ipairs(g.items) do if not m.done and m.buy > 0 then out[#out + 1] = m end end
+    elseif g.kind == "learn" then -- a recipe bought at the auction house is searched like any other line
+      for _, m in ipairs(g.items) do
+        if m.kind == "ah" and m.itemID and not m.done and m.buy > 0 then out[#out + 1] = m end
+      end
     end
   end
   return out
@@ -148,7 +152,33 @@ function ns.RouteMerchantShown()
   updateRouteButton()
 end
 
+-- Tooltip of the "Learn first" line: where the recipe comes from and what it costs.
+local function showLearnTooltip(line, L)
+  GameTooltip:SetOwner(line, "ANCHOR_RIGHT")
+  GameTooltip:AddLine("Learn: " .. L.name, 1, 0.82, 0)
+  if L.plain and L.plain ~= "" then GameTooltip:AddLine(L.plain:gsub("\n", ", "), 0.7, 0.9, 1, true) end
+  if L.done then
+    GameTooltip:AddLine("The recipe item is in your bags: use it to learn the craft.", 0.4, 1, 0.4, true)
+  elseif L.cost then
+    GameTooltip:AddDoubleLine("Recipe cost", ns.Money(L.cost) .. " (" .. ns.DescribeAcquire(L.acq.best) .. ")", 1, 0.82, 0, 1, 1, 1)
+    if list and list.payoff then
+      GameTooltip:AddLine(("Pays off after %d craft%s."):format(list.payoff, list.payoff == 1 and "" or "s"), 0.4, 1, 0.4)
+    end
+  else
+    GameTooltip:AddLine("No gold price known for this recipe (drop, quest or not sold).", 0.7, 0.7, 0.7, true)
+  end
+  if L.kind == "trainer" then
+    GameTooltip:AddLine(("Any %s trainer teaches it."):format(L.profession or "profession"), 0.7, 0.7, 0.7, true)
+  elseif L.kind == "ah" and not L.done and ns.AH.IsOpen() then
+    GameTooltip:AddLine("Click: search the auction house", 0.4, 1, 0.4)
+  elseif L.kind == "vendor" and not L.done then
+    GameTooltip:AddLine("The vendor is one of the stops below (Pin route).", 0.4, 1, 0.4, true)
+  end
+  GameTooltip:Show()
+end
+
 local function showLineTooltip(line)
+  if line.learn then return showLearnTooltip(line, line.learn) end
   local g = line.group
   if g then
     GameTooltip:SetOwner(line, "ANCHOR_RIGHT")
@@ -203,20 +233,40 @@ local function render()
   local shown = #entries > LINES and LINES - 1 or #entries
   for i = 1, LINES do
     local line, e = lineFrames[i], entries[i]
-    line.mat, line.step, line.group, line.pinTarget, line.searchItem = nil, nil, nil, nil, nil
+    line.mat, line.step, line.group, line.pinTarget, line.searchItem, line.learn = nil, nil, nil, nil, nil, nil
     local c = line.cells
     if i <= shown and e then
       if e.group then
         local g = e.group
         line.group = g
         line.pinTarget = g.where
-        local color = g.kind == "vendor" and "|cffffd100" or g.kind == "craft" and "|cff66ccff" or "|cffffffff"
+        local color = g.kind == "vendor" and "|cffffd100" or (g.kind == "craft" or g.kind == "learn") and "|cff66ccff" or "|cffffffff"
         if g.kind == "owned" then color = "|cff808080" end
         c.item:SetText(color .. g.title .. "|r")
         c.need:SetText(""); c.have:SetText(""); c.buy:SetText("")
         local place = ns.VendorDB.Place(g.where, " ")
         c.source:SetText(place and ("|cffb0b0b0" .. place .. "|r") or "")
         c.cost:SetText(g.cost and ns.Money(g.cost) or "")
+      elseif e.mat and e.mat.acq then
+        -- "Learn first": the recipe of an unlearned craft
+        local m = e.mat
+        line.mat, line.learn = m, m
+        local searchable = m.kind == "ah" and m.itemID and not m.done and m.buy > 0
+        if searchable then line.searchItem = m.itemID end
+        local w = m.mat and m.mat.where and m.mat.where[1]
+        line.pinTarget = w or nil
+        c.item:SetText(("   %s|cff66ccffLearn: %s|r"):format(m.done and CHECK or "", m.name))
+        c.need:SetText(m.need > 0 and "1" or "")
+        c.have:SetText(m.need > 0 and (m.have > 0 and ("|cff40ff40" .. m.have .. "|r") or "0") or "")
+        c.buy:SetText(m.need > 0 and (m.buy > 0 and "1" or "|cff808080-|r") or "")
+        local src
+        if m.done then src = "in your bags"
+        elseif m.kind == "ah" then src = searchable and ns.AH.IsOpen() and "|cff66ff66Search|r" or "Auction house"
+        elseif m.kind == "vendor" then src = w and w.name or "Vendor"
+        elseif m.kind == "trainer" then src = "Any " .. (m.profession or "") .. " trainer"
+        else src = ((m.plain or ""):match("^[^\n]+") or "see tooltip") end
+        c.source:SetText(src)
+        c.cost:SetText(m.cost and not m.done and ns.Money(m.cost) or "|cff808080-|r")
       elseif e.mat then
         local m = e.mat
         line.mat = m
@@ -257,6 +307,19 @@ local function render()
   panel.tTotal:SetText(ns.Money(list.totalCost))
   panel.tSell:SetText(ns.Money(list.revenue))
   panel.tProfit:SetText(ns.Money(list.profit))
+  -- The recipe is a one-time cost, kept out of the profit above.
+  local L = list.learn
+  panel.tRecipeLabel:SetShown(L ~= nil)
+  panel.tRecipe:SetShown(L ~= nil)
+  if L then
+    local text
+    if L.done then text = "in your bags"
+    elseif list.recipeCost then
+      text = ns.Money(list.recipeCost)
+      if list.payoff then text = text .. (", pays off after %d craft%s"):format(list.payoff, list.payoff == 1 and "" or "s") end
+    else text = "price unknown, see Learn first" end
+    panel.tRecipe:SetText(text)
+  end
   updateRouteButton()
 end
 
@@ -274,7 +337,7 @@ local function build(parent)
   local width = 20
   for _, c in ipairs(COLS) do width = width + c.w end
   panel = CreateFrame("Frame", "CraftRankShopFrame", parent, "BasicFrameTemplateWithInset")
-  panel:SetSize(width + 4, 150 + LINES * LINE_H + 70)
+  panel:SetSize(width + 4, 150 + LINES * LINE_H + 84)
   panel:SetPoint("TOPLEFT", parent, "TOPRIGHT", 2, 0)
   panel:SetFrameStrata("HIGH")
   panel:EnableMouse(true)
@@ -371,7 +434,7 @@ local function build(parent)
     ns.OnScript(line, "OnLeave", function() GameTooltip:Hide() end)
     ns.OnScript(line, "OnClick", function(self)
       local m = self.mat
-      if m and IsShiftKeyDown() then
+      if m and m.itemID and IsShiftKeyDown() then
         ns.InsertLink(m.itemID)
       elseif self.searchItem then
         state.cursor = self.searchItem
@@ -389,6 +452,7 @@ local function build(parent)
     local l = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     l:SetPoint("TOPLEFT", 16, y)
     l:SetText(text)
+    panel[key .. "Label"] = l
     local v = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     v:SetPoint("TOPRIGHT", -16, y)
     v:SetJustifyH("RIGHT")
@@ -399,6 +463,7 @@ local function build(parent)
   total("All materials at market price", "tTotal")
   total("Sells for (after AH cut)", "tSell")
   total("Expected profit", "tProfit")
+  total("Recipe (not in the profit)", "tRecipe")
 
   local printBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
   printBtn:SetSize(110, 22)
