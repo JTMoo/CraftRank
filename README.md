@@ -39,7 +39,7 @@ Right-click a craft row. A panel opens next to the window:
 
 ## How reliable is the price?
 
-Auctioneer's market value says little about items it rarely saw. The Seen column shows how many times the price source saw the item (a dash means the source gives no count, for example Auctionator). Counts under the limit are orange. Tick "Hide rarely seen" to hide them (items with an unknown count are never hidden). The default limit is 5, change it with `/crank minseen <n>`.
+Auctioneer's market value says little about items it rarely saw. The Seen column shows how many times the price source saw the item (a dash means the source gives no count, for example Auctionator). The count is the second value returned by `AucAdvanced.API.GetMarketValue`; this is assumed, so run `/crank debug` in game, which prints the raw values for one item, and check that #2 looks like a sighting count. Counts under the limit are orange. Tick "Hide rarely seen" to hide them (items with an unknown count are never hidden). The default limit is 5, change it with `/crank minseen <n>`.
 
 ## Commands
 
@@ -50,7 +50,7 @@ Auctioneer's market value says little about items it rarely saw. The Seen column
 - `/crank minimap` show or hide the minimap button (drag it to move it)
 - `/crank minseen 10` what counts as rarely seen (fewer sightings than this)
 - `/crank announce` turn the vendor chat note on or off
-- `/crank debug` check client version, APIs and price source
+- `/crank debug` check client version, APIs, price source and the raw Auctioneer values
 - `/crank reset` forget this character's recipes
 
 ## How profit is calculated

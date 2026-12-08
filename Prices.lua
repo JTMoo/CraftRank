@@ -102,6 +102,19 @@ function ns.Prices.VendorSell(itemID)
   if sellPrice and sellPrice > 0 then return sellPrice end
 end
 
+-- For /crank debug: what AucAdvanced.API.GetMarketValue really returns for one item.
+-- Returns a list of text lines (every return value with its type), or nil when AucAdvanced is not loaded.
+function ns.Prices.DescribeAuctioneer(itemID)
+  if not (AucAdvanced and AucAdvanced.API and AucAdvanced.API.GetMarketValue) then return end
+  local res = table.pack(pcall(AucAdvanced.API.GetMarketValue, "item:" .. itemID))
+  if not res[1] then return { "call failed: " .. tostring(res[2]) } end
+  local lines = { ("%d value(s) returned"):format(res.n - 1) }
+  for i = 2, res.n do
+    lines[#lines + 1] = ("  #%d = %s (%s)"):format(i - 1, tostring(res[i]), type(res[i]))
+  end
+  return lines
+end
+
 function ns.Prices.ClearCache()
   wipe(cache)
 end

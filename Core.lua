@@ -96,6 +96,26 @@ local function debug()
   end
   ns.Print(("%d recipes stored for %s"):format(n, ns.CharKey()))
   for p, c in pairs(profs) do ns.Print(("  %s: %d"):format(p, c)) end
+  -- Raw Auctioneer answer for one priced item, so you can confirm what the second value (Seen) is.
+  local sample
+  local ids = {}
+  for _, r in pairs(ns.CharDB().recipes) do ids[#ids + 1] = r.output end
+  table.sort(ids)
+  if #ids == 0 then ids = ns.VendorDB.AllItems(); table.sort(ids) end
+  for i = 1, math.min(#ids, 200) do
+    if ns.Prices.AH(ids[i]) then sample = ids[i]; break end
+  end
+  sample = sample or ids[1]
+  if sample then
+    local lines = ns.Prices.DescribeAuctioneer(sample)
+    if lines then
+      ns.Print(("AucAdvanced.API.GetMarketValue(\"item:%d\") for %s:"):format(sample, ns.ItemName(sample)))
+      for _, l in ipairs(lines) do ns.Print("  " .. l) end
+      ns.Print("  Value #1 should be the price in copper, #2 the seen count. Tell the author if it is not.")
+    else
+      ns.Print("AucAdvanced API not loaded: no seen counts (Seen column shows a dash).")
+    end
+  end
   local vi = 0
   for _ in pairs(ns.db.vendorItems) do vi = vi + 1 end
   ns.Print(("%d vendor items from your own visits"):format(vi))
