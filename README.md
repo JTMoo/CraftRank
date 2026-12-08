@@ -10,6 +10,8 @@ For each reagent it picks the cheapest source: auction house, vendor, or craftin
 2. Open each of your profession windows once (CraftRank reads the recipes).
 3. Type `/crank` (or click the minimap coin). Right-click a craft for its shopping list.
 
+The first time you open the window, a quick-start strip above it shows these steps with live Done / To do marks. Click "Got it" to close it for good; `/crank help` shows it again.
+
 ## Use
 
 The "Show" button switches between Crafts and Vendor flips. If the list is empty, the window shows a checklist (price addon found, AH prices available, recipes stored) with what is done and what to do next.
@@ -29,7 +31,7 @@ In the window:
 
 ## Item tooltips
 
-Hover any item (bags, AH, merchants, chat links) and CraftRank adds up to four lines: what it costs to craft and what it sells for after the AH cut (naming the alt who can craft it), the nearest vendor and price, and the profit if it is a vendor flip. Turn it off in the options or with `/crank tooltip`. The numbers are cached for two minutes, and dropped when you scan a profession, visit a vendor or change a setting.
+Hover any item (bags, AH, merchants, chat links) and CraftRank adds up to five lines: what it costs to craft and what it sells for after the AH cut (naming the alt who can craft it), the nearest vendor and price, and the profit if it is a vendor flip. For a material you own, one more line reads **Best use: <craft> (+profit)**: the profitable craft that gains the most from it compared with selling it on the AH (per craft). It uses the last ranking only (login, or the last time the window refreshed), never ranks on hover, and is skipped when that ranking is over an hour old. Turn the lines off in the options or with `/crank tooltip`. The numbers are cached for two minutes, and dropped when you scan a profession, visit a vendor or change a setting.
 
 ## Alts
 
@@ -53,6 +55,8 @@ Right-click a craft row. A panel opens next to the window:
 - Per material: needed, already owned (bags and bank, the bank only counts what the game has cached from your last visit), still to buy and the cost.
 - Totals: what is still to buy, all materials at market price, what the crafts sell for after the AH cut, and the expected profit (owned materials are not treated as free).
 - The quantity is remembered per recipe. Escape closes the list first, the window on the next press.
+- A vendor that sells several of the items you need gets one group, so you make one stop for them (the vendor covering the most items wins, then the nearest; the other faction's vendors are only used when nobody else sells it).
+- **Pin route** (top right of the panel) pins the nearest vendor stop and prints the planned order to chat once. Open that vendor, or click again (the button then reads "Next stop"), and the next stop is pinned.
 - Vendor groups are ordered by distance from you ("~350 yd"), your faction first, other continents last with the continent name. Distances need your map position, so they are missing inside instances.
 - Click a vendor header or any item under it to put a map pin on that vendor. Shift-click links the item.
 - "Print to chat" writes the same groups, in the same order, to your chat window.
@@ -67,7 +71,7 @@ Auctioneer's market value says little about items it rarely saw. The Seen column
 
 ## Commands
 
-- `/crank` toggle the window
+- `/crank` toggle the window, `/crank help` list the commands and show the quick-start strip again
 - `/crank top 10` print the top 10 crafts to chat
 - `/crank flips 10` print the top 10 vendor flips to chat
 - `/crank pin 3` map pin on the vendor of flip 3 from that list

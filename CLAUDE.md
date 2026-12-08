@@ -12,10 +12,10 @@ WoW Forever addon (client 1.60.1, `## Interface: 16001`). Ranks crafts (with sub
 - `Prices.lua` AH price sources (AucAdvanced API, Auctioneer:Statistics, Auctionator fallback) with an optional seen count (`ns.Prices.AHSeen`, AucAdvanced only), merchant scanning (`MERCHANT_UPDATE` bursts are throttled, limited stock saved as `stock`), the price cache (`ClearCache`, `CacheAge`) and price age tracking (`ns.Prices.Stamp`, `ns.Prices.Age`, fingerprint of up to 300 items, checked on `AUCTION_HOUSE_CLOSED` and after login)
 - `Recipes.lua` reads recipes from the profession window (`C_TradeSkillUI.GetRecipeSchematic`) and cooldowns (`GetRecipeCooldown`, guarded: only Blizzard's Mainline professions UI uses it), debounced and read 40 recipes per frame (chunked, a newer scan replaces a running one); the scan time per profession is stored in `chars[key].scanned`
 - `Calc.lua` cost resolution (cheapest of AH / vendor / own craft, recursive, memoized, cycle-safe), `ns.PooledRecipes` (own + same-realm alts' recipes), `ns.Rank`, `ns.RankFlips`, `ns.SortRows` (column sort), `ns.AnnounceCooldowns` (login note), `ns.ShoppingList` (flattens the cost tree for N crafts, uses bag and bank counts, returns `groups`: AH, one per vendor, craft first deepest first, owned), risky price marker (`row.risky`), `canMakeNow` for the Mats in bags filter, `ns.FlipEconomics` (shared by flips and tooltips), `ns.BuyHint`, `ns.RecipeItems`, `ns.ItemColor`. `ns.Rank(keepPrices)` / `ns.RankFlips(only, keepPrices)` reuse the price cache when asked
-- `Tooltip.lua` CraftRank lines on item tooltips (`TooltipDataProcessor.AddTooltipPostCall`, `Enum.TooltipDataType.Item`), cached per item (`ns.TipInfo`, `ns.InvalidateTipCache`)
+- `Tooltip.lua` `ns.BestUse(itemID)` ("Best use" line for owned materials: reads `ns.rankRows`, set by every `ns.Rank`, never ranks on hover), CraftRank lines on item tooltips (`TooltipDataProcessor.AddTooltipPostCall`, `Enum.TooltipDataType.Item`), cached per item (`ns.TipInfo`, `ns.InvalidateTipCache`)
 - `Options.lua` options page (`Settings.RegisterCanvasLayoutCategory` + `RegisterAddOnCategory`), `ns.SettingsChanged` keeps page, main window checkboxes and slash commands in step
-- `ShopUI.lua` shopping list panel (right-click a craft row), attached to the main window: groups, Search / Search next on AH lines (a line keeps its place with a check once filled, `state.plan`), live bag updates (`BAG_UPDATE_DELAYED`)
-- `UI.lua` main window (`ns.RefreshUI(keepPrices)` ranks and caches the rows, `ns.Refilter()` only re-filters and re-sorts the cached rows for search, sort and profession changes): sortable headers, `FauxScrollFrameTemplate` scroll bar, search box, profession dropdown, onboarding checklist, tooltips, click to pin
+- `ShopUI.lua` Pin route (`ns.PinRoute`, `ns.RouteMerchantShown` on `MERCHANT_SHOW`), shopping list panel (right-click a craft row), attached to the main window: groups, Search / Search next on AH lines (a line keeps its place with a check once filled, `state.plan`), live bag updates (`BAG_UPDATE_DELAYED`)
+- `UI.lua` quick-start strip above the window (`ns.ShowHelpStrip`, `CraftRankDB.helpDismissed`, shares `checklist()` with the empty-list onboarding; existing users with `introSeen` start dismissed), main window (`ns.RefreshUI(keepPrices)` ranks and caches the rows, `ns.Refilter()` only re-filters and re-sorts the cached rows for search, sort and profession changes): sortable headers, `FauxScrollFrameTemplate` scroll bar, search box, profession dropdown, onboarding checklist, tooltips, click to pin
 - `Minimap.lua` minimap button (draggable, `/crank minimap` hides it) and the client's addon menu entry (`AddonCompartmentFunc` in the .toc)
 
 ## Rules
@@ -25,6 +25,12 @@ WoW Forever addon (client 1.60.1, `## Interface: 16001`). Ranks crafts (with sub
 - Wrap optional/third-party calls in `pcall` so one failure never blocks scanning or ranking.
 - Forever has no `ChatEdit_InsertLink`: use `ns.InsertLink` (`ChatFrameUtil.InsertLink`). Window templates in use: `BasicFrameTemplateWithInset`, `FauxScrollFrameTemplate` (still used by Blizzard's reputation panel), `SearchBoxTemplate`, `WowStyle1DropdownTemplate` (fallback button if missing), `InputBoxTemplate`, atlas `auctionhouse-ui-sortarrow`.
 - User style: concise answers, no em dashes.
+
+## Defensive coding (round 5 bug hunt)
+
+- Saved data can come from any older version: never index `CraftRankDB` pieces without a type check (`ns.CharDB()` repairs its own shape, `ns.PooledRecipes` skips unusable recipes, `ns.VendorDB.Get` ignores entries without a price). Divisors (yield, stack size, cost) must be above 0; sort comparators must never see NaN (`ns.SortRows` turns NaN into nil); `string.format("%s", nil)` errors in Lua 5.1, so default labels and names.
+- The test run loads the addon with a 0.4.1-shaped and an empty `CraftRankDB` and runs every slash command, event and script once (`RUN_EVERYTHING` in `tests/test_mock.py`). Keep it green when adding a command or a button.
+- `ns.VendorKey(w)` identifies a vendor stop (shopping list merge, Pin route); `ns.UnitNpcID(unit)` reads an NPC id from a GUID.
 
 ## Testing
 
@@ -42,8 +48,10 @@ WoW Forever addon (client 1.60.1, `## Interface: 16001`). Ranks crafts (with sub
 
 ## Ideas not done yet
 
+- Best use: also count owned materials that are partly enough (you own 2 of 4 needed), and show the craft count that your stack allows.
+- Pin route: a walking order that accounts for the vendor map positions between stops (now nearest-first per group, one pin at a time).
+
 - Cooldown length is only the longest remaining time seen (the API gives no total). A known-length table per recipe would let the list say "used, ready in N" after a craft without reopening the window.
-- Item tooltip: add the best craft for an item you could make with materials in your bags.
 - Shopping list: reagent quality tiers owned vs cheapest, a single multi-item AH search if the Forever AH ever supports it (the browse query has no exact-match flag; searching by name matches substrings).
 - Verify in game with `/crank selftest`: the Search flow (`SetSearchText` returns false off the Buy tab), world positions in cities.
 - Use Auctioneer's price spread or stat modules to flag unstable prices, not just the seen count and the risky marker.
