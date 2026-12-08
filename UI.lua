@@ -323,7 +323,12 @@ local function updateHelpStrip()
   frame.help:SetShown(show)
   if not show then return end
   local steps = checklist(false)
-  frame.help.text:SetText("|cffffd100Quick start|r\n" .. table.concat(steps, "\n")
+  local hidden = {}
+  for prof, yes in pairs(ns.CharDB().unlearnedHidden or {}) do if yes then hidden[#hidden + 1] = prof end end
+  table.sort(hidden)
+  local note = #hidden > 0 and ("\n|cffffd100Tip|r   Tick Unlearned in the filter of your " .. table.concat(hidden, ", ")
+    .. " window to see where to get recipes you do not know.") or ""
+  frame.help.text:SetText("|cffffd100Quick start|r\n" .. table.concat(steps, "\n") .. note
     .. "\n|cffb0b0b0Right-click a craft for a shopping list.  Hover items for profit lines.|r")
 end
 

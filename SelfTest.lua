@@ -113,6 +113,22 @@ local function checkTradeSkill(out)
   else out("FAIL", label .. ": " .. table.concat(problems, "; ")) end
 end
 
+local function checkUnlearned(out)
+  local T = C_TradeSkillUI
+  if not (T and T.GetRecipeSourceText) then
+    out("SKIP", "recipe source text: GetRecipeSourceText missing, unlearned crafts show no 'where to get it'")
+    return
+  end
+  local hidden = ns.UnlearnedHidden()
+  if hidden == true then
+    out("FAIL", "unlearned recipes: the profession filter has Unlearned off, so they are not read (tick it, reopen the window)")
+  elseif hidden == false then
+    out("PASS", "unlearned recipes: the profession filter lists them")
+  else
+    out("SKIP", "unlearned recipes: cannot tell if the list includes them (GetAllRecipeIDs is used); crafts marked * in the window show it")
+  end
+end
+
 local function checkData(out)
   out(ns.db and "PASS" or "FAIL", "saved variables loaded")
   local n = ns.db and #ns.VendorDB.AllItems() or 0
@@ -137,6 +153,7 @@ function ns.SelfTest()
     function() checkHooks(out) end,
     function() checkMapPin(out) end,
     function() checkTradeSkill(out) end,
+    function() checkUnlearned(out) end,
     function() checkData(out) end,
   }
   ns.Print("Self-test, client build " .. tostring((select(2, GetBuildInfo()))) .. ":")

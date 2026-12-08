@@ -21,6 +21,35 @@ end
 
 ns.RecipeIDs, ns.IsOwnProfession = recipeIDs, isOwnProfession
 
+-- Text without color codes, textures and links (for chat and tooltips that add their own color).
+function ns.PlainText(text)
+  if type(text) ~= "string" then return "" end
+  text = text:gsub("|H.-|h(.-)|h", "%1"):gsub("|T.-|t", ""):gsub("|A.-|a", "")
+  text = text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|n", "\n")
+  return (text:gsub("^%s+", ""):gsub("%s+$", ""))
+end
+
+-- Where the client says an unlearned recipe comes from (vendor, drop, trainer, quest...), as the
+-- profession window shows it. nil when the client has none. GetRecipeSourceText is used by Blizzard's
+-- own recipe form for unlearned recipes.
+local function sourceText(recipeID)
+  if not C_TradeSkillUI.GetRecipeSourceText then return end
+  local ok, text = pcall(C_TradeSkillUI.GetRecipeSourceText, recipeID)
+  if ok and type(text) == "string" and text ~= "" then return text end
+end
+
+-- True when the profession list leaves unlearned recipes out: the filtered list was used and the
+-- window's "Unlearned" filter is off. nil when that cannot be told.
+function ns.UnlearnedHidden()
+  if C_TradeSkillUI.GetAllRecipeIDs then
+    local ok, ids = pcall(C_TradeSkillUI.GetAllRecipeIDs)
+    if ok and type(ids) == "table" and #ids > 0 then return nil end
+  end
+  if not C_TradeSkillUI.GetShowUnlearned then return nil end
+  local ok, show = pcall(C_TradeSkillUI.GetShowUnlearned)
+  if ok and type(show) == "boolean" then return not show end
+end
+
 -- Current server time in seconds.
 function ns.Now()
   return GetServerTime and GetServerTime() or time()
@@ -78,6 +107,8 @@ local function scanRecipe(recipeID, store, profName)
   end
   if #reagents == 0 then return false end
   local prev = store[recipeID]
+  local learned = info.learned and true or false
+  local src = not learned and sourceText(recipeID) or nil
   store[recipeID] = {
     name = info.name or ("Recipe " .. recipeID),
     profession = profName,
@@ -85,7 +116,8 @@ local function scanRecipe(recipeID, store, profName)
     qtyMin = schem.quantityMin or 1,
     qtyMax = schem.quantityMax or 1,
     reagents = reagents,
-    learned = info.learned and true or false,
+    learned = learned,
+    src = src, srcPlain = src and ns.PlainText(src) or nil,
     cd = readCooldown(recipeID, info.name, prev and prev.cd),
   }
   return true
@@ -128,6 +160,9 @@ function ns.ScanProfession()
       local char = ns.CharDB()
       char.scanned = char.scanned or {}
       char.scanned[profName] = ns.Now()
+      -- Remembered so the help strip and selftest can say that unlearned recipes were left out.
+      char.unlearnedHidden = char.unlearnedHidden or {}
+      char.unlearnedHidden[profName] = ns.UnlearnedHidden() or nil
       if ns.RefreshUI then ns.RefreshUI(true) end -- recipes changed, prices did not
     end
   end

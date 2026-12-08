@@ -10,10 +10,11 @@
 ## SavedVariables: CraftRankDB
 ## OptionalDeps: Auctioneer, Auc-Advanced, Auctionator, TomTom
 ## X-License: GPL-3.0
-## X-Data-Credits: Vendor data from cMaNGOS classic-db and TylesserData (MIT)
+## X-Data-Credits: Vendor and recipe data from cMaNGOS classic-db and TylesserData (MIT)
 
 Core.lua
 Data\Vendors.lua
+Data\Recipes.lua
 VendorDB.lua
 Prices.lua
 Recipes.lua

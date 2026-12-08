@@ -45,19 +45,19 @@ def parse_values(s, i):
         out.append(tup)
     return out
 
-def load_classic(path):
-    cols, rows, cur = {}, {t: [] for t in WANT}, None
+def load_classic(path, want=WANT):
+    cols, rows, cur = {}, {t: [] for t in want}, None
     with gzip.open(path, "rt", encoding="utf-8", errors="replace") as f:
         for line in f:
             m = re.match(r"CREATE TABLE `(\w+)`", line)
             if m:
-                cur = m.group(1) if m.group(1) in WANT else None
+                cur = m.group(1) if m.group(1) in want else None
                 if cur: cols[cur] = []
                 continue
             if cur and line.startswith("  `"):
                 cols[cur].append(re.match(r"\s*`(\w+)`", line).group(1)); continue
             m = re.match(r"INSERT INTO `(\w+)`(?: \(([^)]*)\))? VALUES\s*", line)
-            if m and m.group(1) in WANT:
+            if m and m.group(1) in want:
                 t = m.group(1)
                 c = [x.strip(" `") for x in m.group(2).split(",")] if m.group(2) else cols[t]
                 rows[t].extend(dict(zip(c, tup)) for tup in parse_values(line, m.end()))
