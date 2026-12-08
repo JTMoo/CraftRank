@@ -16,6 +16,7 @@ local frame, rowFrames, data, offset, statusText = nil, {}, {}, 0, nil
 local headers, headerButtons, craftOnly = {}, {}, {}
 local scroll, profDropdown, profNamesKey
 local search = "" -- lowercase text of the search box
+local emptyText   -- onboarding checklist shown in the list area while there is nothing to list
 
 local fmtCount = ns.FormatCount
 
@@ -200,6 +201,87 @@ local function applyFilters(rows, flips)
   return out
 end
 
+-- Items worth checking for AH prices: everything your stored recipes use and make.
+local function recipeItems()
+  local set, list = {}, {}
+  local function add(id) if id and not set[id] then set[id] = true; list[#list + 1] = id end end
+  for _, r in pairs(ns.CharDB().recipes) do
+    add(r.output)
+    for _, slot in ipairs(r.reagents) do for _, id in ipairs(slot.items) do add(id) end end
+  end
+  return list
+end
+
+-- Counts items with an AH price (stops at `limit` when given).
+local function countPriced(list, limit)
+  local n = 0
+  for _, id in ipairs(list) do
+    if ns.Prices.AH(id) then
+      n = n + 1
+      if limit and n >= limit then break end
+    end
+  end
+  return n
+end
+
+-- Step checklist for an empty list. Returns the text.
+local function onboardingText(flips, raw, skipped, hidden)
+  local steps, allDone = {}, true
+  local function step(done, text)
+    steps[#steps + 1] = (done and "|cff40ff40Done|r   " or "|cffffd100To do|r   ") .. text
+    if not done then allDone = false end
+  end
+
+  local src = ns.Prices.SourceName()
+  step(src ~= nil, src and ("Price addon found: " .. src)
+    or "Install Auctioneer (or Auctionator). CraftRank reads AH prices from it.")
+
+  local items = flips and ns.VendorDB.AllItems() or recipeItems()
+  if #items == 0 then items = ns.VendorDB.AllItems() end
+  local recipeBased = not flips and #items > 0 and next(ns.CharDB().recipes) ~= nil
+  local priced = src and countPriced(items, recipeBased and nil or 1) or 0
+  if priced > 0 then
+    step(true, recipeBased and ("AH prices found for %d of %d items your recipes use"):format(priced, #items)
+      or "AH prices available")
+  else
+    step(false, src and "No AH prices yet. Scan the auction house with Auctioneer, then press Refresh."
+      or "No AH prices yet. This needs a price addon first.")
+  end
+
+  if not flips then
+    local per, names = {}, {}
+    for _, r in pairs(ns.CharDB().recipes) do
+      if not per[r.profession] then names[#names + 1] = r.profession end
+      per[r.profession] = (per[r.profession] or 0) + 1
+    end
+    table.sort(names)
+    if #names > 0 then
+      local bits = {}
+      for _, n in ipairs(names) do bits[#bits + 1] = ("%s %d"):format(n, per[n]) end
+      step(true, "Recipes stored: " .. table.concat(bits, ", "))
+    else
+      step(false, "No recipes stored. Open each of your profession windows once.")
+    end
+  end
+
+  local lines = {}
+  if not allDone then lines[#lines + 1] = "|cffffd100Getting started|r" end
+  for _, st in ipairs(steps) do lines[#lines + 1] = st end
+  if allDone then
+    local why
+    if raw > 0 then why = "No match. Clear the search or pick All professions."
+    elseif skipped > 0 then
+      why = ("%d %s skipped because a price is missing. Scan the AH for those items."):format(skipped,
+        flips and "items were" or "recipes were")
+    elseif hidden > 0 then why = ("%d hidden as rarely seen. Untick Hide rarely seen to show them."):format(hidden)
+    elseif ns.db.settings.onlyProfitable then why = "Nothing profitable right now. Untick Only profitable to see everything."
+    else why = "Nothing to show yet." end
+    lines[#lines + 1] = ""
+    lines[#lines + 1] = why
+  end
+  return table.concat(lines, "\n\n")
+end
+
 local function updateHeaders()
   local s = ns.db.settings
   for key, b in pairs(headerButtons) do
@@ -230,6 +312,7 @@ function ns.RefreshUI()
   local flips = s.mode == "flips"
   local skipped, hidden
   if flips then data, skipped, hidden = ns.RankFlips() else data, skipped, hidden = ns.Rank() end
+  local raw = #data
 
   local profs, profSet = professionNames()
   if (s.profFilter or "") ~= "" and not profSet[s.profFilter] then s.profFilter = "" end
@@ -253,10 +336,12 @@ function ns.RefreshUI()
   render()
   if not flips then ns.UpdateShoppingList(data) end
   if #data == 0 then
-    statusText:SetText(flips and "No vendor flips found. Scan the AH with Auctioneer first."
-      or "No crafts yet. Scan the AH, then open your profession windows.")
+    emptyText:SetText(onboardingText(flips, raw, skipped, hidden))
+    emptyText:Show()
+    statusText:SetText(flips and "No vendor flips to show." or "No crafts to show.")
     return
   end
+  emptyText:Hide()
   local src = ns.Prices.SourceName() or "|cffff4040no price addon found|r"
   local parts = { ("%d %s"):format(#data, flips and "vendor items" or "crafts"), "prices: " .. src }
   if skipped > 0 then parts[#parts + 1] = ("%d skipped (no price)"):format(skipped) end
@@ -478,6 +563,13 @@ local function build()
   frame:EnableMouseWheel(true)
   frame:SetScript("OnMouseWheel", function(_, delta) scrollTo(offset - delta * 3) end)
 
+  emptyText = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+  emptyText:SetPoint("TOPLEFT", 36, -120)
+  emptyText:SetWidth(width - 40)
+  emptyText:SetJustifyH("LEFT")
+  emptyText:SetJustifyV("TOP")
+  emptyText:Hide()
+
   statusText = frame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
   statusText:SetPoint("BOTTOMLEFT", 14, 10)
   statusText:SetPoint("BOTTOMRIGHT", -14, 10)
@@ -498,4 +590,5 @@ end
 function ns.ToggleUI()
   if not frame then build() end
   frame:SetShown(not frame:IsShown())
+  if frame:IsShown() then ns.db.introSeen = true end -- stops the login hint
 end

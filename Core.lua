@@ -18,6 +18,7 @@ local defaults = {
     maxDepth = 4,
     minimap = { hide = false, angle = 200 },
   },
+  introSeen = false, -- true once the window was opened (stops the login hint)
   chars = {},   -- [charKey] = { recipes = { [recipeID] = recipe } }
   vendor = {},  -- [itemID] = copper per single item bought from a vendor (unlimited stock)
   vendorItems = {}, -- [itemID] = { price, vendor, zone, limited } for vendor flips
@@ -50,7 +51,15 @@ end
 
 local f = CreateFrame("Frame")
 f:RegisterEvent("ADDON_LOADED")
+f:RegisterEvent("PLAYER_LOGIN")
 f:SetScript("OnEvent", function(self, event, name)
+  if event == "PLAYER_LOGIN" then
+    -- One hint until the window was opened once.
+    if ns.db and not ns.db.introSeen then
+      print("|cff33ff99CraftRank|r loaded. Click the minimap coin or type /crank.")
+    end
+    return
+  end
   if name ~= ADDON then return end
   CraftRankDB = CraftRankDB or {}
   applyDefaults(CraftRankDB, defaults)
