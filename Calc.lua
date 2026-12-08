@@ -281,15 +281,12 @@ function ns.RecipeItem(recipeID, recipe)
 end
 
 -- Reverse of RecipeItem: the craft spell ID a recipe item teaches, or nil.
-local spellByItem
 function ns.RecipeSpellOfItem(itemID)
   local R = ns.recipeDB
   if not R then return end
-  if not spellByItem then
-    spellByItem = {}
-    for spell, item in pairs(R.items) do spellByItem[item] = spell end
+  for spell, item in pairs(R.items) do
+    if item == itemID then return spell end
   end
-  return spellByItem[itemID]
 end
 
 -- Cheapest trainer for a craft: { cost, npcID, name } or nil. The bundled list holds what Forever players

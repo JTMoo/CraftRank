@@ -33,6 +33,15 @@ In the window:
 
 Hover any item (bags, AH, merchants, chat links) and CraftRank adds up to five lines: what it costs to craft and what it sells for after the AH cut (naming the alt who can craft it), the nearest vendor and price, and the profit if it is a vendor flip. For a material you own, one more line reads **Best use: <craft> (+profit)**: the profitable craft that gains the most from it compared with selling it on the AH (per craft). It uses the last ranking only (login, or the last time the window refreshed), never ranks on hover, and is skipped when that ranking is over an hour old. Turn the lines off in the options or with `/crank tooltip`. The numbers are cached for two minutes, and dropped when you scan a profession, visit a vendor or change a setting.
 
+## Recipes you have not learned
+
+Tick **Include unlearned** to rank crafts you could learn (marked `*`). The profession window must list them: tick **Unlearned** in its filter menu (CraftRank says so in the quick-start strip and in `/crank selftest` when it can tell the filter is off; where the client lists every recipe anyway it cannot tell).
+
+- The craft's tooltip in the main list shows where to get the recipe (the same text the profession window shows: vendor, drop, trainer, quest), the recipe cost, and "Pays off after N crafts". The recipe cost is the cheapest of: the recipe item at a vendor (limited stock is flagged), on the auction house (marked when rarely seen) or from a trainer. Drops and quests have no price. The cost is never subtracted from the profit in the list.
+- The shopping list gets a **Learn first** group at the top. An auction house recipe has the same Search button as the other AH lines (and Search next starts with it). A vendor recipe joins that vendor's stop, so Pin route covers it. A trainer recipe shows the cost and "Any <profession> trainer". The totals show "Recipe (not in the profit)" with the payoff, and Print to chat includes it. If the recipe item is already in your bags the line is checked off.
+- Hover a recipe item (Pattern, Plans, Formula, Recipe...) to see "Teaches: <craft>, profit <x> per craft" and whether one of your characters already knows it.
+- The item for each craft comes from `Data/Recipes.lua` (about 880 crafts; the rest of the recipes have no known item) and the trainer costs from what Forever players saw (about 250 crafts). Matching by craft name only works on an English client; the spell-ID matches work everywhere. Only crafts that need a recipe you do not know are covered: a sub-craft in the tree is always one you know.
+
 ## Alts
 
 With "Use alts' recipes" (on by default) the ranking and the sub-crafts also use the recipes of every other character on the same realm that has opened its professions with CraftRank installed. The Profession column then shows e.g. "Tailoring (Alt)", and the tooltips and shopping list say who crafts it. `/crank chars` lists the stored characters, `/crank forget <name>` drops one.
@@ -119,10 +128,10 @@ Three layers, most trusted first:
 
 Prices from layers 2 and 3 are base prices. With reputation you pay 5 to 20% less, so the real profit is a bit higher.
 
-To refresh the snapshot, run `tools/make_vendor_data.py` with the cMaNGOS classic-db dump and a TylesserData folder (see the script header).
+To refresh the snapshot, run `tools/make_vendor_data.py` with the cMaNGOS classic-db dump and a TylesserData folder (see the script header). `tools/make_recipe_data.py` does the same for `Data/Recipes.lua` (recipe items and trainer costs).
 
 ## Credits and licenses
 
-- Vendor base data: [cMaNGOS classic-db](https://github.com/cmangos/classic-db), GPL v3 (`licenses/classic-db-LICENSE.md`).
+- Vendor and recipe item data: [cMaNGOS classic-db](https://github.com/cmangos/classic-db), GPL v3 (`licenses/classic-db-LICENSE.md`).
   If you publish CraftRank with the bundled data, publish it under GPL v3 too.
-- Forever vendor data: [TylesserData](https://tylesser.com/tylesserdata/), MIT (`licenses/TylesserData-LICENSE.txt`).
+- Forever vendor data, craft spell IDs and trainer costs: [TylesserData](https://tylesser.com/tylesserdata/), MIT (`licenses/TylesserData-LICENSE.txt`).

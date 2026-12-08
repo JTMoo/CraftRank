@@ -22,10 +22,42 @@ local function ensureRun()
   return run
 end
 
--- What CraftRank knows about an item: { craft = {...}, vendor = {...}, flip = {...} } or false.
+local RECIPE_CLASS = (Enum and Enum.ItemClass and Enum.ItemClass.Recipe) or 9
+
+-- Recipe items (Pattern, Plans, Formula...): which of your stored crafts they teach.
+-- By the bundled item list first, else by the craft name after the colon of the item name
+-- ("Pattern: Fine Leather Boots"), which works in every language.
+local function teachesInfo(r, itemID)
+  local ok, _, _, _, _, _, classID = pcall(C_Item.GetItemInfoInstant, itemID)
+  if not ok or classID ~= RECIPE_CLASS then return end
+  local spell = ns.RecipeSpellOfItem(itemID)
+  local craftName
+  if not (spell and r.pool[spell]) then
+    spell = nil
+    local name = C_Item.GetItemNameByID(itemID)
+    craftName = type(name) == "string" and name:match("^[^:]+:%s*(.+)$") or nil
+    if not craftName then return end
+    if not r.byName then
+      r.byName = {}
+      for id, e in pairs(r.pool) do
+        local key = e.recipe.name and e.recipe.name:lower()
+        if key and (not r.byName[key] or id < r.byName[key]) then r.byName[key] = id end
+      end
+    end
+    spell = r.byName[craftName:lower()]
+  end
+  local e = spell and r.pool[spell]
+  if not e then return { name = craftName } end -- profession not read yet: only the name is known
+  local row = ns.EvalRecipe(r, spell, e)
+  return { name = e.recipe.name or craftName, learned = e.learned, crafters = e.crafters, mine = e.mine,
+           profit = row and row.profit or nil }
+end
+
+-- What CraftRank knows about an item: { craft = {...}, vendor = {...}, flip = {...}, teaches = {...} } or false.
 local function computeInfo(itemID)
   local r = ensureRun()
   local info = {}
+  info.teaches = teachesInfo(r, itemID)
 
   -- Best learned recipe (any pooled character) that makes it, by profit per item.
   for _, recipeID in ipairs(r.byOutput[itemID] or {}) do
@@ -50,7 +82,7 @@ local function computeInfo(itemID)
     if ah and profit > 0 then info.flip = { profit = profit, seen = seen } end
   end
 
-  if info.craft or info.vendor then return info end
+  if info.craft or info.vendor or info.teaches then return info end
   return false
 end
 
@@ -137,6 +169,17 @@ function ns.AddItemTooltipLines(tooltip, itemID)
     head = ""
   end
   if not info then return end
+  if info.teaches then
+    local t = info.teaches
+    local right = t.profit and ("profit " .. ns.Money(t.profit) .. " per craft") or "no price yet"
+    tooltip:AddDoubleLine(head .. "Teaches: " .. (t.name or "?"), right, GOLD[1], GOLD[2], GOLD[3], 1, 1, 1)
+    head = ""
+    if t.learned == true then
+      tooltip:AddLine("Already known by " .. table.concat(t.crafters, ", ") .. ".", 0.4, 1, 0.4)
+    elseif t.learned == false then
+      tooltip:AddLine("None of your characters knows it yet.", 1, 0.5, 0.25)
+    end
+  end
   if info.craft then
     local c = info.craft
     local who = c.mine and "craft" or ("craft (" .. (c.crafters[1] or "alt") .. ")")
