@@ -103,6 +103,14 @@ local function showRowTooltip(row)
       1, 0.82, 0, 0.7, 0.9, 1)
   end
   GameTooltip:AddDoubleLine("Yield per craft", fmtCount(d.yield), 1, 1, 1, 1, 1, 1)
+  local state, left = ns.CooldownState(d.cd)
+  if state == "ready" then
+    GameTooltip:AddDoubleLine("Cooldown", "ready", 1, 0.82, 0, 0.25, 1, 0.25)
+  elseif state == "wait" then
+    GameTooltip:AddDoubleLine("Cooldown", "ready in " .. ns.FormatDuration(left), 1, 0.82, 0, 1, 0.5, 0.25)
+  elseif state == "unknown" then
+    GameTooltip:AddDoubleLine("Cooldown", "craft has a cooldown (open the profession to read it)", 1, 0.82, 0, 0.7, 0.7, 0.7)
+  end
   GameTooltip:AddLine("Materials (cheapest source each):", 1, 0.82, 0)
   addTree(d.cost.parts, 1, "  ")
   GameTooltip:AddDoubleLine("Total cost", ns.Money(d.cost.total), 1, 0.82, 0, 1, 1, 1)
@@ -131,6 +139,7 @@ local function render()
       if d.yield ~= 1 then name = name .. " x" .. fmtCount(d.yield) end
       if d.recipe and not d.recipe.learned then name = name .. " |cffff4040*|r" end
       if d.vendor and d.vendor.limited then name = name .. " |cffff8040(L)|r" end
+      if d.cd then name = name .. " |A:worldquest-icon-clock:12:12|a" end
       row.cells.item:SetText("|c" .. hex .. name .. "|r")
       row.cells.prof:SetText(d.col3)
       row.cells.cost:SetText(ns.Money(d.costTotal))

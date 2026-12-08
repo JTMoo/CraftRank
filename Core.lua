@@ -7,6 +7,7 @@ local defaults = {
   settings = {
     onlyProfitable = false,
     useSubCrafts = true,
+    cooldownNote = true, -- login note when a profitable cooldown craft is ready
     tooltipLines = true, -- CraftRank block on item tooltips
     useAlts = true,    -- also use recipes of other characters on this realm
     includeUnlearned = false,
@@ -59,6 +60,10 @@ f:SetScript("OnEvent", function(self, event, name)
     -- One hint until the window was opened once.
     if ns.db and not ns.db.introSeen then
       print("|cff33ff99CraftRank|r loaded. Click the minimap coin or type /crank.")
+    end
+    -- Give price addons a moment, then look for cooldown crafts that are ready.
+    if ns.db and ns.AnnounceCooldowns then
+      C_Timer.After(5, function() pcall(ns.AnnounceCooldowns) end)
     end
     return
   end
@@ -159,6 +164,9 @@ SlashCmdList.CRAFTRANK = function(msg)
   elseif msg == "tooltip" then
     ns.db.settings.tooltipLines = not ns.db.settings.tooltipLines
     ns.Print("CraftRank lines on item tooltips: " .. (ns.db.settings.tooltipLines and "on" or "off"))
+  elseif msg == "cooldown" then
+    ns.db.settings.cooldownNote = not ns.db.settings.cooldownNote
+    ns.Print("Login note for ready cooldown crafts: " .. (ns.db.settings.cooldownNote and "on" or "off"))
   elseif msg == "announce" then
     ns.db.settings.announceFlips = not ns.db.settings.announceFlips
     ns.Print("Vendor flip note in chat: " .. (ns.db.settings.announceFlips and "on" or "off"))
@@ -210,6 +218,7 @@ SlashCmdList.CRAFTRANK = function(msg)
     ns.Print("/crank pin <n> - map pin on the vendor of flip n")
     ns.Print("/crank minseen <n> - what counts as rarely seen on the AH")
     ns.Print("/crank tooltip - toggle the CraftRank lines on item tooltips")
+    ns.Print("/crank cooldown - toggle the login note for ready cooldown crafts")
     ns.Print("/crank announce - toggle the flip note when you open a vendor")
     ns.Print("/crank minimap - show or hide the minimap button")
     ns.Print("/crank debug - check setup")

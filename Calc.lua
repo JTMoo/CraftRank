@@ -173,7 +173,7 @@ local function evalRecipe(run, recipeID, e)
   return {
     kind = "craft", itemID = r.output, costTotal = cost.total, profession = r.profession,
     col3 = r.profession .. ((e.learned and not e.mine) and " (Alt)" or ""),
-    crafters = e.crafters, mine = e.mine,
+    crafters = e.crafters, mine = e.mine, cd = r.cd,
     recipeID = recipeID, recipe = r, cost = cost, net = net, via = via,
     seen = via == "AH" and ns.Prices.AHSeen(r.output) or nil,
     profit = profit, margin = profit / cost.total, yield = y,
@@ -298,6 +298,25 @@ function ns.ShoppingList(row, crafts)
            buyCost = buyCost, totalCost = totalCost, revenue = revenue, profit = revenue - totalCost }
 end
 
+-- "3h 20m", "2d 4h", "5m", "under 1m".
+function ns.FormatDuration(sec)
+  sec = math.max(0, math.floor(sec))
+  local d, h, m = math.floor(sec / 86400), math.floor(sec % 86400 / 3600), math.floor(sec % 3600 / 60)
+  if d > 0 then return ("%dd %dh"):format(d, h) end
+  if h > 0 then return ("%dh %dm"):format(h, m) end
+  if m > 0 then return ("%dm"):format(m) end
+  return "under 1m"
+end
+
+-- Cooldown state of a recipe record: "none", "unknown" (cooldown craft, state not known), "ready" or "wait", seconds left.
+function ns.CooldownState(cd)
+  if not cd then return "none" end
+  if cd.guess then return "unknown" end
+  local left = (cd.ready or 0) - ns.Now()
+  if left > 0 then return "wait", left end
+  return "ready", 0
+end
+
 -- Whole numbers plain, fractions with two decimals.
 function ns.FormatCount(n)
   if math.abs(n - math.floor(n)) < 0.001 then return tostring(math.floor(n)) end
@@ -358,6 +377,19 @@ function ns.RankFlips(only)
   end
   ns.SortRows(rows)
   return rows, skipped, hidden
+end
+
+-- Chat note at login: the best cooldown craft of this character that is ready and profitable.
+function ns.AnnounceCooldowns()
+  if not ns.db.settings.cooldownNote then return end
+  local best
+  for _, row in ipairs(ns.Rank()) do
+    if row.mine and row.profit > 0 and ns.CooldownState(row.cd) == "ready"
+      and (not best or row.profit > best.profit) then best = row end
+  end
+  if not best then return end
+  local link = select(2, C_Item.GetItemInfo(best.itemID)) or ns.ItemName(best.itemID)
+  ns.Print(("Cooldown ready: %s (%s), +%s profit per craft. /crank"):format(link, best.recipe.name, ns.Money(best.profit)))
 end
 
 -- Chat note when opening a vendor that has profitable flips.

@@ -18,6 +18,43 @@ local function isOwnProfession()
   return true
 end
 
+-- Current server time in seconds.
+function ns.Now()
+  return GetServerTime and GetServerTime() or time()
+end
+
+-- English recipe names that are known to have a cooldown. Only a hint for recipes never seen on
+-- cooldown (the API only reports a cooldown while it runs); other locales rely on being seen once.
+local COOLDOWN_NAMES = { "^Transmute", "^Mooncloth$", "^Spellcloth$", "^Shadowcloth$", "^Primal Mooncloth$",
+  "^Salt Shaker$", "^Create Salt Shaker$" }
+
+local function looksLikeCooldown(name)
+  for _, p in ipairs(COOLDOWN_NAMES) do if name and name:find(p) then return true end end
+  return false
+end
+
+-- Cooldown record for a recipe: { ready = server time it is usable (0 = now), length = longest
+-- remaining time seen, day = resets at a fixed time of day, guess = only the name says so } or nil.
+-- C_TradeSkillUI.GetRecipeCooldown is only used by Blizzard's modern professions UI, so it is guarded.
+local function readCooldown(recipeID, name, prev)
+  local now = ns.Now()
+  if C_TradeSkillUI.GetRecipeCooldown then
+    local ok, remaining, isDay = pcall(C_TradeSkillUI.GetRecipeCooldown, recipeID)
+    if ok then
+      if type(remaining) == "number" and remaining > 0 then
+        return { ready = now + remaining, length = math.max(prev and prev.length or 0, remaining), day = isDay and true or false }
+      elseif prev and not prev.guess then
+        return { ready = 0, length = prev.length, day = prev.day } -- known cooldown craft, ready now
+      elseif prev or looksLikeCooldown(name) then
+        return { ready = 0, day = prev and prev.day or false } -- API works and says no cooldown running
+      end
+      return nil
+    end
+  end
+  if prev then return prev end
+  if looksLikeCooldown(name) then return { guess = true } end
+end
+
 -- Reads every recipe of the open profession window into the saved data.
 function ns.ScanProfession()
   if not ns.db or not isOwnProfession() then return end
@@ -47,6 +84,7 @@ function ns.ScanProfession()
           end
         end
         if valid and #reagents > 0 then
+          local prev = store[recipeID]
           store[recipeID] = {
             name = info.name,
             profession = profName,
@@ -55,6 +93,7 @@ function ns.ScanProfession()
             qtyMax = schem.quantityMax or 1,
             reagents = reagents,
             learned = info.learned and true or false,
+            cd = readCooldown(recipeID, info.name, prev and prev.cd),
           }
           added = added + 1
         end
