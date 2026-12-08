@@ -11,6 +11,7 @@ local defaults = {
     tooltipLines = true, -- CraftRank block on item tooltips
     useAlts = true,    -- also use recipes of other characters on this realm
     includeUnlearned = false,
+    unlearnedAll = false, -- with includeUnlearned: recipes of every profession, not only those of your characters
     sortKey = "profit", -- column to sort by: item, prof, cost, sell, seen, profit, margin
     sortDesc = true,
     profFilter = "",    -- profession shown in Crafts mode, "" = all
@@ -283,6 +284,18 @@ SlashCmdList.CRAFTRANK = ns.Safe(function(msg)
       if ns.SettingsChanged then ns.SettingsChanged() end
     end
     ns.Print(("Rarely seen means fewer than %d sightings. Set it with /crank minseen <n>."):format(ns.db.settings.minSeen))
+  elseif msg:match("^unlearned") then
+    -- /crank unlearned: on or off; /crank unlearned mine|all: whose professions the unlearned recipes come from
+    local s, arg = ns.db.settings, msg:match("^unlearned%s+(%a+)")
+    if arg == "all" or arg == "mine" then
+      s.unlearnedAll = arg == "all"
+      s.includeUnlearned = true
+    else
+      s.includeUnlearned = not s.includeUnlearned
+    end
+    if ns.SettingsChanged then ns.SettingsChanged() end
+    ns.Print(("Unlearned recipes: %s (%s). /crank unlearned mine|all picks the professions."):format(
+      s.includeUnlearned and "shown" or "hidden", s.unlearnedAll and "all professions" or "only your characters' professions"))
   elseif msg == "tooltip" then
     ns.db.settings.tooltipLines = not ns.db.settings.tooltipLines
     if ns.SettingsChanged then ns.SettingsChanged() end
@@ -355,6 +368,7 @@ SlashCmdList.CRAFTRANK = ns.Safe(function(msg)
     ns.Print("/crank flips [n] - print top n vendor flips to chat")
     ns.Print("/crank pin <n> - map pin on the vendor of flip n")
     ns.Print("/crank minseen <n> - what counts as rarely seen on the AH")
+    ns.Print("/crank unlearned [mine|all] - show recipes you have not learned, from your professions or all")
     ns.Print("/crank tooltip - toggle the CraftRank lines on item tooltips")
     ns.Print("/crank cooldown - toggle the login note for ready cooldown crafts")
     ns.Print("/crank announce - toggle the flip note when you open a vendor")

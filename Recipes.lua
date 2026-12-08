@@ -37,6 +37,7 @@ local function sourceText(recipeID)
   local ok, text = pcall(C_TradeSkillUI.GetRecipeSourceText, recipeID)
   if ok and type(text) == "string" and text ~= "" then return text end
 end
+ns.RecipeSourceText = sourceText
 
 -- True when the profession list leaves unlearned recipes out: the filtered list was used and the
 -- window's "Unlearned" filter is off. nil when that cannot be told.

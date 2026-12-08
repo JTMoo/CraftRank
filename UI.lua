@@ -106,9 +106,25 @@ local function showRowTooltip(row)
   GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
   GameTooltip:SetItemByID(d.recipe.output)
   GameTooltip:AddLine(" ")
-  GameTooltip:AddLine(("Recipe: %s%s"):format(d.recipe.name or "?",
-    d.recipe.learned and "" or " |cffff4040(not learned)|r"))
-  if not d.recipe.learned then
+  GameTooltip:AddLine(("Recipe: %s%s"):format(ns.RecipeName(d.recipe),
+    d.learned and "" or " |cffff4040(not learned)|r"))
+  if not d.learned then
+    local sk = d.skill
+    if sk and sk.need then
+      local need = (sk.approx and "about " or "") .. sk.need
+      if not sk.have then
+        GameTooltip:AddLine(("Needs %s %s (nobody here has the profession)."):format(sk.name, need), 1, 0.5, 0.25, true)
+      else
+        local who = sk.mine and ("you have %d"):format(sk.have) or ("%s has %d"):format(sk.who or "an alt", sk.have)
+        if sk.ok then
+          GameTooltip:AddLine(("Needs %s %s, %s: learnable now."):format(sk.name, need, who), 0.4, 1, 0.4, true)
+        else
+          GameTooltip:AddLine(("Needs %s %s, %s."):format(sk.name, need, who), 1, 0.82, 0, true)
+        end
+      end
+    elseif sk and sk.have == nil then
+      GameTooltip:AddLine(("Needs %s (nobody here has the profession)."):format(sk.name), 1, 0.5, 0.25, true)
+    end
     local acq = ns.RecipeAcquire(d.recipeID, d.recipe)
     if acq.plain and acq.plain ~= "" then
       GameTooltip:AddLine("Get it: " .. acq.plain:gsub("\n", ", "), 0.7, 0.9, 1, true)
@@ -158,7 +174,11 @@ local function render()
       row.icon:SetTexture(C_Item.GetItemIconByID(d.itemID))
       local name = ns.ItemName(d.itemID)
       if d.yield ~= 1 then name = name .. " x" .. fmtCount(d.yield) end
-      if d.recipe and not d.recipe.learned then name = name .. " |cffff4040*|r" end
+      if d.recipe and not d.learned then
+        -- red: not learnable by anyone here yet; green: learnable now
+        local ok = d.skill and d.skill.ok
+        name = name .. (ok and " |cff40ff40*|r" or " |cffff4040*|r")
+      end
       if d.vendor and d.vendor.limited then name = name .. " |cffff8040(L)|r" end
       if d.cd then name = name .. " |A:worldquest-icon-clock:12:12|a" end
       row.cells.item:SetText("|c" .. ns.ItemColor(d.itemID) .. name .. "|r")
@@ -336,11 +356,8 @@ local function updateHelpStrip()
   frame.help:SetShown(show)
   if not show then return end
   local steps = checklist(false)
-  local hidden = {}
-  for prof, yes in pairs(ns.CharDB().unlearnedHidden or {}) do if yes then hidden[#hidden + 1] = prof end end
-  table.sort(hidden)
-  local note = #hidden > 0 and ("\n|cffffd100Tip|r   Tick Unlearned in the filter of your " .. table.concat(hidden, ", ")
-    .. " window to see where to get recipes you do not know.") or ""
+  local note = ns.db.settings.includeUnlearned and ""
+    or "\n|cffffd100Tip|r   Tick Include unlearned to rank recipes you could still learn."
   frame.help.text:SetText("|cffffd100Quick start|r\n" .. table.concat(steps, "\n") .. note
     .. "\n|cffb0b0b0Right-click a craft for a shopping list.  Hover items for profit lines.|r")
 end

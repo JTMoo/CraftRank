@@ -121,11 +121,50 @@ local function checkUnlearned(out)
   end
   local hidden = ns.UnlearnedHidden()
   if hidden == true then
-    out("FAIL", "unlearned recipes: the profession filter has Unlearned off, so they are not read (tick it, reopen the window)")
+    out("SKIP", "unlearned recipes: the profession filter has Unlearned off, so windows add no source text; the bundled list still covers them")
   elseif hidden == false then
     out("PASS", "unlearned recipes: the profession filter lists them")
   else
     out("SKIP", "unlearned recipes: cannot tell if the list includes them (GetAllRecipeIDs is used); crafts marked * in the window show it")
+  end
+end
+
+-- Professions by skill line ID and the bundled recipe list.
+local function checkProfessions(out)
+  local all = ns.recipeDB and ns.recipeDB.all
+  local total, lines = 0, {}
+  for _, a in pairs(all or {}) do
+    total = total + 1
+    lines[a[1]] = (lines[a[1]] or 0) + 1
+  end
+  local nl = 0
+  for _ in pairs(lines) do nl = nl + 1 end
+  out(total > 0 and "PASS" or "FAIL", ("bundled recipes: %d in %d professions"):format(total, nl))
+  local profs = ns.DetectProfessions()
+  if not profs then
+    out("SKIP", "professions: GetProfessions / GetProfessionInfo missing, the bundled list cannot follow your professions")
+    return
+  end
+  if #profs == 0 then
+    out("PASS", "professions: none learned on this character")
+  else
+    local parts = {}
+    for _, p in ipairs(profs) do
+      parts[#parts + 1] = ("%s (line %d, skill %d/%d, %d bundled)"):format(p.name, p.line, p.rank, p.max, lines[p.line] or 0)
+    end
+    out("PASS", "professions: " .. table.concat(parts, "; "))
+    for _, p in ipairs(profs) do
+      if not lines[p.line] then
+        out("SKIP", ("%s has no bundled recipes: only recipes from its window are ranked"):format(p.name))
+      end
+    end
+  end
+  if not (C_SpellBook and C_SpellBook.IsSpellKnown) then
+    out("SKIP", "known recipes: C_SpellBook.IsSpellKnown missing, a profession window is needed to see what you know")
+  else
+    local n = 0
+    for _, c in pairs(ns.CharDB().knownCount or {}) do n = n + c end
+    out("PASS", ("known recipes: %d bundled recipes recognised as learned"):format(n))
   end
 end
 
@@ -154,6 +193,7 @@ function ns.SelfTest()
     function() checkMapPin(out) end,
     function() checkTradeSkill(out) end,
     function() checkUnlearned(out) end,
+    function() checkProfessions(out) end,
     function() checkData(out) end,
   }
   ns.Print("Self-test, client build " .. tostring((select(2, GetBuildInfo()))) .. ":")

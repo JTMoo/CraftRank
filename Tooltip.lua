@@ -32,7 +32,9 @@ local function teachesInfo(r, itemID)
   if not ok or classID ~= RECIPE_CLASS then return end
   local spell = ns.RecipeSpellOfItem(itemID)
   local craftName
-  if not (spell and r.pool[spell]) then
+  local extra -- bundled recipe outside the pool
+  if spell and not r.pool[spell] then extra = ns.BundledEntry(spell) end
+  if not (spell and (r.pool[spell] or extra)) then
     spell = nil
     local name = C_Item.GetItemNameByID(itemID)
     craftName = type(name) == "string" and name:match("^[^:]+:%s*(.+)$") or nil
@@ -45,11 +47,16 @@ local function teachesInfo(r, itemID)
       end
     end
     spell = r.byName[craftName:lower()]
+    if not spell then
+      spell = ns.BundledByName(craftName)
+      if spell and not r.pool[spell] then extra = ns.BundledEntry(spell) else extra = nil end
+      if not extra and not (spell and r.pool[spell]) then spell = nil end
+    end
   end
-  local e = spell and r.pool[spell]
+  local e = spell and (r.pool[spell] or extra)
   if not e then return { name = craftName } end -- profession not read yet: only the name is known
   local row = ns.EvalRecipe(r, spell, e)
-  return { name = e.recipe.name or craftName, learned = e.learned, crafters = e.crafters, mine = e.mine,
+  return { name = ns.RecipeName(e.recipe) or craftName, learned = e.learned, crafters = e.crafters, mine = e.mine,
            profit = row and row.profit or nil }
 end
 

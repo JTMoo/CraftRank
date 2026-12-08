@@ -70,6 +70,7 @@ function ns.PooledRecipes()
       end
     end
   end
+  if ns.AddBundled then ns.AddBundled(pool, ns.PoolKeys(), me) end
   return pool
 end
 
@@ -210,9 +211,17 @@ local function evalRecipe(run, recipeID, e)
   local profit = net - cost.total
   if profit ~= profit or profit == math.huge or profit == -math.huge then return end
   cost.recipeID, cost.crafters, cost.mine = recipeID, e.crafters, e.mine
+  local owner = e.learned and not e.mine and " (Alt)" or ""
+  local skill
+  if not e.learned then
+    -- Unlearned: the skill it takes and what the pooled characters have; the profession's owner is named
+    -- when it is not you.
+    skill = ns.SkillStatus and ns.SkillStatus(recipeID)
+    if skill and skill.who and not skill.mine then owner = " (" .. skill.who .. ")" end
+  end
   local row = {
     kind = "craft", itemID = r.output, costTotal = cost.total, profession = prof,
-    col3 = prof .. ((e.learned and not e.mine) and " (Alt)" or ""),
+    col3 = prof .. owner, learned = e.learned and true or false, skill = skill,
     crafters = e.crafters, mine = e.mine, cd = r.cd,
     recipeID = recipeID, recipe = r, cost = cost, net = net, via = via,
     seen = via == "AH" and ns.Prices.AHSeen(r.output) or nil,
@@ -322,6 +331,11 @@ end
 -- Without a price anywhere (drops, quests) there is no best: the client's source text says what to do.
 function ns.RecipeAcquire(recipeID, recipe)
   local res = { options = {}, text = recipe and recipe.src, plain = recipe and recipe.srcPlain }
+  if not res.text and type(recipe) == "table" and recipe.bundled and ns.RecipeSourceText then
+    -- bundled recipes were never in a window: ask the client for the source text now
+    res.text = ns.RecipeSourceText(recipeID)
+    res.plain = res.text and ns.PlainText(res.text) or nil
+  end
   local itemID = ns.RecipeItem(recipeID, recipe)
   res.itemID = itemID
   if itemID then
@@ -506,10 +520,10 @@ end
 --   mat = the vendor purchase when the recipe item comes from a vendor (it joins the vendor stops) }
 local function learnEntry(row)
   local r = row.recipe
-  if row.kind ~= "craft" or type(r) ~= "table" or r.learned ~= false then return end
+  if row.kind ~= "craft" or type(r) ~= "table" or row.learned ~= false then return end
   local acq = ns.RecipeAcquire(row.recipeID, r)
   local best = acq.best
-  local L = { recipe = true, recipeID = row.recipeID, name = r.name or "?", itemID = acq.itemID, acq = acq,
+  local L = { recipe = true, recipeID = row.recipeID, name = ns.RecipeName(r), itemID = acq.itemID, acq = acq,
               kind = best and best.kind or "unknown", cost = acq.cost, plain = acq.plain, profession = r.profession,
               need = 0, have = 0, buy = 0 }
   if acq.itemID and (L.kind == "vendor" or L.kind == "ah") then

@@ -18,6 +18,7 @@ Data\Recipes.lua
 VendorDB.lua
 Prices.lua
 Recipes.lua
+Bundled.lua
 Calc.lua
 AuctionHouse.lua
 ShopUI.lua

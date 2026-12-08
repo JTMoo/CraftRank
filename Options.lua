@@ -14,6 +14,8 @@ local OPTIONS = {
   { type = "check", key = "cooldownNote", label = "Login note when a profitable cooldown craft is ready" },
   { type = "check", key = "tooltipLines", label = "CraftRank lines on item tooltips" },
   { type = "check", key = "useAlts", label = "Use alts' recipes (same realm)" },
+  { type = "check", key = "includeUnlearned", label = "Include recipes you have not learned" },
+  { type = "check", key = "unlearnedAll", label = "Unlearned: all professions (off: only your characters' professions)" },
   { type = "check", key = "hideRare", label = "Hide rarely seen items" },
   { type = "check", key = "matsInBags", label = "Only crafts I can make from my bags and bank" },
   { type = "number", key = "minSeen", label = "Rarely seen means fewer sightings than", min = 1, max = 999 },
