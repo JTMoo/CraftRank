@@ -154,8 +154,84 @@ local function continentOf(mapID)
   end
 end
 
--- Vendors for an item, best first: your own visit, then your faction, same zone, same continent.
--- { { npcID, name, faction, map, x, y, zone }, ... }
+-- World position (continent id, x and y in yards) of a map position. Vendors never move: cached.
+local worldCache = {}
+local function worldPos(map, x, y)
+  if not (map and x and y and C_Map.GetWorldPosFromMapPos and CreateVector2D) then return end
+  local key = map .. ":" .. x .. ":" .. y
+  local e = worldCache[key]
+  if e == nil then
+    e = false
+    local ok, cont, w = pcall(C_Map.GetWorldPosFromMapPos, map, CreateVector2D(x, y))
+    if ok and cont and w then e = { cont, w.x, w.y } end
+    worldCache[key] = e
+  end
+  if e then return e[1], e[2], e[3] end
+end
+
+-- Where the player stands in world coordinates (looked up at most every 5 seconds), or nil.
+local playerCache = { at = -100 }
+local function playerWorld()
+  local t = GetTime and GetTime() or 0
+  if t - playerCache.at >= 5 or t < playerCache.at then
+    playerCache.at, playerCache.pos = t, nil
+    pcall(function()
+      local map = C_Map.GetBestMapForUnit("player")
+      local pos = map and C_Map.GetPlayerMapPosition(map, "player")
+      if not pos then return end
+      local cont, x, y = worldPos(map, pos.x, pos.y)
+      if cont then playerCache.pos = { cont, x, y } end
+    end)
+  end
+  local p = playerCache.pos
+  if p then return p[1], p[2], p[3] end
+end
+
+-- Adds .dist (yards, same continent) or .continentName (other continent) to each vendor entry and
+-- orders them: your faction first, then same continent by distance, other continents, unknown spots.
+-- Without a known player position the order stays as given.
+local function sortByDistance(list, mine)
+  local pc, px, py = playerWorld()
+  if not pc then return end
+  for _, e in ipairs(list) do
+    local c, x, y = worldPos(e.map, e.x, e.y)
+    if c == pc then
+      e.dist = math.sqrt((x - px) ^ 2 + (y - py) ^ 2)
+    elseif c then
+      local cm = continentOf(e.map)
+      local info = cm and C_Map.GetMapInfo(cm)
+      e.continentName = info and info.name or "another continent"
+    end
+  end
+  local function key(e)
+    local fac = (e.faction ~= nil and e.faction ~= mine) and 1 or 0
+    if e.dist then return fac, 0, e.dist end
+    if e.continentName then return fac, 1, 0 end
+    return fac, 2, 0
+  end
+  table.sort(list, function(a, b)
+    local fa, ra, da = key(a)
+    local fb, rb, db = key(b)
+    if fa ~= fb then return fa < fb end
+    if ra ~= rb then return ra < rb end
+    if da ~= db then return da < db end
+    return a.i < b.i
+  end)
+end
+
+-- "~350 yd" on the player's continent, the continent name elsewhere, or nil when unknown.
+function ns.VendorDB.Away(w)
+  if not w then return end
+  if w.dist then
+    if w.dist >= 1000 then return ("~%.1fk yd"):format(w.dist / 1000) end
+    return ("~%d yd"):format(math.floor(w.dist / 10 + 0.5) * 10)
+  end
+  return w.continentName
+end
+
+-- Vendors for an item, best first: your faction first, then the same continent by distance (when your
+-- position is known; otherwise your own visit, same zone, same continent), then other continents.
+-- { { npcID, name, faction, map, x, y, zone, dist or continentName }, ... }
 function ns.VendorDB.Where(info)
   local mine = UnitFactionGroup("player")
   local here = C_Map.GetBestMapForUnit("player")
@@ -182,6 +258,7 @@ function ns.VendorDB.Where(info)
     end
   end
   table.sort(list, function(a, b) if a.rank ~= b.rank then return a.rank < b.rank end return a.i < b.i end)
+  sortByDistance(list, mine)
   return list
 end
 

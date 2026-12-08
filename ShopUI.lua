@@ -9,7 +9,7 @@ local COLS = {
   { key = "need",   title = "Need",     w = 38,  justify = "RIGHT" },
   { key = "have",   title = "Have",     w = 38,  justify = "RIGHT" },
   { key = "buy",    title = "Buy",      w = 38,  justify = "RIGHT" },
-  { key = "source", title = "From",     w = 100, justify = "LEFT" },
+  { key = "source", title = "From",     w = 140, justify = "LEFT" },
   { key = "cost",   title = "Cost",     w = 80,  justify = "RIGHT" },
 }
 
@@ -76,7 +76,8 @@ local function showLineTooltip(line)
   local g = line.group
   if g then
     GameTooltip:SetOwner(line, "ANCHOR_RIGHT")
-    GameTooltip:AddLine(g.title .. (g.zone and (", " .. g.zone) or ""), 1, 0.82, 0)
+    local away = ns.VendorDB.Away(g.where)
+    GameTooltip:AddLine(g.title .. (g.zone and (", " .. g.zone) or "") .. (away and (", " .. away) or ""), 1, 0.82, 0)
     if g.where then
       GameTooltip:AddLine("Click: map pin to this vendor", 0.4, 1, 0.4)
     end
@@ -137,7 +138,9 @@ local function render()
         if g.kind == "owned" then color = "|cff808080" end
         c.item:SetText(color .. g.title .. "|r")
         c.need:SetText(""); c.have:SetText(""); c.buy:SetText("")
-        c.source:SetText(g.zone and ("|cffb0b0b0" .. g.zone .. "|r") or "")
+        local away = ns.VendorDB.Away(g.where)
+        local place = g.zone and away and (g.zone .. " " .. away) or g.zone or away
+        c.source:SetText(place and ("|cffb0b0b0" .. place .. "|r") or "")
         c.cost:SetText(g.cost and ns.Money(g.cost) or "")
       elseif e.mat then
         local m = e.mat

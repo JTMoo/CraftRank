@@ -338,7 +338,18 @@ local function buildGroups(mats, steps)
       ah.cost = ah.cost + m.cost
     end
   end
+  -- Route: nearest first on your continent, then other continents, then vendors with no known spot.
+  local function route(g)
+    local w = g.where
+    if w and w.dist then return 0, w.dist end
+    if w and w.continentName then return 1, 0 end
+    return 2, 0
+  end
   table.sort(order, function(a, b)
+    local ra, da = route(a)
+    local rb, db = route(b)
+    if ra ~= rb then return ra < rb end
+    if da ~= db then return da < db end
     if a.cost ~= b.cost then return a.cost > b.cost end
     return a.title < b.title
   end)
@@ -429,7 +440,9 @@ function ns.PrintShoppingList(list)
     ns.FormatCount(list.makes)))
   for _, g in ipairs(list.groups) do
     if g.kind == "vendor" then
-      ns.Print(("%s%s, buy for %s"):format(g.title, g.zone and (" (" .. g.zone .. ")") or "", ns.Money(g.cost)))
+      local away = ns.VendorDB.Away(g.where)
+      local place = g.zone and away and (g.zone .. ", " .. away) or g.zone or away
+      ns.Print(("%s%s, buy for %s"):format(g.title, place and (" (" .. place .. ")") or "", ns.Money(g.cost)))
     elseif g.kind == "ah" then
       ns.Print(("Auction house, buy for %s"):format(ns.Money(g.cost)))
     else

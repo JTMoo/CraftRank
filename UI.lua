@@ -72,6 +72,8 @@ local function showFlipTooltip(row, d)
     if i > 4 then GameTooltip:AddLine(("  and %d more"):format(#d.where - 4), 0.7, 0.7, 0.7); break end
     local fc = w.faction == "Alliance" and "|cff4080ff" or (w.faction == "Horde" and "|cffff4040" or "|cffffffff")
     local where = w.zone and w.x and ("%s %.0f, %.0f"):format(w.zone, w.x * 100, w.y * 100) or (w.zone or "location unknown")
+    local away = ns.VendorDB.Away(w)
+    if away then where = where .. "  " .. away end
     GameTooltip:AddDoubleLine("  " .. fc .. w.name .. "|r", where, 1, 1, 1, 0.7, 0.7, 0.7)
   end
   if d.vendor.limited then GameTooltip:AddLine("Limited stock: vendor restocks over time.", 1, 0.5, 0.25) end
