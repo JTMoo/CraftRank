@@ -118,6 +118,9 @@ function ns.ScanProfession()
     if added > 0 then
       if ns.InvalidateTipCache then ns.InvalidateTipCache() end
       ns.lastScan = ("%s: %d recipes"):format(profName, added)
+      local char = ns.CharDB()
+      char.scanned = char.scanned or {}
+      char.scanned[profName] = ns.Now()
       if ns.RefreshUI then ns.RefreshUI(true) end -- recipes changed, prices did not
     end
   end

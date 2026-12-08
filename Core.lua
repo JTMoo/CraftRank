@@ -24,7 +24,9 @@ local defaults = {
   shopQty = {},      -- [recipeID] = number of crafts last used in the shopping list
   errors = {},       -- last 20 caught errors, see /crank errors
   introSeen = false, -- true once the window was opened (stops the login hint)
-  chars = {},   -- [charKey] = { recipes = { [recipeID] = recipe } }
+  pricesAt = 0,      -- server time CraftRank last saw the AH prices change (0 = unknown)
+  priceSig = 0,      -- fingerprint of the prices at that moment
+  chars = {},   -- [charKey] = { recipes = { [recipeID] = recipe }, scanned = { [profession] = server time } }
   vendor = {},  -- [itemID] = copper per single item bought from a vendor (unlimited stock)
   vendorItems = {}, -- [itemID] = { price, vendor, zone, limited } for vendor flips
 }
@@ -268,6 +270,15 @@ SlashCmdList.CRAFTRANK = ns.Safe(function(msg)
         if not seen[r.profession] then seen[r.profession] = true; profs[#profs + 1] = r.profession end
       end
       table.sort(profs)
+      local scanned = ns.db.chars[key] and ns.db.chars[key].scanned or {}
+      for i, p in ipairs(profs) do
+        local at = scanned[p]
+        if at then
+          local age = ns.Now() - at
+          local text = ns.FormatAge(age)
+          profs[i] = p .. " " .. (age > 14 * 86400 and ("|cffff9933" .. text .. "|r") or text)
+        end
+      end
       ns.Print(("  %s%s: %d recipes%s"):format(key, key == ns.CharKey() and " (this character)" or "", count,
         #profs > 0 and (" (" .. table.concat(profs, ", ") .. ")") or ""))
       n = n + 1

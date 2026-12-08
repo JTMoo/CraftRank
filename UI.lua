@@ -14,6 +14,7 @@ local COLS = {
 
 local frame, rowFrames, data, offset, statusText = nil, {}, {}, 0, nil
 local headers, headerButtons, craftOnly = {}, {}, {}
+local STALE = 2 * 86400 -- prices older than this show in orange
 local scroll, profDropdown, profNamesKey
 local checks = {} -- main window checkboxes, kept in step with the settings
 local search = "" -- lowercase text of the search box
@@ -408,6 +409,11 @@ function refilter()
   emptyText:Hide()
   local src = ns.Prices.SourceName() or "|cffff4040no price addon found|r"
   local parts = { ("%d %s"):format(#data, flips and "vendor items" or "crafts"), "prices: " .. src }
+  local age = ns.Prices.Age()
+  if age and ns.Prices.SourceName() then
+    local text = ns.FormatAge(age)
+    parts[#parts] = parts[#parts] .. ", " .. (age > STALE and ("|cffff9933" .. text .. "|r") or text)
+  end
   if skipped > 0 then parts[#parts + 1] = ("%d skipped (no price)"):format(skipped) end
   if hidden > 0 then parts[#parts + 1] = ("%d hidden (rarely seen)"):format(hidden) end
   if ns.lastScan and not flips then parts[#parts + 1] = "last scan " .. ns.lastScan end

@@ -309,6 +309,16 @@ function ns.FormatDuration(sec)
   return "under 1m"
 end
 
+-- "just now", "5 minutes ago", "3 days ago".
+function ns.FormatAge(sec)
+  sec = math.max(0, math.floor(sec))
+  local function n(v, unit) return ("%d %s%s ago"):format(v, unit, v == 1 and "" or "s") end
+  if sec < 60 then return "just now" end
+  if sec < 3600 then return n(math.floor(sec / 60), "minute") end
+  if sec < 86400 then return n(math.floor(sec / 3600), "hour") end
+  return n(math.floor(sec / 86400), "day")
+end
+
 -- Cooldown state of a recipe record: "none", "unknown" (cooldown craft, state not known), "ready" or "wait", seconds left.
 function ns.CooldownState(cd)
   if not cd then return "none" end

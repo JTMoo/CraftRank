@@ -128,6 +128,65 @@ function ns.Prices.CacheAge()
   return (GetTime and GetTime() or 0) - cacheTime
 end
 
+-- How old the AH prices are. Auctioneer does not say when it last scanned, so CraftRank fingerprints
+-- the prices of up to 300 items it cares about, and notes the time whenever the fingerprint changes.
+-- That is checked when the auction house closes (AUCTION_HOUSE_CLOSED) and once after login.
+local SAMPLE = 300
+
+local function priceSignature()
+  local set, ids = {}, {}
+  local function add(id) if id and not set[id] then set[id] = true; ids[#ids + 1] = id end end
+  for _, e in pairs(ns.PooledRecipes()) do
+    add(e.recipe.output)
+    for _, slot in ipairs(e.recipe.reagents) do for _, id in ipairs(slot.items) do add(id) end end
+  end
+  table.sort(ids)
+  ns.Prices.ClearCache()
+  local sig = 0
+  for i = 1, math.min(SAMPLE, #ids) do
+    local p = ns.Prices.AH(ids[i])
+    if p then sig = (sig + p * (ids[i] % 13 + 1)) % 2147483647 end
+  end
+  return sig
+end
+
+-- Looks at the prices now. Returns true when they differ from last time (time is noted then).
+function ns.Prices.Stamp()
+  if not ns.db or not ns.Prices.SourceName() then return false end
+  local sig = priceSignature()
+  if sig == 0 then return false end -- no prices at all
+  if sig ~= ns.db.priceSig or (ns.db.pricesAt or 0) == 0 then
+    ns.db.priceSig = sig
+    ns.db.pricesAt = ns.Now()
+    return true
+  end
+  return false
+end
+
+-- Seconds since the prices last changed as far as CraftRank saw, or nil when unknown.
+function ns.Prices.Age()
+  local at = ns.db and ns.db.pricesAt or 0
+  if at == 0 then return nil end
+  return math.max(0, ns.Now() - at)
+end
+
+local ah = CreateFrame("Frame")
+local ahOpen = false
+ah:RegisterEvent("AUCTION_HOUSE_SHOW")
+ah:RegisterEvent("AUCTION_HOUSE_CLOSED")
+ah:RegisterEvent("PLAYER_LOGIN")
+ns.OnScript(ah, "OnEvent", function(_, event)
+  if event == "AUCTION_HOUSE_SHOW" then
+    ahOpen = true
+  elseif event == "AUCTION_HOUSE_CLOSED" then
+    if not ahOpen then return end
+    ahOpen = false
+    ns.After(1, function() if ns.Prices.Stamp() and ns.RefreshUI then ns.RefreshUI() end end, "price age")
+  else
+    ns.After(8, function() ns.Prices.Stamp() end, "price age") -- baseline once price addons have loaded
+  end
+end, "price age event")
+
 -- Record vendor prices whenever a merchant window is open.
 -- ns.db.vendor:      unlimited-stock items only, used as a reliable material cost for crafts.
 -- ns.db.vendorItems: every gold-priced item seen, used for vendor flips.
