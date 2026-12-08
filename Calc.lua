@@ -256,7 +256,7 @@ local function expandTree(parts, crafts, have)
     local batches = math.ceil(remaining / nodes[id].sub.yield - 1e-9)
     steps[#steps + 1] = { itemID = id, need = required, have = owned, make = remaining, batches = batches,
                           output = batches * nodes[id].sub.yield, crafters = nodes[id].sub.crafters,
-                          mine = nodes[id].sub.mine }
+                          mine = nodes[id].sub.mine, depth = nodes[id].depth }
     add(nodes[id].sub.parts, batches)
   end
 
@@ -274,6 +274,66 @@ local function expandTree(parts, crafts, have)
     return a.itemID < b.itemID
   end)
   return mats, steps
+end
+
+-- Splits a shopping list into the order you would do it in:
+--   { kind = "ah",     title, cost, items = mats }      buy at the auction house
+--   { kind = "vendor", title, zone, where, cost, items } one group per vendor (where = pin target)
+--   { kind = "craft",  title, items = steps }           sub-crafts, deepest first (ingredients before products)
+--   { kind = "owned",  title, items = mats }            already in bags and bank
+local function buildGroups(mats, steps)
+  local ah, vendors, order, unknown, owned = { kind = "ah", title = "Auction house", cost = 0, items = {} }, {}, {}, nil, {}
+  for _, m in ipairs(mats) do
+    if m.buy <= 0 then
+      if m.need > 0 then owned[#owned + 1] = m end
+    elseif m.source == "Vendor" then
+      local w = m.where and m.where[1]
+      local g
+      if w then
+        local key = (w.npcID or w.name or "?") .. "|" .. tostring(w.zone)
+        g = vendors[key]
+        if not g then
+          g = { kind = "vendor", title = w.name or "Vendor", zone = w.zone, where = w, cost = 0, items = {} }
+          vendors[key] = g
+          order[#order + 1] = g
+        end
+      else
+        unknown = unknown or { kind = "vendor", title = "Vendor (location unknown)", cost = 0, items = {} }
+        g = unknown
+      end
+      g.items[#g.items + 1] = m
+      g.cost = g.cost + m.cost
+    else
+      ah.items[#ah.items + 1] = m
+      ah.cost = ah.cost + m.cost
+    end
+  end
+  table.sort(order, function(a, b)
+    if a.cost ~= b.cost then return a.cost > b.cost end
+    return a.title < b.title
+  end)
+  if unknown then order[#order + 1] = unknown end
+
+  local groups = {}
+  if #ah.items > 0 then groups[#groups + 1] = ah end
+  for _, g in ipairs(order) do groups[#groups + 1] = g end
+  if #steps > 0 then
+    local craft = {}
+    for _, s in ipairs(steps) do
+      if s.batches > 0 then
+        craft[#craft + 1] = s
+      elseif s.need > 0 then
+        owned[#owned + 1] = { itemID = s.itemID, need = s.need, have = s.have, buy = 0, cost = 0 } -- made items you already own
+      end
+    end
+    table.sort(craft, function(a, b)
+      if a.depth ~= b.depth then return a.depth > b.depth end
+      return a.itemID < b.itemID
+    end)
+    if #craft > 0 then groups[#groups + 1] = { kind = "craft", title = "Craft first", items = craft } end
+  end
+  if #owned > 0 then groups[#groups + 1] = { kind = "owned", title = "Already in your bags", items = owned } end
+  return groups
 end
 
 -- Shopping list for `crafts` crafts of a ranked craft row (the same cheapest-source tree).
@@ -296,7 +356,7 @@ function ns.ShoppingList(row, crafts)
   for _, m in ipairs(allMats) do totalCost = totalCost + m.cost end
   local revenue = row.net * crafts
   return { row = row, crafts = crafts, makes = row.yield * crafts, mats = mats, steps = steps,
-           buyCost = buyCost, totalCost = totalCost, revenue = revenue, profit = revenue - totalCost }
+           groups = buildGroups(mats, steps), buyCost = buyCost, totalCost = totalCost, revenue = revenue, profit = revenue - totalCost }
 end
 
 -- "3h 20m", "2d 4h", "5m", "under 1m".
@@ -337,16 +397,26 @@ end
 function ns.PrintShoppingList(list)
   ns.Print(("Shopping list: %d x %s (makes about %s)"):format(list.crafts, ns.ItemName(list.row.itemID),
     ns.FormatCount(list.makes)))
-  for _, m in ipairs(list.mats) do
-    local src = m.source
-    if src == "Vendor" then src = m.where and m.where[1] and m.where[1].name or "vendor" end
-    ns.Print(("  %s x %s: have %s, buy %s from %s for %s"):format(ns.FormatCount(m.need), ns.ItemName(m.itemID),
-      ns.FormatCount(m.have), ns.FormatCount(m.buy), src, ns.Money(m.cost)))
-  end
-  for _, s in ipairs(list.steps) do
-    local who = (not s.mine and s.crafters and s.crafters[1]) and (" by " .. table.concat(s.crafters, "/")) or ""
-    ns.Print(("  craft%s %s x %s (%d batch%s, have %s of %s)"):format(who, ns.FormatCount(s.output), ns.ItemName(s.itemID),
-      s.batches, s.batches == 1 and "" or "es", ns.FormatCount(s.have), ns.FormatCount(s.need)))
+  for _, g in ipairs(list.groups) do
+    if g.kind == "vendor" then
+      ns.Print(("%s%s, buy for %s"):format(g.title, g.zone and (" (" .. g.zone .. ")") or "", ns.Money(g.cost)))
+    elseif g.kind == "ah" then
+      ns.Print(("Auction house, buy for %s"):format(ns.Money(g.cost)))
+    else
+      ns.Print(g.title)
+    end
+    for _, e in ipairs(g.items) do
+      if g.kind == "craft" then
+        local who = (not e.mine and e.crafters and e.crafters[1]) and (" by " .. table.concat(e.crafters, "/")) or ""
+        ns.Print(("  craft%s %s x %s (%d batch%s, have %s of %s)"):format(who, ns.FormatCount(e.output),
+          ns.ItemName(e.itemID), e.batches, e.batches == 1 and "" or "es", ns.FormatCount(e.have), ns.FormatCount(e.need)))
+      elseif g.kind == "owned" then
+        ns.Print(("  %s x %s (have %s)"):format(ns.FormatCount(e.need), ns.ItemName(e.itemID), ns.FormatCount(e.have)))
+      else
+        ns.Print(("  %s x %s: have %s, buy %s for %s"):format(ns.FormatCount(e.need), ns.ItemName(e.itemID),
+          ns.FormatCount(e.have), ns.FormatCount(e.buy), ns.Money(e.cost)))
+      end
+    end
   end
   ns.Print(("Buy now %s. All materials at market %s. Sells for %s. Profit %s."):format(
     ns.Money(list.buyCost), ns.Money(list.totalCost), ns.Money(list.revenue), ns.Money(list.profit)))

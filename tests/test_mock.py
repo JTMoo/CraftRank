@@ -121,8 +121,8 @@ g._scripts.OnClick(g, "RightButton")
 local panel = CraftRankShopFrame
 ASSERT(panel and panel:IsShown() and panel:GetParent() == frame, "right click opens the panel attached to the main window")
 local txt = lineTexts(panel)
-ASSERT(txt:find("Copper Ore|1|0|1|AH", 1, true), "1 craft: copper ore from AH: " .. txt)
-ASSERT(txt:find("Tin Ore|1|0|1|AH", 1, true), "1 craft: tin ore from AH")
+ASSERT(txt:find("Copper Ore|1|0|1|", 1, true), "1 craft: copper ore from AH: " .. txt)
+ASSERT(txt:find("Tin Ore|1|0|1|", 1, true), "1 craft: tin ore from AH")
 ASSERT(txt:find("Thread|1|0|1|", 1, true) and txt:find("Jon", 1, true), "1 craft: thread from the vendor, named")
 ASSERT(txt:find("Craft: Bronze Bar|2|0|2|", 1, true), "bronze bar listed as a sub-craft")
 local list = NS.ShoppingList(g.data, 1)
@@ -132,7 +132,7 @@ ASSERT(math.abs(list.revenue - 3800) < 0.01 and math.abs(list.profit - (3800 - 1
 -- quantity via text box
 panel.box:SetText("3")
 txt = lineTexts(panel)
-ASSERT(txt:find("Copper Ore|3|0|3|AH", 1, true) and txt:find("Thread|3|0|3|", 1, true), "3 crafts scale the list")
+ASSERT(txt:find("Copper Ore|3|0|3|", 1, true) and txt:find("Thread|3|0|3|", 1, true), "3 crafts scale the list")
 -- +/- buttons
 local btns = FindAll(function(f) return f._kind == "Button" and (f._text == "+" or f._text == "-") end, panel)
 local plus, minus
@@ -147,7 +147,7 @@ ASSERT(panel.box:GetText() == "1", "quantity never drops below 1")
 BAGS[1] = 1; BANK[1] = 1; BAGS[6] = 1; BAGS[5] = 2
 panel.box:SetText("3")
 txt = lineTexts(panel)
-ASSERT(txt:find("Copper Ore|2|2|-|-", 1, true) and txt:find("Craft: Bronze Bar|6|2|4|2 batches", 1, true), "bags and bank reduce what to buy: " .. txt)
+ASSERT(txt:find("Copper Ore|2|2|-|", 1, true) and txt:find("Craft: Bronze Bar|6|2|4|2 batches", 1, true), "bags and bank reduce what to buy: " .. txt)
 list = NS.ShoppingList(g.data, 3)
 -- 3 crafts need 6 bronze, 2 owned -> 4 to make -> 2 batches -> 2 copper bar + 2 tin bar -> 2 ore each; copper ore owned 2 (bag+bank)
 local function mat(id) for _, m in ipairs(list.mats) do if m.itemID == id then return m end end end
@@ -1037,6 +1037,97 @@ before = #PRINTS
 SlashCmdList.CRAFTRANK("chars")
 out = table.concat(PRINTS, "\\n", before + 1)
 ASSERT(out:find(prof .. " 1 hour ago", 1, true), "/crank chars shows recent scans normally")
+''')
+print("\n".join(L.eval("PRINTS").values()))
+
+# ---- R3.4 shopping list groups
+L.execute('''
+print("=== round 3: shopping list groups")
+local frame = CraftRankFrame
+local s = NS.db.settings
+s.mode = "crafts"
+frame:Show(); NS.RefreshUI()
+local origGet, origWhere = NS.VendorDB.Get, NS.VendorDB.Where
+NS.VendorDB.Get = function(id)
+  if id == 13 then return { unit = 10, vendor = "Ann", zone = "Darnassus", npcID = 77 } end
+  return origGet(id)
+end
+NS.VendorDB.Where = function(info)
+  return { { name = info.vendor or "Jon", zone = info.zone or "Ironforge", npcID = info.npcID or 5, map = 1, x = 0.5, y = 0.5 } }
+end
+local row = { kind = "craft", recipeID = 99999, itemID = 7, yield = 1, net = 5000, cost = { parts = {
+  { itemID = 5, count = 2, unit = 100, source = "AH" },      -- Bronze Bar is cheaper to buy than to make
+  { itemID = 6, count = 1, unit = 20, source = "Vendor" },   -- Thread, vendor Jon
+  { itemID = 13, count = 3, unit = 10, source = "Vendor" },  -- Flour, vendor Ann
+  { itemID = 1, count = 1, unit = 50, source = "AH" },
+  { itemID = 3, count = 2, unit = 60, source = "Craft", sub = { yield = 1, crafters = { "Jon" }, mine = true, parts = {
+    { itemID = 2, count = 1, unit = 40, source = "AH" } } } },
+  { itemID = 4, count = 1, unit = 70, source = "Craft", sub = { yield = 1, crafters = { "Jon" }, mine = true, parts = {
+    { itemID = 9, count = 1, unit = 60, source = "Craft", sub = { yield = 1, crafters = { "Jon" }, mine = true, parts = {
+      { itemID = 2, count = 2, unit = 40, source = "AH" } } } } } } },
+} } }
+BAGS[1] = 5
+local list = NS.ShoppingList(row, 1)
+local kinds = {}
+for _, g in ipairs(list.groups) do kinds[#kinds + 1] = g.kind .. ":" .. g.title end
+ASSERT(table.concat(kinds, ",") == "ah:Auction house,vendor:Ann,vendor:Jon,craft:Craft first,owned:Already in your bags",
+  "groups in order: AH, vendors by cost, craft, owned (" .. table.concat(kinds, ",") .. ")")
+local function ids(g) local out = {} for _, e in ipairs(g.items) do out[#out + 1] = e.itemID end return table.concat(out, ",") end
+ASSERT(ids(list.groups[1]) == "5,2", "AH group holds the AH-cheaper Bronze Bar and Tin Ore, not Bronze materials: " .. ids(list.groups[1]))
+ASSERT(ids(list.groups[2]) == "13" and list.groups[2].zone == "Darnassus" and list.groups[2].cost == 30, "vendor group Ann with zone and cost")
+ASSERT(ids(list.groups[4]) == "9,3,4", "craft steps deepest first: " .. ids(list.groups[4]))
+ASSERT(ids(list.groups[5]) == "1", "owned materials sit in their own group")
+ASSERT(list.groups[1].cost == 200 + 4 * 40, "AH group cost adds up")
+
+-- panel shows the same order
+NS.ShowShoppingList(row, frame)
+local panel = CraftRankShopFrame
+local function lineTexts()
+  local out = {}
+  for _, ln in ipairs(FindAll(function(f) return f.cells ~= nil end, panel)) do
+    if ln:IsShown() then out[#out + 1] = (ln.cells.item:GetText():gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
+  end
+  return out
+end
+local lines = lineTexts()
+local function at(text) for i, l in ipairs(lines) do if l:find(text, 1, true) then return i end end end
+ASSERT(at("Auction house") < at("Ann") and at("Ann") < at("Jon") and at("Jon") < at("Craft first"), "panel order: AH, vendors, craft first")
+ASSERT(at("Flour") == at("Ann") + 1 and at("Craft: Essence B") < at("Craft: Copper Bar"), "items sit under their group, deepest craft first")
+
+-- vendor headers and their items pin the vendor
+local pinned
+local origPin = NS.VendorDB.Pin
+NS.VendorDB.Pin = function(w, label) pinned = w.name end
+local function click(text)
+  for _, ln in ipairs(FindAll(function(f) return f.cells ~= nil end, panel)) do
+    if ln:IsShown() and ln.cells.item:GetText():find(text, 1, true) then ln._scripts.OnClick(ln, "LeftButton"); return true end
+  end
+end
+pinned = nil; click("Ann")
+ASSERT(pinned == "Ann", "clicking a vendor header pins that vendor")
+pinned = nil; click("Flour")
+ASSERT(pinned == "Ann", "clicking an item under a vendor pins that vendor")
+pinned = nil; click("Auction house")
+ASSERT(pinned == nil, "AH header does not pin")
+NS.VendorDB.Pin = origPin
+
+-- Print to chat uses the same groups in the same order
+local before = #PRINTS
+NS.PrintShoppingList(list)
+local out = table.concat(PRINTS, "\\n", before + 1)
+local function pos(text) return out:find(text, 1, true) end
+ASSERT(pos("Auction house") < pos("Ann (Darnassus)") and pos("Ann (Darnassus)") < pos("Jon (Ironforge)")
+  and pos("Jon (Ironforge)") < pos("Craft first") and pos("Craft first") < pos("Already in your bags"), "print order matches the panel")
+ASSERT(pos("Bronze Bar") < pos("Ann (Darnassus)"), "the AH-bought Bronze Bar is printed under the auction house")
+ASSERT(pos("craft 1 x Essence B") < pos("craft 2 x Copper Bar"), "print lists the craft steps deepest first")
+
+-- fully covered list: no buy groups
+BAGS[5] = 2; BAGS[6] = 1; BAGS[13] = 3; BAGS[2] = 9; BAGS[3] = 2; BAGS[4] = 1
+local full = NS.ShoppingList(row, 1)
+ASSERT(#full.groups == 1 and full.groups[1].kind == "owned" and full.buyCost == 0, "nothing to buy: only the owned group remains")
+BAGS = {}
+NS.VendorDB.Get, NS.VendorDB.Where = origGet, origWhere
+NS.HideShoppingList()
 ''')
 print("\n".join(L.eval("PRINTS").values()))
 

@@ -3,7 +3,7 @@ local _, ns = ...
 -- Shopping list panel: attached to the right edge of the main window.
 -- Opened with a right-click on a craft row. Shows what to buy for N crafts, minus what you own.
 
-local LINES, LINE_H = 14, 18
+local LINES, LINE_H = 16, 18
 local COLS = {
   { key = "item",   title = "Material", w = 150, justify = "LEFT" },
   { key = "need",   title = "Need",     w = 38,  justify = "RIGHT" },
@@ -22,14 +22,17 @@ local function itemColor(itemID)
   return q and select(4, C_Item.GetItemQualityColor(q)) or "ffffffff"
 end
 
-local function sourceText(m)
-  if m.source == "Vendor" then
-    return "|cffffd100" .. (m.where and m.where[1] and m.where[1].name or "Vendor") .. "|r"
-  end
-  return m.source
-end
-
 local function showLineTooltip(line)
+  local g = line.group
+  if g then
+    GameTooltip:SetOwner(line, "ANCHOR_RIGHT")
+    GameTooltip:AddLine(g.title .. (g.zone and (", " .. g.zone) or ""), 1, 0.82, 0)
+    if g.where then
+      GameTooltip:AddLine("Click: map pin to this vendor", 0.4, 1, 0.4)
+    end
+    GameTooltip:Show()
+    return
+  end
   local st = line.step
   if st then
     GameTooltip:SetOwner(line, "ANCHOR_RIGHT")
@@ -44,10 +47,9 @@ local function showLineTooltip(line)
   if not m then return end
   GameTooltip:SetOwner(line, "ANCHOR_RIGHT")
   GameTooltip:SetItemByID(m.itemID)
-  if m.where and #m.where > 0 and m.buy > 0 then
+  if line.pinTarget then
     GameTooltip:AddLine(" ")
-    GameTooltip:AddLine("Click: map pin to " .. (m.where[1].name or "the vendor")
-      .. (#m.where > 1 and " (click again for the next one)" or ""), 0.4, 1, 0.4)
+    GameTooltip:AddLine("Click: map pin to " .. (line.pinTarget.name or "the vendor"), 0.4, 1, 0.4)
   end
   GameTooltip:Show()
 end
@@ -58,29 +60,45 @@ local function render()
   panel.title:SetText(("Shopping list: %s"):format(ns.ItemName(state.row.itemID)))
   panel.makes:SetText(("makes about %s"):format(ns.FormatCount(list.makes)))
 
+  -- One line per group header, material or craft step.
   local entries = {}
-  for _, m in ipairs(list.mats) do entries[#entries + 1] = { mat = m } end
-  for _, s in ipairs(list.steps) do entries[#entries + 1] = { step = s } end
+  for _, g in ipairs(list.groups) do
+    entries[#entries + 1] = { group = g }
+    for _, item in ipairs(g.items) do
+      entries[#entries + 1] = g.kind == "craft" and { step = item, parent = g } or { mat = item, parent = g }
+    end
+  end
   local shown = #entries > LINES and LINES - 1 or #entries
   for i = 1, LINES do
     local line, e = lineFrames[i], entries[i]
-    line.mat, line.step = nil, nil
+    line.mat, line.step, line.group, line.pinTarget = nil, nil, nil, nil
+    local c = line.cells
     if i <= shown and e then
-      local c = line.cells
-      if e.mat then
+      if e.group then
+        local g = e.group
+        line.group = g
+        line.pinTarget = g.where
+        local color = g.kind == "vendor" and "|cffffd100" or g.kind == "craft" and "|cff66ccff" or "|cffffffff"
+        if g.kind == "owned" then color = "|cff808080" end
+        c.item:SetText(color .. g.title .. "|r")
+        c.need:SetText(""); c.have:SetText(""); c.buy:SetText("")
+        c.source:SetText(g.zone and ("|cffb0b0b0" .. g.zone .. "|r") or "")
+        c.cost:SetText(g.cost and ns.Money(g.cost) or "")
+      elseif e.mat then
         local m = e.mat
         line.mat = m
-        c.item:SetText(("|c%s%s|r"):format(itemColor(m.itemID), ns.ItemName(m.itemID)))
+        line.pinTarget = e.parent.where
+        c.item:SetText(("   |c%s%s|r"):format(itemColor(m.itemID), ns.ItemName(m.itemID)))
         c.need:SetText(ns.FormatCount(m.need))
         c.have:SetText(m.have > 0 and ("|cff40ff40" .. ns.FormatCount(m.have) .. "|r") or "0")
         c.buy:SetText(m.buy > 0 and ns.FormatCount(m.buy) or "|cff808080-|r")
-        c.source:SetText(m.buy > 0 and sourceText(m) or "|cff808080-|r")
+        c.source:SetText("")
         c.cost:SetText(m.buy > 0 and ns.Money(m.cost) or "|cff808080-|r")
       else
         local s = e.step
         local who = (not s.mine and s.crafters and s.crafters[1]) and (" (" .. s.crafters[1] .. ")") or ""
         line.step = s
-        c.item:SetText(("|cff66ccffCraft: %s%s|r"):format(ns.ItemName(s.itemID), who))
+        c.item:SetText(("   |cff66ccffCraft: %s%s|r"):format(ns.ItemName(s.itemID), who))
         c.need:SetText(ns.FormatCount(s.need))
         c.have:SetText(s.have > 0 and ("|cff40ff40" .. ns.FormatCount(s.have) .. "|r") or "0")
         c.buy:SetText(s.make > 0 and ns.FormatCount(s.output) or "|cff808080-|r")
@@ -89,7 +107,6 @@ local function render()
       end
       line:Show()
     elseif i == shown + 1 and #entries > shown then
-      local c = line.cells
       c.item:SetText(("|cff808080and %d more (Print to chat)|r"):format(#entries - shown))
       for _, k in ipairs({ "need", "have", "buy", "source", "cost" }) do c[k]:SetText("") end
       line:Show()
@@ -200,12 +217,10 @@ local function build(parent)
     ns.OnScript(line, "OnLeave", function() GameTooltip:Hide() end)
     ns.OnScript(line, "OnClick", function(self)
       local m = self.mat
-      if not m then return end
-      if IsShiftKeyDown() then
+      if m and IsShiftKeyDown() then
         ns.InsertLink(m.itemID)
-      elseif m.where and #m.where > 0 and m.buy > 0 then
-        m.pinIndex = (m.pinIndex or 0) % #m.where + 1
-        ns.VendorDB.Pin(m.where[m.pinIndex], ns.ItemName(m.itemID))
+      elseif self.pinTarget then
+        ns.VendorDB.Pin(self.pinTarget, m and ns.ItemName(m.itemID) or "shopping list")
       end
     end)
     lineFrames[i] = line
@@ -236,7 +251,7 @@ local function build(parent)
 
   local hint = panel:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
   hint:SetPoint("BOTTOMLEFT", 16, 14)
-  hint:SetText("Click a vendor line for a map pin.")
+  hint:SetText("Click a vendor for a map pin.")
 end
 
 -- Opens the panel for a ranked craft row.
