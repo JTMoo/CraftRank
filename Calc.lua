@@ -452,6 +452,19 @@ function ns.PrintShoppingList(list)
     ns.Money(list.buyCost), ns.Money(list.totalCost), ns.Money(list.revenue), ns.Money(list.profit)))
 end
 
+-- Short buying advice for a flip row: the stock when you saw it, else half the sightings (at most 20).
+function ns.BuyHint(row)
+  local v = row.vendor
+  if v and v.limited and v.stock then
+    if v.stock <= 0 then return "Sold out when you last visited." end
+    return ("Suggested: all %d in stock (your last visit)."):format(v.stock)
+  end
+  if row.seen then
+    return ("Suggested: up to %d (seen %dx)."):format(math.max(1, math.min(20, math.floor(row.seen / 2))), row.seen)
+  end
+  return "Suggested: buy a few and test."
+end
+
 -- Bound items can't go on the AH.
 function ns.Tradable(itemID)
   local bind = select(14, C_Item.GetItemInfo(itemID))

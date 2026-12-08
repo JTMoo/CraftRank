@@ -79,7 +79,7 @@ function ns.VendorDB.Get(itemID)
   local seen = ns.db.vendorItems[itemID]
   if seen then
     local shared = ns.VendorDB.GetShared(itemID)
-    return { itemID = itemID, unit = seen.price, limited = seen.limited, bound = shared and shared.bound,
+    return { itemID = itemID, unit = seen.price, limited = seen.limited, stock = seen.stock, bound = shared and shared.bound,
              source = "you", vendor = seen.vendor, zone = seen.zone,
              npcID = seen.npcID, map = seen.map, x = seen.x, y = seen.y }
   end

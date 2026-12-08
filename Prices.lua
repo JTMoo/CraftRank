@@ -201,7 +201,7 @@ local function scanMerchant()
         -- Keep the cheapest vendor; refresh the entry if it is the same vendor.
         if not old or unit <= old.price or old.vendor == npc then
           ns.db.vendorItems[itemID] = { price = unit, vendor = npc, zone = zone, limited = limited,
-            npcID = npcID, map = pos and map, x = pos and pos.x, y = pos and pos.y }
+            stock = limited and info.numAvailable or nil, npcID = npcID, map = pos and map, x = pos and pos.x, y = pos and pos.y }
         end
       end
     end
