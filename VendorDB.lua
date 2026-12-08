@@ -13,7 +13,7 @@ local liveTried = false
 
 local function bundled(itemID)
   local e = ns.vendorDB and ns.vendorDB.items[itemID]
-  if not e then return end
+  if not e or not e[2] or e[2] <= 0 then return end -- unit price needs a stack size
   local npcs = {}
   for i = 6, #e do npcs[#npcs + 1] = e[i] end
   return { unit = e[1] / e[2], limited = e[3] == 1, bound = e[5] == 1, npcs = npcs,
@@ -77,7 +77,7 @@ end
 
 function ns.VendorDB.Get(itemID)
   local seen = ns.db.vendorItems[itemID]
-  if seen then
+  if type(seen) == "table" and type(seen.price) == "number" and seen.price > 0 then
     local shared = ns.VendorDB.GetShared(itemID)
     return { itemID = itemID, unit = seen.price, limited = seen.limited, stock = seen.stock, bound = shared and shared.bound,
              source = "you", vendor = seen.vendor, zone = seen.zone,
@@ -96,7 +96,9 @@ function ns.VendorDB.AllItems()
   local set = {}
   for itemID in pairs(ns.vendorDB and ns.vendorDB.items or {}) do set[itemID] = true end
   for itemID in pairs(loadLive() or {}) do set[itemID] = true end
-  for itemID in pairs(ns.db.vendorItems) do set[itemID] = true end
+  for itemID, e in pairs(ns.db.vendorItems) do
+    if type(e) == "table" and type(e.price) == "number" and e.price > 0 then set[itemID] = true end
+  end
   local list = {}
   for itemID in pairs(set) do list[#list + 1] = itemID end
   return list
@@ -131,7 +133,7 @@ local function npcInfo(npcID)
       if spot then info.map, info.x, info.y = spot.map, spot.x / 100, spot.y / 100 end
     end
   end
-  local b = ns.vendorDB and ns.vendorDB.npcs[npcID]
+  local b = ns.vendorDB and ns.vendorDB.npcs and ns.vendorDB.npcs[npcID]
   if b then
     info.name = info.name or b[1]
     info.faction = info.faction or (b[2] == "A" and "Alliance" or b[2] == "H" and "Horde" or nil)
@@ -280,26 +282,38 @@ local function toParent(mapID, x, y)
 end
 
 -- Puts a map pin (with the on-screen tracking marker) on a vendor. Uses TomTom too if installed.
+-- Returns true when a pin was set.
 function ns.VendorDB.Pin(w, label)
   if not w or not w.map then
     ns.Print(("No location known for %s."):format(w and w.name or "this vendor"))
-    return
+    return false
   end
-  local title = ("%s (%s)"):format(w.name, label or "CraftRank")
+  local name = w.name or "vendor"
+  local title = ("%s (%s)"):format(name, label or "CraftRank")
   if TomTom and TomTom.AddWaypoint then
     pcall(TomTom.AddWaypoint, TomTom, w.map, w.x, w.y, { title = title, from = "CraftRank" })
   end
-  local map, x, y = w.map, w.x, w.y
-  for _ = 1, 4 do
-    if C_Map.CanSetUserWaypointOnMap(map) then break end
-    map, x, y = toParent(map, x, y)
-    if not map then break end
-  end
-  if map and C_Map.CanSetUserWaypointOnMap(map) then
+  local pinned = false
+  local ok, err = pcall(function()
+    local map, x, y = w.map, w.x, w.y
+    if not (x and y) then return end
+    for _ = 1, 4 do
+      if C_Map.CanSetUserWaypointOnMap(map) then break end
+      map, x, y = toParent(map, x, y)
+      if not map then return end
+    end
+    if not C_Map.CanSetUserWaypointOnMap(map) then return end
     C_Map.SetUserWaypoint(UiMapPoint.CreateFromCoordinates(map, x, y))
     if C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint then
       C_SuperTrack.SetSuperTrackedUserWaypoint(true)
     end
+    pinned = true
+  end)
+  if not ok then ns.ReportError("map pin", err) end
+  if not pinned and not (TomTom and TomTom.AddWaypoint) then
+    ns.Print(("Could not set a map pin for %s here."):format(name))
+    return false
   end
-  ns.Print(("Map pin set: %s, %s (%.1f, %.1f)"):format(w.name, w.zone or "?", w.x * 100, w.y * 100))
+  ns.Print(("Map pin set: %s, %s (%.1f, %.1f)"):format(name, w.zone or "?", (w.x or 0) * 100, (w.y or 0) * 100))
+  return true
 end

@@ -1,7 +1,29 @@
 local _, ns = ...
 
+-- Items made per craft (never below a tiny positive number: costs are divided by it).
 local function yieldOf(r)
-  return ((r.qtyMin or 1) + (r.qtyMax or 1)) / 2
+  local lo, hi = tonumber(r.qtyMin) or 1, tonumber(r.qtyMax) or 1
+  local y = (lo + hi) / 2
+  if y ~= y or y <= 0 or y == math.huge then return 1 end
+  return y
+end
+
+-- A stored recipe the calculations can use (older or damaged saved data may lack parts of it).
+local validCache = setmetatable({}, { __mode = "k" })
+local function usable(r)
+  local v = validCache[r]
+  if v ~= nil then return v end
+  v = type(r) == "table" and type(r.output) == "number" and type(r.reagents) == "table" and #r.reagents > 0
+  if v then
+    for _, slot in ipairs(r.reagents) do
+      if type(slot) ~= "table" or type(slot.items) ~= "table" or #slot.items == 0 or type(slot.count) ~= "number" then
+        v = false
+        break
+      end
+    end
+  end
+  if type(r) == "table" then validCache[r] = v end
+  return v
 end
 
 -- Character keys are "Name-Realm".
@@ -16,7 +38,7 @@ function ns.PoolKeys()
   if ns.db.settings.useAlts then
     local realm, others = charRealm(me), {}
     for key in pairs(ns.db.chars) do
-      if key ~= me and charRealm(key) == realm then others[#others + 1] = key end
+      if type(key) == "string" and key ~= me and charRealm(key) == realm then others[#others + 1] = key end
     end
     table.sort(others)
     for _, k in ipairs(others) do keys[#keys + 1] = k end
@@ -31,17 +53,20 @@ function ns.PooledRecipes()
   local me = ns.CharKey()
   for _, key in ipairs(ns.PoolKeys()) do
     local data = ns.db.chars[key]
-    for id, r in pairs(data and data.recipes or {}) do
-      local e = pool[id]
-      if not e then
-        e = { recipe = r, learned = r.learned and true or false, mine = false, crafters = {} }
-        pool[id] = e
-      elseif not e.learned and r.learned then
-        e.recipe, e.learned = r, true
-      end
-      if r.learned then
-        e.crafters[#e.crafters + 1] = charName(key)
-        if key == me then e.mine = true end
+    local recipes = type(data) == "table" and type(data.recipes) == "table" and data.recipes or {}
+    for id, r in pairs(recipes) do
+      if usable(r) then
+        local e = pool[id]
+        if not e then
+          e = { recipe = r, learned = r.learned and true or false, mine = false, crafters = {} }
+          pool[id] = e
+        elseif not e.learned and r.learned then
+          e.recipe, e.learned = r, true
+        end
+        if r.learned then
+          e.crafters[#e.crafters + 1] = charName(key)
+          if key == me then e.mine = true end
+        end
       end
     end
   end
@@ -136,7 +161,11 @@ function ns.SortRows(rows)
   local get = SORT_VALUE[s.sortKey] or SORT_VALUE.profit
   local desc = s.sortDesc ~= false
   local keyed = {}
-  for i, r in ipairs(rows) do keyed[i] = { r = r, v = get(r) } end
+  for i, r in ipairs(rows) do
+    local v = get(r)
+    if v ~= v then v = nil end -- NaN would break the ordering
+    keyed[i] = { r = r, v = v }
+  end
   table.sort(keyed, function(a, b)
     local va, vb = a.v, b.v
     if va ~= vb then
@@ -169,6 +198,7 @@ end
 -- Prices one recipe of the pool. Returns a row (profit is per craft), or nil when a price is missing.
 local function evalRecipe(run, recipeID, e)
   local r = e.recipe
+  local prof = r.profession or "?"
   local cost = craftCost(run, r, 0, { [r.output] = true })
   local y = yieldOf(r)
   local ah = ns.Prices.AH(r.output)
@@ -178,10 +208,11 @@ local function evalRecipe(run, recipeID, e)
   if vs and (not net or vs * y > net) then net, via = vs * y, "Vendor" end
   if not (cost and net and cost.total > 0) then return end
   local profit = net - cost.total
+  if profit ~= profit or profit == math.huge or profit == -math.huge then return end
   cost.recipeID, cost.crafters, cost.mine = recipeID, e.crafters, e.mine
   local row = {
-    kind = "craft", itemID = r.output, costTotal = cost.total, profession = r.profession,
-    col3 = r.profession .. ((e.learned and not e.mine) and " (Alt)" or ""),
+    kind = "craft", itemID = r.output, costTotal = cost.total, profession = prof,
+    col3 = prof .. ((e.learned and not e.mine) and " (Alt)" or ""),
     crafters = e.crafters, mine = e.mine, cd = r.cd,
     recipeID = recipeID, recipe = r, cost = cost, net = net, via = via,
     seen = via == "AH" and ns.Prices.AHSeen(r.output) or nil,
@@ -431,6 +462,7 @@ end
 
 -- Whole numbers plain, fractions with two decimals.
 function ns.FormatCount(n)
+  if type(n) ~= "number" or n ~= n or n == math.huge or n == -math.huge then return "?" end
   if math.abs(n - math.floor(n)) < 0.001 then return tostring(math.floor(n)) end
   return ("%.2f"):format(n)
 end
@@ -532,7 +564,7 @@ function ns.AnnounceCooldowns()
   end
   if not best then return end
   local link = select(2, C_Item.GetItemInfo(best.itemID)) or ns.ItemName(best.itemID)
-  ns.Print(("Cooldown ready: %s (%s), +%s profit per craft. /crank"):format(link, best.recipe.name, ns.Money(best.profit)))
+  ns.Print(("Cooldown ready: %s (%s), +%s profit per craft. /crank"):format(link, best.recipe.name or "?", ns.Money(best.profit)))
 end
 
 -- Chat note when opening a vendor that has profitable flips.
@@ -561,8 +593,11 @@ function ns.InsertLink(itemID)
   end
 end
 
+local MAX_MONEY = 999999999999 -- keeps nonsense prices (inf, 1e300) printable
 function ns.Money(copper)
-  copper = math.floor((copper or 0) + 0.5)
+  copper = tonumber(copper) or 0
+  if copper ~= copper then copper = 0 end
+  copper = math.floor(math.max(-MAX_MONEY, math.min(MAX_MONEY, copper)) + 0.5)
   local sign = copper < 0 and "|cffff4040-|r" or ""
   return sign .. GetMoneyString(math.abs(copper), true)
 end
@@ -586,6 +621,7 @@ function ns.ItemColor(itemID)
 end
 
 function ns.ItemName(itemID)
+  if type(itemID) ~= "number" then return "?" end
   local name = C_Item.GetItemNameByID(itemID)
   if not name then
     C_Item.RequestLoadItemDataByID(itemID)
@@ -603,7 +639,7 @@ function ns.PrintTop(n)
   for i = 1, math.min(n, #rows) do
     local row = rows[i]
     ns.Print(("%d. %s (%s): %s profit, %d%% margin"):format(
-      i, ns.ItemName(row.recipe.output), row.recipe.profession,
+      i, ns.ItemName(row.recipe.output), row.profession,
       ns.Money(row.profit), math.floor(row.margin * 100 + 0.5)))
   end
   if skipped > 0 then ns.Print(("%d recipes skipped (missing prices)"):format(skipped)) end

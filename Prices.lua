@@ -65,6 +65,7 @@ end
 
 -- { price, seen } for one item (seen may be nil = unknown), or false.
 local function lookup(itemID)
+  if type(itemID) ~= "number" then return false end
   local e = cache[itemID]
   if e == nil then
     e = false
@@ -170,7 +171,9 @@ end
 -- ns.db.vendorItems: every gold-priced item seen, used for vendor flips.
 -- Returns the itemIDs this merchant sells.
 local function scanMerchant()
-  local npc = UnitName("npc") or "?"
+  -- A scan queued by MERCHANT_UPDATE can run after the window closed: nothing to read then.
+  local npc = UnitName("npc")
+  if not npc or (MerchantFrame and not MerchantFrame:IsShown()) then return {} end
   local zone = GetZoneText() or ""
   -- Where this vendor stands, for map pins. Optional: never let it block the price scan.
   local npcID, map, pos
@@ -190,11 +193,11 @@ local function scanMerchant()
       local unit = info.price / stack
       if itemID then
         seen[#seen + 1] = itemID
-        local limited = info.numAvailable ~= -1
+        local limited = info.numAvailable ~= nil and info.numAvailable ~= -1
         if not limited then ns.db.vendor[itemID] = unit end
         local old = ns.db.vendorItems[itemID]
         -- Keep the cheapest vendor; refresh the entry if it is the same vendor.
-        if not old or unit <= old.price or old.vendor == npc then
+        if type(old) ~= "table" or unit <= (old.price or math.huge) or old.vendor == npc then
           ns.db.vendorItems[itemID] = { price = unit, vendor = npc, zone = zone, limited = limited,
             stock = limited and info.numAvailable or nil, npcID = npcID, map = pos and map, x = pos and pos.x, y = pos and pos.y }
         end

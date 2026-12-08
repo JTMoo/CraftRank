@@ -74,7 +74,7 @@ local function showFlipTooltip(row, d)
     local where = w.zone and w.x and ("%s %.0f, %.0f"):format(w.zone, w.x * 100, w.y * 100) or (w.zone or "location unknown")
     local away = ns.VendorDB.Away(w)
     if away then where = where .. "  " .. away end
-    GameTooltip:AddDoubleLine("  " .. fc .. w.name .. "|r", where, 1, 1, 1, 0.7, 0.7, 0.7)
+    GameTooltip:AddDoubleLine("  " .. fc .. (w.name or "?") .. "|r", where, 1, 1, 1, 0.7, 0.7, 0.7)
   end
   if d.vendor.limited then GameTooltip:AddLine("Limited stock: vendor restocks over time.", 1, 0.5, 0.25) end
   local srcText = {
@@ -105,7 +105,7 @@ local function showRowTooltip(row)
   GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
   GameTooltip:SetItemByID(d.recipe.output)
   GameTooltip:AddLine(" ")
-  GameTooltip:AddLine(("Recipe: %s%s"):format(d.recipe.name,
+  GameTooltip:AddLine(("Recipe: %s%s"):format(d.recipe.name or "?",
     d.recipe.learned and "" or " |cffff4040(not learned)|r"))
   if #d.crafters > 0 then
     GameTooltip:AddDoubleLine("Crafted by", table.concat(d.crafters, ", ") .. (d.mine and "" or " (alt)"),

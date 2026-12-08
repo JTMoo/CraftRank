@@ -8,7 +8,8 @@ local function recipeIDs()
     local ids = C_TradeSkillUI.GetAllRecipeIDs()
     if ids and #ids > 0 then return ids end
   end
-  return C_TradeSkillUI.GetFilteredRecipeIDs() or {}
+  if C_TradeSkillUI.GetFilteredRecipeIDs then return C_TradeSkillUI.GetFilteredRecipeIDs() or {} end
+  return {}
 end
 
 local function isOwnProfession()
@@ -78,7 +79,7 @@ local function scanRecipe(recipeID, store, profName)
   if #reagents == 0 then return false end
   local prev = store[recipeID]
   store[recipeID] = {
-    name = info.name,
+    name = info.name or ("Recipe " .. recipeID),
     profession = profName,
     output = schem.outputItemID,
     qtyMin = schem.quantityMin or 1,
@@ -98,7 +99,8 @@ local scanToken = 0
 function ns.ScanProfession()
   if not ns.db or not isOwnProfession() then return end
   local base = C_TradeSkillUI.GetBaseProfessionInfo()
-  local profName = base and base.professionName or "?"
+  local profName = base and base.professionName
+  if not profName or profName == "" then return end -- no profession window open
   local store = ns.CharDB().recipes
   local ids = recipeIDs()
   local added, index = 0, 1
@@ -108,6 +110,9 @@ function ns.ScanProfession()
   local function step()
     if token ~= scanToken then return end -- replaced by a newer scan
     if not isOwnProfession() then return end -- window changed under us
+    -- A different profession (or none) is open now: its own events start a new scan.
+    local now = C_TradeSkillUI.GetBaseProfessionInfo()
+    if not now or now.professionName ~= profName then return end
     local last = math.min(#ids, index + CHUNK - 1)
     for i = index, last do
       if scanRecipe(ids[i], store, profName) then added = added + 1 end

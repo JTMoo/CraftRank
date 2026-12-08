@@ -117,7 +117,7 @@ local function checkData(out)
   out(ns.db and "PASS" or "FAIL", "saved variables loaded")
   local n = ns.db and #ns.VendorDB.AllItems() or 0
   out(n > 0 and "PASS" or "FAIL", ("vendor data: %d items"):format(n))
-  local errs = ns.db and #ns.db.errors or 0
+  local errs = ns.db and ns.db.errors and #ns.db.errors or 0
   out(errs == 0 and "PASS" or "FAIL", errs == 0 and "no errors recorded" or ("%d error(s) recorded, see /crank errors"):format(errs))
 end
 

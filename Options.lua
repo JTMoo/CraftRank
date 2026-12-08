@@ -124,6 +124,10 @@ function ns.InitOptions()
 end
 
 function ns.OpenOptions()
+  if InCombatLockdown() then
+    ns.Print("The options page cannot be opened in combat. Try again after the fight.")
+    return
+  end
   local cat = ns.optionsCategory
   if cat and Settings and Settings.OpenToCategory then
     local ok = pcall(function() Settings.OpenToCategory(cat:GetID()) end)

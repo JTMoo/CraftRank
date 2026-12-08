@@ -53,8 +53,10 @@ end
 
 function ns.CharDB()
   local key = ns.CharKey()
-  CraftRankDB.chars[key] = CraftRankDB.chars[key] or { recipes = {} }
-  return CraftRankDB.chars[key]
+  local c = CraftRankDB.chars[key]
+  if type(c) ~= "table" then c = {}; CraftRankDB.chars[key] = c end
+  if type(c.recipes) ~= "table" then c.recipes = {} end -- older or damaged saved data
+  return c
 end
 
 
@@ -66,6 +68,7 @@ local pendingErrors = {} -- errors that happen before the saved variables are lo
 
 function ns.ReportError(label, msg, stack)
   local list = ns.db and ns.db.errors or pendingErrors
+  label = tostring(label or "?")
   msg = tostring(msg):sub(1, 400)
   local last = list[#list]
   if last and last.label == label and last.msg == msg then
@@ -132,8 +135,8 @@ function ns.PrintErrors()
   if #list == 0 then ns.Print("No errors recorded."); return end
   ns.Print(("%d error(s), newest last. /crank errors clear wipes them."):format(#list))
   for i, e in ipairs(list) do
-    ns.Print(("%d. [%s]%s %s"):format(i, e.label, (e.count or 1) > 1 and (" x" .. e.count) or "", e.msg))
-    if e.stack then
+    ns.Print(("%d. [%s]%s %s"):format(i, tostring(e.label or "?"), (e.count or 1) > 1 and (" x" .. e.count) or "", tostring(e.msg)))
+    if type(e.stack) == "string" then
       for line in e.stack:gmatch("[^\n]+") do ns.Print("    " .. line) end
     end
   end
@@ -190,14 +193,17 @@ local function debug()
   local n, profs = 0, {}
   for _, r in pairs(ns.CharDB().recipes) do
     n = n + 1
-    profs[r.profession] = (profs[r.profession] or 0) + 1
+    local p = type(r) == "table" and r.profession or "?"
+    profs[p] = (profs[p] or 0) + 1
   end
   ns.Print(("%d recipes stored for %s"):format(n, ns.CharKey()))
   for p, c in pairs(profs) do ns.Print(("  %s: %d"):format(p, c)) end
   -- Raw Auctioneer answer for one priced item, so you can confirm what the second value (Seen) is.
   local sample
   local ids = {}
-  for _, r in pairs(ns.CharDB().recipes) do ids[#ids + 1] = r.output end
+  for _, r in pairs(ns.CharDB().recipes) do
+    if type(r) == "table" and type(r.output) == "number" then ids[#ids + 1] = r.output end
+  end
   table.sort(ids)
   if #ids == 0 then ids = ns.VendorDB.AllItems(); table.sort(ids) end
   for i = 1, math.min(#ids, 200) do
@@ -225,6 +231,10 @@ SLASH_CRAFTRANK1 = "/craftrank"
 SLASH_CRAFTRANK2 = "/crank"
 SlashCmdList.CRAFTRANK = ns.Safe(function(msg)
   msg = (msg or ""):lower():match("^%s*(.-)%s*$")
+  if not ns.db then
+    ns.Print("Saved data is not loaded yet. Try again in a moment, or /crank errors.")
+    return
+  end
   if msg == "debug" then
     debug()
   elseif msg:match("^top") then
@@ -253,7 +263,7 @@ SlashCmdList.CRAFTRANK = ns.Safe(function(msg)
     ns.errorShown = false
     ns.Print("Errors cleared.")
   elseif msg == "options" or msg == "config" then
-    ns.OpenOptions()
+    if ns.OpenOptions then ns.OpenOptions() end
   elseif msg:match("^minseen") then
     local n = tonumber(msg:match("minseen%s+(%d+)"))
     if n then
@@ -275,20 +285,22 @@ SlashCmdList.CRAFTRANK = ns.Safe(function(msg)
     ns.Print("Vendor flip note in chat: " .. (ns.db.settings.announceFlips and "on" or "off"))
   elseif msg == "minimap" then
     ns.db.settings.minimap.hide = not ns.db.settings.minimap.hide
-    ns.UpdateMinimapButton()
+    if ns.UpdateMinimapButton then ns.UpdateMinimapButton() end
     if ns.SettingsChanged then ns.SettingsChanged() end
     ns.Print("Minimap button: " .. (ns.db.settings.minimap.hide and "hidden" or "shown"))
   elseif msg == "chars" then
     local n = 0
     for _, key in ipairs(ns.PoolKeys()) do
-      local recipes = ns.db.chars[key] and ns.db.chars[key].recipes or {}
+      local data = type(ns.db.chars[key]) == "table" and ns.db.chars[key] or {}
+      local recipes = type(data.recipes) == "table" and data.recipes or {}
       local count, profs, seen = 0, {}, {}
       for _, r in pairs(recipes) do
         count = count + 1
-        if not seen[r.profession] then seen[r.profession] = true; profs[#profs + 1] = r.profession end
+        local p = type(r) == "table" and r.profession or "?"
+        if not seen[p] then seen[p] = true; profs[#profs + 1] = p end
       end
       table.sort(profs)
-      local scanned = ns.db.chars[key] and ns.db.chars[key].scanned or {}
+      local scanned = type(data.scanned) == "table" and data.scanned or {}
       for i, p in ipairs(profs) do
         local at = scanned[p]
         if at then
