@@ -255,6 +255,7 @@ function ns.Rank(keepPrices)
   end
 
   ns.SortRows(rows)
+  ns.rankRows, ns.rankAt = rows, ns.Clock() -- the item tooltip's "Best use" reads these, it never ranks itself
   return rows, skipped, hidden, missing
 end
 
@@ -263,6 +264,8 @@ local function ownedCount(itemID)
   local ok, n = pcall(C_Item.GetItemCount, itemID, true)
   return ok and type(n) == "number" and n or 0
 end
+
+ns.OwnedCount = ownedCount
 
 -- Works out what a number of crafts needs. `have(itemID)` says what you already own.
 -- Sub-crafts are rounded up to whole batches, and owned intermediates are used before crafting more.
@@ -618,9 +621,10 @@ end
 
 -- Chat note at login: the best cooldown craft of this character that is ready and profitable.
 function ns.AnnounceCooldowns()
+  local rows = ns.Rank() -- also warms the ranking the item tooltip reads
   if not ns.db.settings.cooldownNote then return end
   local best
-  for _, row in ipairs(ns.Rank()) do
+  for _, row in ipairs(rows) do
     if row.mine and row.profit > 0 and ns.CooldownState(row.cd) == "ready"
       and (not best or row.profit > best.profit) then best = row end
   end

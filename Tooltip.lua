@@ -64,6 +64,59 @@ function ns.TipInfo(itemID)
   return i
 end
 
+-- "Best use" of a material you own: the profitable craft that gains the most from it compared with
+-- selling it on the AH. Reads the last ranking (ns.rankRows) and never ranks on hover. The index
+-- (material -> crafts using it) is built once per ranking.
+local BEST_MAX_AGE = 3600
+local useIndex, useRows
+
+local function collect(row, parts, mult, found)
+  for _, p in ipairs(parts) do
+    local qty = p.count * mult
+    if p.sub then
+      collect(row, p.sub.parts, qty / p.sub.yield, found)
+    else
+      local f = found[p.itemID]
+      if f then f.qty = f.qty + qty else found[p.itemID] = { row = row, qty = qty, unit = p.unit } end
+    end
+  end
+end
+
+local function buildUseIndex(rows)
+  useIndex, useRows = {}, rows
+  for _, row in ipairs(rows) do
+    if row.kind == "craft" and row.profit > 0 and row.cost then
+      local found = {}
+      collect(row, row.cost.parts, 1, found)
+      for itemID, f in pairs(found) do
+        local list = useIndex[itemID]
+        if not list then list = {}; useIndex[itemID] = list end
+        list[#list + 1] = f
+      end
+    end
+  end
+end
+
+-- { row, gain } or nil. gain = profit per craft of using what you own instead of selling it.
+function ns.BestUse(itemID)
+  local rows = ns.rankRows
+  if not rows or ns.Clock() - (ns.rankAt or 0) > BEST_MAX_AGE then return end
+  if useRows ~= rows then buildUseIndex(rows) end
+  local list = useIndex[itemID]
+  if not list or ns.OwnedCount(itemID) <= 0 then return end
+  local sell = 0
+  local ah = ns.Prices.AH(itemID)
+  if ah then sell = ah * (1 - ns.AH_CUT) end
+  local vs = ns.Prices.VendorSell(itemID)
+  if vs and vs > sell then sell = vs end
+  local best
+  for _, f in ipairs(list) do
+    local gain = f.row.net - (f.row.costTotal - f.qty * f.unit) - f.qty * sell
+    if gain > 0 and (not best or gain > best.gain) then best = { row = f.row, gain = gain } end
+  end
+  return best
+end
+
 local GOLD = { 1, 0.82, 0 }
 
 local function rareNote(seen)
@@ -74,8 +127,16 @@ end
 -- Up to four compact lines. `tooltip` is the GameTooltip (or ItemRefTooltip).
 function ns.AddItemTooltipLines(tooltip, itemID)
   local info = ns.TipInfo(itemID)
-  if not info then return end
+  local use = ns.BestUse(itemID)
+  if not info and not use then return end
   local head = "|cff33ff99CraftRank|r "
+  if use then
+    local row = use.row
+    local who = (not row.mine and row.crafters[1]) and (" (" .. row.crafters[1] .. ")") or ""
+    tooltip:AddLine(("%sBest use: %s%s (+%s)"):format(head, ns.ItemName(row.itemID), who, ns.Money(use.gain)), 0.4, 1, 0.4)
+    head = ""
+  end
+  if not info then return end
   if info.craft then
     local c = info.craft
     local who = c.mine and "craft" or ("craft (" .. (c.crafters[1] or "alt") .. ")")
