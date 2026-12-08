@@ -316,6 +316,17 @@ function ns.AnnounceFlips(itemIDs)
   if ns.RefreshUI then ns.RefreshUI() end
 end
 
+-- Puts an item link into the chat edit box. Forever has ChatFrameUtil.InsertLink; older clients had ChatEdit_InsertLink.
+function ns.InsertLink(itemID)
+  local link = select(2, C_Item.GetItemInfo(itemID))
+  if not link then return end
+  if ChatFrameUtil and ChatFrameUtil.InsertLink then
+    pcall(ChatFrameUtil.InsertLink, link)
+  elseif ChatEdit_InsertLink then
+    pcall(ChatEdit_InsertLink, link)
+  end
+end
+
 function ns.Money(copper)
   copper = math.floor((copper or 0) + 0.5)
   local sign = copper < 0 and "|cffff4040-|r" or ""

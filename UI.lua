@@ -550,8 +550,7 @@ local function build()
       if button == "RightButton" then
         if d.kind == "craft" then ns.ShowShoppingList(d, frame) end
       elseif IsShiftKeyDown() then
-        local link = select(2, C_Item.GetItemInfo(d.itemID))
-        if link and ChatEdit_InsertLink then ChatEdit_InsertLink(link) end
+        ns.InsertLink(d.itemID)
       elseif d.kind == "flip" and #d.where > 0 then
         d.pinIndex = (d.pinIndex or 0) % #d.where + 1
         ns.VendorDB.Pin(d.where[d.pinIndex], ns.ItemName(d.itemID))

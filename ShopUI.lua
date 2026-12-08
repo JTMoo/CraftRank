@@ -182,8 +182,7 @@ local function build(parent)
       local m = self.mat
       if not m then return end
       if IsShiftKeyDown() then
-        local link = select(2, C_Item.GetItemInfo(m.itemID))
-        if link and ChatEdit_InsertLink then ChatEdit_InsertLink(link) end
+        ns.InsertLink(m.itemID)
       elseif m.where and #m.where > 0 and m.buy > 0 then
         m.pinIndex = (m.pinIndex or 0) % #m.where + 1
         ns.VendorDB.Pin(m.where[m.pinIndex], ns.ItemName(m.itemID))
@@ -209,11 +208,11 @@ local function build(parent)
   total("Sells for (after AH cut)", "tSell")
   total("Expected profit", "tProfit")
 
-  local print = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
-  print:SetSize(110, 22)
-  print:SetPoint("BOTTOMRIGHT", -14, 10)
-  print:SetText("Print to chat")
-  print:SetScript("OnClick", function() if list then ns.PrintShoppingList(list) end end)
+  local printBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+  printBtn:SetSize(110, 22)
+  printBtn:SetPoint("BOTTOMRIGHT", -14, 10)
+  printBtn:SetText("Print to chat")
+  printBtn:SetScript("OnClick", function() if list then ns.PrintShoppingList(list) end end)
 
   local hint = panel:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
   hint:SetPoint("BOTTOMLEFT", 16, 14)
