@@ -4,12 +4,14 @@ WoW Forever addon (client 1.60.1, `## Interface: 16001`). Ranks crafts (with sub
 
 ## Files
 
-- `Core.lua` saved variables (`CraftRankDB`), defaults, settings migration, login hint (`PLAYER_LOGIN`, until the window was opened once), slash commands (`/crank`, `/craftrank`)
+- `Core.lua` saved variables (`CraftRankDB`), defaults, settings migration, login hint (`PLAYER_LOGIN`, until the window was opened once), defaults (including `useAlts`, `tooltipLines`, `cooldownNote`, saved window position), slash commands (`/crank`, `/craftrank`)
 - `Data/Vendors.lua` generated vendor snapshot. Don't edit by hand: run `tools/make_vendor_data.py`
 - `VendorDB.lua` vendor lookup in layers: own visits > TylesserData (optional LoD addon, loaded via `C_AddOns.LoadAddOn`) > bundled snapshot. Vendor locations, map pins (`C_Map.SetUserWaypoint` + `C_SuperTrack`), TomTom if present
 - `Prices.lua` AH price sources (AucAdvanced API, Auctioneer:Statistics, Auctionator fallback) with an optional seen count (`ns.Prices.AHSeen`, AucAdvanced only), merchant scanning
-- `Recipes.lua` reads recipes from the profession window (`C_TradeSkillUI.GetRecipeSchematic`), debounced
-- `Calc.lua` cost resolution (cheapest of AH / vendor / own craft, recursive, memoized, cycle-safe), `ns.Rank`, `ns.RankFlips`, `ns.SortRows` (column sort), `ns.ShoppingList` (flattens the cost tree for N crafts, uses bag and bank counts)
+- `Recipes.lua` reads recipes from the profession window (`C_TradeSkillUI.GetRecipeSchematic`) and cooldowns (`GetRecipeCooldown`, guarded: only Blizzard's Mainline professions UI uses it), debounced
+- `Calc.lua` cost resolution (cheapest of AH / vendor / own craft, recursive, memoized, cycle-safe), `ns.PooledRecipes` (own + same-realm alts' recipes), `ns.Rank`, `ns.RankFlips`, `ns.SortRows` (column sort), `ns.AnnounceCooldowns` (login note), `ns.ShoppingList` (flattens the cost tree for N crafts, uses bag and bank counts)
+- `Tooltip.lua` CraftRank lines on item tooltips (`TooltipDataProcessor.AddTooltipPostCall`, `Enum.TooltipDataType.Item`), cached per item (`ns.TipInfo`, `ns.InvalidateTipCache`)
+- `Options.lua` options page (`Settings.RegisterCanvasLayoutCategory` + `RegisterAddOnCategory`), `ns.SettingsChanged` keeps page, main window checkboxes and slash commands in step
 - `ShopUI.lua` shopping list panel (right-click a craft row), attached to the main window
 - `UI.lua` main window: sortable headers, `FauxScrollFrameTemplate` scroll bar, search box, profession dropdown, onboarding checklist, tooltips, click to pin
 - `Minimap.lua` minimap button (draggable, `/crank minimap` hides it) and the client's addon menu entry (`AddonCompartmentFunc` in the .toc)
@@ -24,8 +26,8 @@ WoW Forever addon (client 1.60.1, `## Interface: 16001`). Ranks crafts (with sub
 
 ## Testing
 
-- `python3 tests/test_mock.py` (needs `pip install lupa`) runs the real addon code against mocked WoW APIs (`tests/wow_mock.lua`, a frame tree the tests walk and click): recipe scan, ranking with sub-crafts, seen counts, vendor flips, shopping list, sorting, scrolling, filters, onboarding, UI render path. Extend the mocks and add asserts for every new feature.
-- `python3 tools/check_api.py <wow-ui-source>/Interface [--strict] [--verbose]` lists every `C_X.Func` and plain global function call the addon makes and whether it is confirmed: `docs` (generated API docs), `used` or `defined` (Blizzard's own Lua), `guarded` (unconfirmed but tested with `if X then` before use) or `MISSING`. Run it after adding any Blizzard call and fix MISSING entries. Templates, atlases and methods on frames are not covered: grep the Forever source for those by hand.
+- `python3 tests/test_mock.py` (needs `pip install lupa`) runs the real addon code against mocked WoW APIs (`tests/wow_mock.lua`, a frame tree the tests walk and click): recipe scan, ranking with sub-crafts, seen counts, vendor flips, shopping list, sorting, scrolling, filters, onboarding, alts, item tooltips, cooldowns, options page, Escape order, UI render path. Extend the mocks and add asserts for every new feature.
+- `python3 tools/check_api.py <wow-ui-source>/Interface [--strict] [--verbose]` lists every `C_X.Func` and plain global function call the addon makes and whether it is confirmed: `docs` (generated API docs), `used` or `defined` (Blizzard's own Lua), `guarded` (unconfirmed but tested with `if X then` before use) or `MISSING`. Run it after adding any Blizzard call and fix MISSING entries. Templates, atlases, the `Settings` and `TooltipDataProcessor` tables and methods on frames are not covered: grep the Forever source for those by hand.
 - In game: `/crank debug` shows client version, API availability, price source and data counts.
 
 ## Vendor data
@@ -37,8 +39,9 @@ WoW Forever addon (client 1.60.1, `## Interface: 16001`). Ranks crafts (with sub
 
 ## Ideas not done yet
 
-- Pool recipes of alts on the same realm for sub-crafts.
-- Shopping list: remember the crafts per recipe, "buy from AH" sub-crafts the AH sells cheaper than crafting, a vendor shopping route.
+- Cooldown length is only the longest remaining time seen (the API gives no total). A known-length table per recipe would let the list say "used, ready in N" after a craft without reopening the window.
+- Item tooltip: add the best craft for an item you could make with materials in your bags.
+- Shopping list: "buy from AH" sub-crafts the AH sells cheaper than crafting, a vendor shopping route.
 - Use Auctioneer's price spread or stat modules to flag unstable prices, not just the seen count.
 - Auctionator seen count if its API ever exposes one.
 - Factor AH sell-through (volume) into the ranking.

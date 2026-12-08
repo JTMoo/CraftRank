@@ -26,6 +26,22 @@ In the window:
 - **Right-click a craft** to open the shopping list (see below).
 - The scroll bar or the mouse wheel moves through long lists.
 
+## Item tooltips
+
+Hover any item (bags, AH, merchants, chat links) and CraftRank adds up to four lines: what it costs to craft and what it sells for after the AH cut (naming the alt who can craft it), the nearest vendor and price, and the profit if it is a vendor flip. Turn it off in the options or with `/crank tooltip`. The numbers are cached for two minutes, and dropped when you scan a profession, visit a vendor or change a setting.
+
+## Alts
+
+With "Use alts' recipes" (on by default) the ranking and the sub-crafts also use the recipes of every other character on the same realm that has opened its professions with CraftRank installed. The Profession column then shows e.g. "Tailoring (Alt)", and the tooltips and shopping list say who crafts it. `/crank chars` lists the stored characters, `/crank forget <name>` drops one.
+
+## Cooldown crafts
+
+Crafts with a cooldown (transmutes, Mooncloth, ...) get a clock in the list. The tooltip says "ready" or "ready in 3h 20m". The game only reports a cooldown while it is running, so a cooldown craft is recognised once you have seen it on cooldown (or by its English name, for the common ones; those are shown as cooldown crafts without a ready time). At login, one chat line names the best cooldown craft of the logged-in character that is ready and profitable (`/crank cooldown` turns it off). The ranking value is unchanged: profit per craft.
+
+## Options
+
+Esc > Options > AddOns > CraftRank, or `/crank options`: minimap button, vendor chat note, login cooldown note, tooltip lines, alts, hide rarely seen with its count, sub-craft depth. The checkboxes in the main window stay in sync. The window remembers its position.
+
 ## Shopping list
 
 Right-click a craft row. A panel opens next to the window:
@@ -34,6 +50,7 @@ Right-click a craft row. A panel opens next to the window:
 - It lists the base materials to buy, using the same cheapest-source plan as the ranking (sub-crafts are expanded into their materials and rounded up to whole batches).
 - Per material: needed, already owned (bags and bank, the bank only counts what the game has cached from your last visit), still to buy, where to buy (AH or the vendor's name) and the cost.
 - Totals: what is still to buy, all materials at market price, what the crafts sell for after the AH cut, and the expected profit (owned materials are not treated as free).
+- The quantity is remembered per recipe. Escape closes the list first, the window on the next press.
 - Click a vendor line to put a map pin on that vendor (click again for the next vendor). Shift-click links the item.
 - "Print to chat" writes the list to your chat window.
 
@@ -48,6 +65,9 @@ Auctioneer's market value says little about items it rarely saw. The Seen column
 - `/crank flips 10` print the top 10 vendor flips to chat
 - `/crank pin 3` map pin on the vendor of flip 3 from that list
 - `/crank minimap` show or hide the minimap button (drag it to move it)
+- `/crank options` open the options page
+- `/crank chars` list stored characters with their recipe counts, `/crank forget <name>` drops one
+- `/crank tooltip` and `/crank cooldown` turn the item tooltip lines and the login cooldown note on or off
 - `/crank minseen 10` what counts as rarely seen (fewer sightings than this)
 - `/crank announce` turn the vendor chat note on or off
 - `/crank debug` check client version, APIs, price source and the raw Auctioneer values
