@@ -71,12 +71,19 @@ function resolveItem(run, itemID, depth, visiting)
   return best
 end
 
--- Builds the ranked list. Returns rows, number of recipes skipped for missing prices.
+-- True when the price source has a seen count below the user's limit (unknown counts never hide).
+local function tooRare(seen)
+  local s = ns.db.settings
+  return s.hideRare and seen ~= nil and seen < (s.minSeen or 5)
+end
+
+-- Builds the ranked list. Returns rows, number of recipes skipped for missing prices,
+-- number hidden as rarely seen.
 function ns.Rank()
   ns.Prices.ClearCache()
   local s = ns.db.settings
   local run = newRun()
-  local rows, skipped = {}, 0
+  local rows, skipped, hidden = {}, 0, 0
 
   for recipeID, r in pairs(ns.CharDB().recipes) do
     if r.learned or s.includeUnlearned then
@@ -90,11 +97,16 @@ function ns.Rank()
 
       if cost and net and cost.total > 0 then
         local profit = net - cost.total
-        if not s.onlyProfitable or profit > 0 then
+        local seen = via == "AH" and ns.Prices.AHSeen(r.output) or nil
+        if s.onlyProfitable and profit <= 0 then
+          -- not shown
+        elseif tooRare(seen) then
+          hidden = hidden + 1
+        else
           cost.recipeID = recipeID
           rows[#rows + 1] = {
             kind = "craft", itemID = r.output, col3 = r.profession, costTotal = cost.total,
-            recipeID = recipeID, recipe = r, cost = cost, net = net, via = via,
+            recipeID = recipeID, recipe = r, cost = cost, net = net, via = via, seen = seen,
             profit = profit, margin = profit / cost.total, yield = y,
           }
         end
@@ -106,7 +118,7 @@ function ns.Rank()
 
   local key = s.sortBy == "margin" and "margin" or "profit"
   table.sort(rows, function(a, b) return a[key] > b[key] end)
-  return rows, skipped
+  return rows, skipped, hidden
 end
 
 -- Bound items can't go on the AH.
@@ -120,18 +132,22 @@ end
 function ns.RankFlips(only)
   ns.Prices.ClearCache()
   local s = ns.db.settings
-  local rows, skipped = {}, 0
+  local rows, skipped, hidden = {}, 0, 0
   for _, itemID in ipairs(only or ns.VendorDB.AllItems()) do
     local v = ns.VendorDB.Get(itemID)
     local ah = v and v.unit > 0 and not v.bound and ns.Prices.AH(itemID)
     if ah and tradable(itemID) then
       local net = ah * (1 - ns.AH_CUT)
       local profit = net - v.unit
-      if not s.onlyProfitable or profit > 0 or only then
+      local seen = ns.Prices.AHSeen(itemID)
+      local wanted = not s.onlyProfitable or profit > 0 or only
+      if wanted and tooRare(seen) then
+        hidden = hidden + 1
+      elseif wanted then
         local where = ns.VendorDB.Where(v)
         rows[#rows + 1] = {
           kind = "flip", itemID = itemID, vendor = v, where = where,
-          col3 = where[1] and where[1].name or "?", costTotal = v.unit,
+          col3 = where[1] and where[1].name or "?", costTotal = v.unit, seen = seen,
           net = net, via = "AH", profit = profit, margin = profit / v.unit, yield = 1,
         }
       end
@@ -141,7 +157,7 @@ function ns.RankFlips(only)
   end
   local key = s.sortBy == "margin" and "margin" or "profit"
   table.sort(rows, function(a, b) return a[key] > b[key] end)
-  return rows, skipped
+  return rows, skipped, hidden
 end
 
 -- Chat note when opening a vendor that has profitable flips.

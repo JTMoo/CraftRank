@@ -3,11 +3,12 @@ local _, ns = ...
 local ROWS, ROW_H = 18, 20
 local COLS = {
   { key = "rank",   title = "#",          w = 30,  justify = "RIGHT" },
-  { key = "item",   title = "Item",       w = 240, justify = "LEFT" },
-  { key = "prof",   title = "Profession", w = 110, justify = "LEFT" },
-  { key = "cost",   title = "Cost",       w = 105, justify = "RIGHT" },
-  { key = "sell",   title = "Sells for",  w = 105, justify = "RIGHT" },
-  { key = "profit", title = "Profit",     w = 105, justify = "RIGHT" },
+  { key = "item",   title = "Item",       w = 216, justify = "LEFT" },
+  { key = "prof",   title = "Profession", w = 100, justify = "LEFT" },
+  { key = "cost",   title = "Cost",       w = 100, justify = "RIGHT" },
+  { key = "sell",   title = "Sells for",  w = 100, justify = "RIGHT" },
+  { key = "seen",   title = "Seen",       w = 44,  justify = "RIGHT" },
+  { key = "profit", title = "Profit",     w = 100, justify = "RIGHT" },
   { key = "margin", title = "Margin",     w = 60,  justify = "RIGHT" },
 }
 
@@ -17,6 +18,26 @@ local headers, craftOnly = {}, {}
 local function fmtCount(n)
   if math.abs(n - math.floor(n)) < 0.001 then return tostring(math.floor(n)) end
   return ("%.2f"):format(n)
+end
+
+-- "Seen" cell: how often the AH price source saw the item. Unknown (no count) shows a dash.
+local function seenText(d)
+  if d.seen == nil then return "|cff808080-|r" end
+  local color = d.seen < (ns.db.settings.minSeen or 5) and "|cffff8040" or "|cffffffff"
+  return color .. fmtCount(d.seen) .. "|r"
+end
+
+-- Tooltip line about how reliable the AH price is.
+local function addSeenLine(d)
+  if d.via ~= "AH" then return end
+  if d.seen == nil then
+    GameTooltip:AddDoubleLine("Seen on AH", "unknown", 1, 0.82, 0, 0.6, 0.6, 0.6)
+  else
+    GameTooltip:AddDoubleLine("Seen on AH", fmtCount(d.seen) .. "x", 1, 0.82, 0, 1, 1, 1)
+    if d.seen < (ns.db.settings.minSeen or 5) then
+      GameTooltip:AddLine("Rarely seen: the market value may be unreliable.", 1, 0.5, 0.25, true)
+    end
+  end
 end
 
 -- Adds the reagent tree of one craft to the tooltip. `batches` scales counts for sub-crafts.
@@ -57,6 +78,7 @@ local function showFlipTooltip(row, d)
   end
   GameTooltip:AddDoubleLine("Vendor price (each)", ns.Money(d.costTotal), 1, 0.82, 0, 1, 1, 1)
   GameTooltip:AddDoubleLine("AH price after 5% cut", ns.Money(d.net), 1, 0.82, 0, 1, 1, 1)
+  addSeenLine(d)
   GameTooltip:AddDoubleLine("Profit per item", ns.Money(d.profit), 1, 0.82, 0, 1, 1, 1)
   GameTooltip:AddLine("Check AH volume before buying many: a high price may sell slowly.", 0.5, 0.5, 0.5, true)
   GameTooltip:AddLine("Shift-click to link the item.", 0.5, 0.5, 0.5)
@@ -78,6 +100,7 @@ local function showRowTooltip(row)
   GameTooltip:AddDoubleLine("Total cost", ns.Money(d.cost.total), 1, 0.82, 0, 1, 1, 1)
   GameTooltip:AddDoubleLine(d.via == "AH" and "Sells for (after 5% AH cut)" or "Sells to vendor for",
     ns.Money(d.net), 1, 0.82, 0, 1, 1, 1)
+  addSeenLine(d)
   GameTooltip:AddDoubleLine("Profit per craft", ns.Money(d.profit), 1, 0.82, 0, 1, 1, 1)
   GameTooltip:AddLine("Shift-click to link the item.", 0.5, 0.5, 0.5)
   GameTooltip:Show()
@@ -103,6 +126,7 @@ local function render()
       row.cells.prof:SetText(d.col3)
       row.cells.cost:SetText(ns.Money(d.costTotal))
       row.cells.sell:SetText(ns.Money(d.net) .. (d.via == "Vendor" and " |cffffd100V|r" or ""))
+      row.cells.seen:SetText(seenText(d))
       row.cells.profit:SetText(ns.Money(d.profit))
       local m = math.floor(d.margin * 100 + 0.5)
       row.cells.margin:SetText((m >= 0 and "|cff40ff40" or "|cffff4040") .. m .. "%|r")
@@ -116,8 +140,11 @@ end
 function ns.RefreshUI()
   if not frame or not frame:IsShown() then return end
   local flips = ns.db.settings.mode == "flips"
-  local skipped
-  if flips then data, skipped = ns.RankFlips() else data, skipped = ns.Rank() end
+  local skipped, hidden
+  if flips then data, skipped, hidden = ns.RankFlips() else data, skipped, hidden = ns.Rank() end
+  if frame.rareLabel then
+    frame.rareLabel:SetText(("Hide rarely seen (under %d)"):format(ns.db.settings.minSeen or 5))
+  end
   offset = math.max(0, math.min(offset, #data - ROWS))
   headers.prof:SetText(flips and "Vendor" or "Profession")
   headers.cost:SetText(flips and "Vendor price" or "Cost")
@@ -132,6 +159,7 @@ function ns.RefreshUI()
   local src = ns.Prices.SourceName() or "|cffff4040no price addon found|r"
   local parts = { ("%d %s"):format(#data, flips and "vendor items" or "crafts"), "prices: " .. src }
   if skipped > 0 then parts[#parts + 1] = ("%d skipped (no price)"):format(skipped) end
+  if hidden > 0 then parts[#parts + 1] = ("%d hidden (rarely seen)"):format(hidden) end
   if ns.lastScan and not flips then parts[#parts + 1] = "last scan " .. ns.lastScan end
   if flips then
     parts[#parts + 1] = "vendor data " .. (ns.VendorDB.HasLive() and "TylesserData (live)" or (ns.vendorDB.built or "bundled"))
@@ -139,10 +167,10 @@ function ns.RefreshUI()
   statusText:SetText(table.concat(parts, "  |  "))
 end
 
-local function makeCheck(parent, label, key, x)
+local function makeCheck(parent, label, key, x, y)
   local cb = CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate")
   cb:SetSize(24, 24)
-  cb:SetPoint("TOPLEFT", parent, "TOPLEFT", x, -28)
+  cb:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y or -28)
   local fs = cb:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   fs:SetPoint("LEFT", cb, "RIGHT", 2, 0)
   fs:SetText(label)
@@ -160,7 +188,7 @@ local function build()
   for _, c in ipairs(COLS) do width = width + c.w end
 
   frame = CreateFrame("Frame", "CraftRankFrame", UIParent, "BasicFrameTemplateWithInset")
-  frame:SetSize(width + 20, 110 + ROWS * ROW_H)
+  frame:SetSize(width + 20, 132 + ROWS * ROW_H)
   frame:SetPoint("CENTER")
   frame:SetMovable(true)
   frame:EnableMouse(true)
@@ -178,6 +206,9 @@ local function build()
   makeCheck(frame, "Only profitable", "onlyProfitable", 12)
   craftOnly[#craftOnly + 1] = makeCheck(frame, "Use sub-crafts", "useSubCrafts", 140)
   craftOnly[#craftOnly + 1] = makeCheck(frame, "Include unlearned", "includeUnlearned", 265)
+
+  local rare = makeCheck(frame, "", "hideRare", 12, -52)
+  frame.rareLabel = rare.label
 
   local modeBtn = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
   modeBtn:SetSize(140, 22)
@@ -213,7 +244,7 @@ local function build()
   local x = 14
   for _, c in ipairs(COLS) do
     local h = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    h:SetPoint("TOPLEFT", x, -60)
+    h:SetPoint("TOPLEFT", x, -82)
     h:SetWidth(c.w - 6)
     h:SetJustifyH(c.justify)
     h:SetText(c.title)
@@ -224,7 +255,7 @@ local function build()
   for i = 1, ROWS do
     local row = CreateFrame("Button", nil, frame)
     row:SetSize(width - 8, ROW_H)
-    row:SetPoint("TOPLEFT", 10, -74 - (i - 1) * ROW_H)
+    row:SetPoint("TOPLEFT", 10, -96 - (i - 1) * ROW_H)
     local hl = row:CreateTexture(nil, "HIGHLIGHT")
     hl:SetAllPoints()
     hl:SetColorTexture(1, 1, 1, 0.08)

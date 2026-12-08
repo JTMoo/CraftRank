@@ -1,7 +1,8 @@
 local _, ns = ...
 
--- Price sources, tried in order. Each returns copper per single item or nil.
--- Auctioneer comes first; Auctionator is only a fallback.
+-- Price sources, tried in order. Each returns copper per single item (or nil) and,
+-- when the source knows it, how often the item was seen (second value).
+-- Auctioneer comes first; Auctionator is only a fallback and has no seen count.
 local sources = {
   {
     name = "Auctioneer (AucAdvanced API)",
@@ -9,8 +10,10 @@ local sources = {
       return AucAdvanced and AucAdvanced.API and AucAdvanced.API.GetMarketValue
     end,
     get = function(itemID)
-      local ok, v = pcall(AucAdvanced.API.GetMarketValue, "item:" .. itemID)
-      if ok and type(v) == "number" and v > 0 then return v end
+      local ok, v, seen = pcall(AucAdvanced.API.GetMarketValue, "item:" .. itemID)
+      if ok and type(v) == "number" and v > 0 then
+        return v, type(seen) == "number" and seen or nil
+      end
     end,
   },
   {
@@ -59,18 +62,32 @@ function ns.Prices.SourceName()
   return #names > 0 and table.concat(names, ", ") or nil
 end
 
+-- { price, seen } for one item (seen may be nil = unknown), or false.
+local function lookup(itemID)
+  local e = cache[itemID]
+  if e == nil then
+    e = false
+    for _, s in ipairs(sources) do
+      if s.available() then
+        local price, seen = s.get(itemID)
+        if price then e = { price, seen }; break end
+      end
+    end
+    cache[itemID] = e
+  end
+  return e
+end
+
 -- AH market price for one item, or nil.
 function ns.Prices.AH(itemID)
-  if cache[itemID] ~= nil then return cache[itemID] or nil end
-  local price
-  for _, s in ipairs(sources) do
-    if s.available() then
-      price = s.get(itemID)
-      if price then break end
-    end
-  end
-  cache[itemID] = price or false
-  return price
+  local e = lookup(itemID)
+  return e and e[1] or nil
+end
+
+-- How often the AH price source saw this item, or nil when unknown (no price, or the source has no count).
+function ns.Prices.AHSeen(itemID)
+  local e = lookup(itemID)
+  return e and e[2] or nil
 end
 
 -- Vendor buy price for one item as a crafting material (unlimited stock only), or nil.

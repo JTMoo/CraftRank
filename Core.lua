@@ -11,6 +11,8 @@ local defaults = {
     sortBy = "profit", -- "profit" | "margin"
     mode = "crafts",   -- "crafts" | "flips"
     announceFlips = true,
+    hideRare = false,  -- hide items the price source has seen fewer than minSeen times
+    minSeen = 5,
     maxDepth = 4,
     minimap = { hide = false, angle = 200 },
   },
@@ -110,6 +112,13 @@ SlashCmdList.CRAFTRANK = function(msg)
       end
     end
     ns.Print("Run /crank flips first, then /crank pin <number>.")
+  elseif msg:match("^minseen") then
+    local n = tonumber(msg:match("minseen%s+(%d+)"))
+    if n then
+      ns.db.settings.minSeen = math.max(1, n)
+      if ns.RefreshUI then ns.RefreshUI() end
+    end
+    ns.Print(("Rarely seen means fewer than %d sightings. Set it with /crank minseen <n>."):format(ns.db.settings.minSeen))
   elseif msg == "announce" then
     ns.db.settings.announceFlips = not ns.db.settings.announceFlips
     ns.Print("Vendor flip note in chat: " .. (ns.db.settings.announceFlips and "on" or "off"))
@@ -125,6 +134,7 @@ SlashCmdList.CRAFTRANK = function(msg)
     ns.Print("/crank top [n] - print top n crafts to chat")
     ns.Print("/crank flips [n] - print top n vendor flips to chat")
     ns.Print("/crank pin <n> - map pin on the vendor of flip n")
+    ns.Print("/crank minseen <n> - what counts as rarely seen on the AH")
     ns.Print("/crank announce - toggle the flip note when you open a vendor")
     ns.Print("/crank minimap - show or hide the minimap button")
     ns.Print("/crank debug - check setup")
