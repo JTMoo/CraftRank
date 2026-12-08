@@ -68,7 +68,7 @@ local function lookup(itemID)
   local e = cache[itemID]
   if e == nil then
     e = false
-    if not cacheTime then cacheTime = GetTime and GetTime() or 0 end
+    if not cacheTime then cacheTime = ns.Clock() end
     for _, s in ipairs(sources) do
       if s.available() then
         local price, seen = s.get(itemID)
@@ -125,7 +125,7 @@ end
 -- Seconds since the price cache was started (0 when empty).
 function ns.Prices.CacheAge()
   if not cacheTime then return 0 end
-  return (GetTime and GetTime() or 0) - cacheTime
+  return ns.Clock() - cacheTime
 end
 
 -- How old the AH prices are. Auctioneer does not say when it last scanned, so CraftRank fingerprints
@@ -134,12 +134,7 @@ end
 local SAMPLE = 300
 
 local function priceSignature()
-  local set, ids = {}, {}
-  local function add(id) if id and not set[id] then set[id] = true; ids[#ids + 1] = id end end
-  for _, e in pairs(ns.PooledRecipes()) do
-    add(e.recipe.output)
-    for _, slot in ipairs(e.recipe.reagents) do for _, id in ipairs(slot.items) do add(id) end end
-  end
+  local ids = ns.RecipeItems()
   table.sort(ids)
   ns.Prices.ClearCache()
   local sig = 0
@@ -224,12 +219,7 @@ local function scanAndAnnounce(announce)
 end
 
 -- MERCHANT_UPDATE fires in bursts (every purchase, every stock change): one scan per burst.
-local updatePending = false
+local queueMerchantScan = ns.Debounce(0.5, function() scanAndAnnounce(false) end, "merchant scan")
 ns.OnScript(mf, "OnEvent", function(_, event)
-  if event == "MERCHANT_SHOW" then
-    scanAndAnnounce(true)
-  elseif not updatePending then
-    updatePending = true
-    ns.After(0.5, function() updatePending = false; scanAndAnnounce(false) end, "merchant scan")
-  end
+  if event == "MERCHANT_SHOW" then scanAndAnnounce(true) else queueMerchantScan() end
 end)

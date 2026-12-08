@@ -129,16 +129,8 @@ function ns.ScanProfession()
   step()
 end
 
--- Debounce: the list-update event fires many times while the window opens.
-local pending = false
-local function queueScan()
-  if pending then return end
-  pending = true
-  ns.After(0.5, function()
-    pending = false
-    ns.ScanProfession()
-  end, "profession scan")
-end
+-- The list-update event fires many times while the window opens: one scan per burst.
+local queueScan = ns.Debounce(0.5, function() ns.ScanProfession() end, "profession scan")
 
 local ef = CreateFrame("Frame")
 ef:RegisterEvent("TRADE_SKILL_SHOW")

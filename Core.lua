@@ -112,6 +112,21 @@ function ns.After(seconds, fn, label)
   C_Timer.After(seconds, ns.Safe(fn, label or "timer"))
 end
 
+-- Returns a function that runs `fn` once, `delay` seconds after the first call of a burst.
+function ns.Debounce(delay, fn, label)
+  local pending = false
+  return function()
+    if pending then return end
+    pending = true
+    ns.After(delay, function() pending = false; fn() end, label)
+  end
+end
+
+-- Seconds since the game started (GetTime), 0 where it is missing.
+function ns.Clock()
+  return GetTime and GetTime() or 0
+end
+
 function ns.PrintErrors()
   local list = ns.db and ns.db.errors or pendingErrors
   if #list == 0 then ns.Print("No errors recorded."); return end

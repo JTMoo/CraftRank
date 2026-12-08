@@ -142,14 +142,12 @@ local function render()
     if d then
       row.cells.rank:SetText(idx)
       row.icon:SetTexture(C_Item.GetItemIconByID(d.itemID))
-      local q = C_Item.GetItemQualityByID(d.itemID)
-      local hex = q and select(4, C_Item.GetItemQualityColor(q)) or "ffffffff"
       local name = ns.ItemName(d.itemID)
       if d.yield ~= 1 then name = name .. " x" .. fmtCount(d.yield) end
       if d.recipe and not d.recipe.learned then name = name .. " |cffff4040*|r" end
       if d.vendor and d.vendor.limited then name = name .. " |cffff8040(L)|r" end
       if d.cd then name = name .. " |A:worldquest-icon-clock:12:12|a" end
-      row.cells.item:SetText("|c" .. hex .. name .. "|r")
+      row.cells.item:SetText("|c" .. ns.ItemColor(d.itemID) .. name .. "|r")
       row.cells.prof:SetText(d.col3)
       row.cells.cost:SetText(ns.Money(d.costTotal))
       row.cells.sell:SetText(ns.Money(d.net) .. (d.via == "Vendor" and " |cffffd100V|r" or ""))
@@ -176,15 +174,18 @@ local function scrollTo(newOffset)
   render()
 end
 
--- Professions found in the stored recipes, sorted.
+-- Professions found in the stored recipes: sorted list, set, and recipe count per profession.
 local function professionNames()
-  local set, list = {}, {}
+  local set, list, per = {}, {}, {}
   for _, e in pairs(ns.PooledRecipes()) do
     local p = e.recipe.profession
-    if p and not set[p] then set[p] = true; list[#list + 1] = p end
+    if p then
+      if not set[p] then set[p] = true; list[#list + 1] = p end
+      per[p] = (per[p] or 0) + 1
+    end
   end
   table.sort(list)
-  return list, set
+  return list, set, per
 end
 
 local function setProfession(value)
@@ -240,18 +241,6 @@ local function applyFilters(rows, flips)
   return out
 end
 
--- Items worth checking for AH prices: everything your stored recipes use and make.
-local function recipeItems()
-  local set, list = {}, {}
-  local function add(id) if id and not set[id] then set[id] = true; list[#list + 1] = id end end
-  for _, e in pairs(ns.PooledRecipes()) do
-    local r = e.recipe
-    add(r.output)
-    for _, slot in ipairs(r.reagents) do for _, id in ipairs(slot.items) do add(id) end end
-  end
-  return list
-end
-
 -- Counts items with an AH price (stops at `limit` when given).
 local function countPriced(list, limit)
   local n = 0
@@ -276,7 +265,7 @@ local function onboardingText(flips, raw, skipped, hidden, missing)
   step(src ~= nil, src and ("Price addon found: " .. src)
     or "Install Auctioneer (or Auctionator). CraftRank reads AH prices from it.")
 
-  local items = flips and ns.VendorDB.AllItems() or recipeItems()
+  local items = flips and ns.VendorDB.AllItems() or ns.RecipeItems()
   if #items == 0 then items = ns.VendorDB.AllItems() end
   local recipeBased = not flips and #items > 0 and next(ns.PooledRecipes()) ~= nil
   local priced = src and countPriced(items, recipeBased and nil or 1) or 0
@@ -289,13 +278,7 @@ local function onboardingText(flips, raw, skipped, hidden, missing)
   end
 
   if not flips then
-    local per, names = {}, {}
-    for _, e in pairs(ns.PooledRecipes()) do
-      local p = e.recipe.profession
-      if not per[p] then names[#names + 1] = p end
-      per[p] = (per[p] or 0) + 1
-    end
-    table.sort(names)
+    local names, _, per = professionNames()
     if #names > 0 then
       local bits = {}
       for _, n in ipairs(names) do bits[#bits + 1] = ("%s %d"):format(n, per[n]) end
@@ -694,22 +677,17 @@ local function build()
   statusText:SetJustifyH("LEFT")
 
   -- Item names load lazily; redraw once they arrive.
-  local pending = false
-  local bagPending = false
+  local redraw = ns.Debounce(0.3, function() if frame:IsShown() then render() end end, "item info redraw")
+  -- Only matters for the Mats in bags filter; one refresh per burst, prices untouched.
+  local bagRefresh = ns.Debounce(1, function() if frame:IsShown() then ns.RefreshUI(true) end end, "bag refresh")
   frame:RegisterEvent("GET_ITEM_INFO_RECEIVED")
   frame:RegisterEvent("BAG_UPDATE_DELAYED")
   ns.OnScript(frame, "OnEvent", function(_, event)
     if event == "BAG_UPDATE_DELAYED" then
-      -- Only matters for the Mats in bags filter; one refresh per burst, prices untouched.
-      if ns.db.settings.matsInBags and frame:IsShown() and not bagPending and ns.db.settings.mode ~= "flips" then
-        bagPending = true
-        ns.After(1, function() bagPending = false; if frame:IsShown() then ns.RefreshUI(true) end end, "bag refresh")
-      end
+      if ns.db.settings.matsInBags and frame:IsShown() and ns.db.settings.mode ~= "flips" then bagRefresh() end
       return
     end
-    if pending or not frame:IsShown() then return end
-    pending = true
-    ns.After(0.3, function() pending = false; if frame:IsShown() then render() end end)
+    if frame:IsShown() then redraw() end
   end)
   ns.OnScript(frame, "OnShow", function()
     -- Prices read within the last minute are good enough when only reopening the window.

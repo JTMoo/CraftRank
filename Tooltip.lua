@@ -12,16 +12,12 @@ function ns.InvalidateTipCache()
   run, infos = nil, {}
 end
 
-local function now()
-  return GetTime and GetTime() or 0
-end
-
 local function ensureRun()
-  if run and now() - runTime > TTL then ns.InvalidateTipCache() end
+  if run and ns.Clock() - runTime > TTL then ns.InvalidateTipCache() end
   if not run then
     ns.Prices.ClearCache()
     run = ns.NewRun()
-    runTime = now()
+    runTime = ns.Clock()
   end
   return run
 end
@@ -50,11 +46,8 @@ local function computeInfo(itemID)
     local w = where[1]
     info.vendor = { price = v.unit, limited = v.limited, name = w and w.name, zone = w and w.zone }
     -- Flip: sells for more on the AH than the vendor asks.
-    local ah = not v.bound and ns.Prices.AH(itemID)
-    if ah and ns.Tradable(itemID) then
-      local profit = ah * (1 - ns.AH_CUT) - v.unit
-      if profit > 0 then info.flip = { profit = profit, seen = ns.Prices.AHSeen(itemID) } end
-    end
+    local ah, _, profit, seen = ns.FlipEconomics(itemID, v)
+    if ah and profit > 0 then info.flip = { profit = profit, seen = seen } end
   end
 
   if info.craft or info.vendor then return info end
@@ -62,7 +55,7 @@ local function computeInfo(itemID)
 end
 
 function ns.TipInfo(itemID)
-  if run and now() - runTime > TTL then ns.InvalidateTipCache() end
+  if run and ns.Clock() - runTime > TTL then ns.InvalidateTipCache() end
   local i = infos[itemID]
   if i == nil then
     i = computeInfo(itemID)

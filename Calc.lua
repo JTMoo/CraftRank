@@ -440,8 +440,7 @@ function ns.PrintShoppingList(list)
     ns.FormatCount(list.makes)))
   for _, g in ipairs(list.groups) do
     if g.kind == "vendor" then
-      local away = ns.VendorDB.Away(g.where)
-      local place = g.zone and away and (g.zone .. ", " .. away) or g.zone or away
+      local place = ns.VendorDB.Place(g.where, ", ")
       ns.Print(("%s%s, buy for %s"):format(g.title, place and (" (" .. place .. ")") or "", ns.Money(g.cost)))
     elseif g.kind == "ah" then
       ns.Print(("Auction house, buy for %s"):format(ns.Money(g.cost)))
@@ -486,17 +485,23 @@ end
 
 -- Vendor items that sell for more on the AH than they cost at the vendor.
 -- `only` limits the list to these itemIDs (e.g. the merchant that is open right now).
+-- AH economics of buying an item from a vendor (`v` from ns.VendorDB.Get) and selling it on the AH:
+-- returns ah price, net after the AH cut, profit per item, seen count (nil when unknown), or nothing.
+function ns.FlipEconomics(itemID, v)
+  local ah = v and v.unit and v.unit > 0 and not v.bound and ns.Prices.AH(itemID)
+  if not (ah and ns.Tradable(itemID)) then return end
+  local net = ah * (1 - ns.AH_CUT)
+  return ah, net, net - v.unit, ns.Prices.AHSeen(itemID)
+end
+
 function ns.RankFlips(only, keepPrices)
   if not keepPrices then ns.Prices.ClearCache() end
   local s = ns.db.settings
   local rows, skipped, hidden = {}, 0, 0
   for _, itemID in ipairs(only or ns.VendorDB.AllItems()) do
     local v = ns.VendorDB.Get(itemID)
-    local ah = v and v.unit > 0 and not v.bound and ns.Prices.AH(itemID)
-    if ah and ns.Tradable(itemID) then
-      local net = ah * (1 - ns.AH_CUT)
-      local profit = net - v.unit
-      local seen = ns.Prices.AHSeen(itemID)
+    local ah, net, profit, seen = ns.FlipEconomics(itemID, v)
+    if ah then
       local wanted = not s.onlyProfitable or profit > 0 or only
       if wanted and tooRare(seen) then
         hidden = hidden + 1
@@ -560,6 +565,24 @@ function ns.Money(copper)
   copper = math.floor((copper or 0) + 0.5)
   local sign = copper < 0 and "|cffff4040-|r" or ""
   return sign .. GetMoneyString(math.abs(copper), true)
+end
+
+-- Every item your stored recipes make or use (own and alts), without duplicates.
+function ns.RecipeItems()
+  local set, list = {}, {}
+  local function add(id) if id and not set[id] then set[id] = true; list[#list + 1] = id end end
+  for _, e in pairs(ns.PooledRecipes()) do
+    local r = e.recipe
+    add(r.output)
+    for _, slot in ipairs(r.reagents) do for _, id in ipairs(slot.items) do add(id) end end
+  end
+  return list
+end
+
+-- "ffrrggbb" quality color of an item (white while unknown).
+function ns.ItemColor(itemID)
+  local q = C_Item.GetItemQualityByID(itemID)
+  return q and select(4, C_Item.GetItemQualityColor(q)) or "ffffffff"
 end
 
 function ns.ItemName(itemID)

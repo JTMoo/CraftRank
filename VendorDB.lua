@@ -172,7 +172,7 @@ end
 -- Where the player stands in world coordinates (looked up at most every 5 seconds), or nil.
 local playerCache = { at = -100 }
 local function playerWorld()
-  local t = GetTime and GetTime() or 0
+  local t = ns.Clock()
   if t - playerCache.at >= 5 or t < playerCache.at then
     playerCache.at, playerCache.pos = t, nil
     pcall(function()
@@ -227,6 +227,14 @@ function ns.VendorDB.Away(w)
     return ("~%d yd"):format(math.floor(w.dist / 10 + 0.5) * 10)
   end
   return w.continentName
+end
+
+-- "Zone, ~350 yd" (zone and distance or continent, joined by sep), or nil when neither is known.
+function ns.VendorDB.Place(w, sep)
+  if not w then return end
+  local away = ns.VendorDB.Away(w)
+  if w.zone and away then return w.zone .. sep .. away end
+  return w.zone or away
 end
 
 -- Vendors for an item, best first: your faction first, then the same continent by distance (when your

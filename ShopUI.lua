@@ -21,8 +21,6 @@ local list
 local CHECK = "|A:common-icon-checkmark:12:12|a "
 local HINT_MINUTES = 30
 
-local function now() return GetTime and GetTime() or 0 end
-
 -- Keeps AH lines you have filled in the Auction house group, marked done.
 local function applyPlan()
   if not state.plan then
@@ -67,17 +65,12 @@ local function pendingAH()
   return out
 end
 
-local function itemColor(itemID)
-  local q = C_Item.GetItemQualityByID(itemID)
-  return q and select(4, C_Item.GetItemQualityColor(q)) or "ffffffff"
-end
-
 local function showLineTooltip(line)
   local g = line.group
   if g then
     GameTooltip:SetOwner(line, "ANCHOR_RIGHT")
-    local away = ns.VendorDB.Away(g.where)
-    GameTooltip:AddLine(g.title .. (g.zone and (", " .. g.zone) or "") .. (away and (", " .. away) or ""), 1, 0.82, 0)
+    local place = ns.VendorDB.Place(g.where, ", ")
+    GameTooltip:AddLine(g.title .. (place and (", " .. place) or ""), 1, 0.82, 0)
     if g.where then
       GameTooltip:AddLine("Click: map pin to this vendor", 0.4, 1, 0.4)
     end
@@ -112,7 +105,7 @@ local function render()
   if not panel or not state.row then return end
   list = ns.ShoppingList(state.row, state.crafts)
   applyPlan()
-  state.lastUsed = now()
+  state.lastUsed = ns.Clock()
   panel.title:SetText(("Shopping list: %s"):format(ns.ItemName(state.row.itemID)))
   panel.makes:SetText(("makes about %s"):format(ns.FormatCount(list.makes)))
 
@@ -138,8 +131,7 @@ local function render()
         if g.kind == "owned" then color = "|cff808080" end
         c.item:SetText(color .. g.title .. "|r")
         c.need:SetText(""); c.have:SetText(""); c.buy:SetText("")
-        local away = ns.VendorDB.Away(g.where)
-        local place = g.zone and away and (g.zone .. " " .. away) or g.zone or away
+        local place = ns.VendorDB.Place(g.where, " ")
         c.source:SetText(place and ("|cffb0b0b0" .. place .. "|r") or "")
         c.cost:SetText(g.cost and ns.Money(g.cost) or "")
       elseif e.mat then
@@ -148,7 +140,7 @@ local function render()
         line.pinTarget = e.parent.where
         local searchable = e.parent.kind == "ah" and not m.done
         if searchable then line.searchItem = m.itemID end
-        c.item:SetText(("   %s|c%s%s|r"):format(m.done and CHECK or "", itemColor(m.itemID), ns.ItemName(m.itemID)))
+        c.item:SetText(("   %s|c%s%s|r"):format(m.done and CHECK or "", ns.ItemColor(m.itemID), ns.ItemName(m.itemID)))
         c.need:SetText(ns.FormatCount(m.need))
         c.have:SetText(m.have > 0 and ("|cff40ff40" .. ns.FormatCount(m.have) .. "|r") or "0")
         c.buy:SetText(m.buy > 0 and ns.FormatCount(m.buy) or "|cff808080-|r")
@@ -327,13 +319,9 @@ local function build(parent)
   panel.hint:SetPoint("BOTTOMLEFT", 16, 14)
 
   -- Bags change while you shop: lines fill in as the materials arrive.
-  local bagPending = false
+  local refresh = ns.Debounce(0.5, function() if panel:IsShown() then render() end end, "shopping list refresh")
   panel:RegisterEvent("BAG_UPDATE_DELAYED")
-  ns.OnScript(panel, "OnEvent", function()
-    if bagPending or not panel:IsShown() then return end
-    bagPending = true
-    ns.After(0.5, function() bagPending = false; if panel:IsShown() then render() end end, "shopping list refresh")
-  end)
+  ns.OnScript(panel, "OnEvent", function() if panel:IsShown() then refresh() end end)
 end
 
 -- Builds the panel if needed and leaves it hidden (used by /crank selftest).
@@ -388,7 +376,7 @@ end
 -- The auction house opened or closed: refresh the lines, and hint when a list was used recently.
 function ns.ShopAHChanged(opened)
   if panel and panel:IsShown() then render(); return end
-  if not (opened and state.row and state.lastUsed and now() - state.lastUsed < HINT_MINUTES * 60) then return end
+  if not (opened and state.row and state.lastUsed and ns.Clock() - state.lastUsed < HINT_MINUTES * 60) then return end
   list = ns.ShoppingList(state.row, state.crafts)
   applyPlan()
   local n = #pendingAH()
