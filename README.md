@@ -53,8 +53,13 @@ Right-click a craft row. A panel opens next to the window:
 - Per material: needed, already owned (bags and bank, the bank only counts what the game has cached from your last visit), still to buy and the cost.
 - Totals: what is still to buy, all materials at market price, what the crafts sell for after the AH cut, and the expected profit (owned materials are not treated as free).
 - The quantity is remembered per recipe. Escape closes the list first, the window on the next press.
+- Vendor groups are ordered by distance from you ("~350 yd"), your faction first, other continents last with the continent name. Distances need your map position, so they are missing inside instances.
 - Click a vendor header or any item under it to put a map pin on that vendor. Shift-click links the item.
 - "Print to chat" writes the same groups, in the same order, to your chat window.
+
+### At the auction house
+
+While the auction house is open (Buy tab), each line in the Auction house group shows "Search". Click a line to put the item's name in the AH search box and run the search, or press **Search next** to step through the lines still to buy. A line turns into a green check once your bags (and bank) hold enough, and Search next skips it. CraftRank only searches when you click: it never buys or bids, and the AH search finds every item whose name contains the text (the browse query has no exact match). Opening the AH shortly after using a shopping list prints a one-line reminder. In the Vendor flips list, right-click a flip while the AH is open to search it and check the live price before you buy at the vendor.
 
 ## How reliable is the price?
 
@@ -69,7 +74,7 @@ Auctioneer's market value says little about items it rarely saw. The Seen column
 - `/crank minimap` show or hide the minimap button (drag it to move it)
 - `/crank options` open the options page
 - `/crank chars` list stored characters with their recipe counts and when each profession was last read (orange after 14 days), `/crank forget <name>` drops one
-- `/crank errors` show the last errors CraftRank caught, `/crank errors clear` wipes them
+- `/crank selftest` check the addon against this client, `/crank errors` show the last errors CraftRank caught, `/crank errors clear` wipes them
 - `/crank tooltip` and `/crank cooldown` turn the item tooltip lines and the login cooldown note on or off
 - `/crank minseen 10` what counts as rarely seen (fewer sightings than this)
 - `/crank announce` turn the vendor chat note on or off
@@ -78,6 +83,7 @@ Auctioneer's market value says little about items it rarely saw. The Seen column
 
 ## Troubleshooting
 
+- **First, run `/crank selftest`.** It checks the price source, the Auctioneer return values, the windows and templates, the tooltip hook, the options page, the map pin API and (with a profession window open) the recipe data, and prints PASS or FAIL per line. If anything fails, send the output to the developer.
 - **No prices** ("No AH prices yet", or a red "no price addon found"): install and scan with Auctioneer (Auctionator also works), then press Refresh. `/crank debug` shows which price source was found and the raw values it returns.
 - **No recipes**: open each profession window once on every character, and wait a second. `/crank chars` shows what is stored and when it was read. Linked, guild and NPC crafting windows are ignored.
 - **Errors**: CraftRank catches its own errors so the default UI keeps working and tells you once per session ("CraftRank hit an error, /crank errors shows details"). `/crank errors` lists the last 20 with a short stack. Please report them with the output of `/crank debug`.
@@ -96,7 +102,8 @@ Auctioneer's market value says little about items it rarely saw. The Seen column
 - Click a flip to put a map pin on the vendor, with the on-screen marker and distance (like a city guard's directions). Click again for the next vendor. If TomTom is installed, it gets a waypoint too.
 - Vendor positions come from TylesserData (where Forever players saw them) or, if not seen yet, from the classic spawn position.
 - Items with limited stock are marked `(L)`. Bound items are skipped.
-- Auctioneer's market value says nothing about how fast an item sells (the Seen column helps), so check the AH before buying a lot.
+- Auctioneer's market value says nothing about how fast an item sells (the Seen column helps), so check the AH before buying a lot. The flip tooltip suggests an amount: the stock you saw at your last visit for limited items, otherwise half the sightings (at most 20), or "buy a few and test" when the count is unknown.
+- The vendor list in the tooltip is ordered by distance from you, with "~350 yd" or the continent name.
 
 ## Vendor data
 
