@@ -267,6 +267,101 @@ end
 
 ns.OwnedCount = ownedCount
 
+-- ---- Getting a recipe you have not learned (the recipe cost is shown next to the profit, never
+-- subtracted from it)
+
+-- The item that teaches a craft (recipeID is the craft's spell ID): bundled map by ID, else by
+-- English craft name (other locales only get the ID matches).
+function ns.RecipeItem(recipeID, recipe)
+  local R = ns.recipeDB
+  if not R then return end
+  if R.items[recipeID] then return R.items[recipeID] end
+  local name = type(recipe) == "table" and recipe.name
+  if type(name) == "string" then return R.names[name:lower()] end
+end
+
+-- Reverse of RecipeItem: the craft spell ID a recipe item teaches, or nil.
+local spellByItem
+function ns.RecipeSpellOfItem(itemID)
+  local R = ns.recipeDB
+  if not R then return end
+  if not spellByItem then
+    spellByItem = {}
+    for spell, item in pairs(R.items) do spellByItem[item] = spell end
+  end
+  return spellByItem[itemID]
+end
+
+-- Cheapest trainer for a craft: { cost, npcID, name } or nil. The bundled list holds what Forever players
+-- saw; an installed TylesserData may know more (asked once per craft).
+local liveTrainer = {}
+function ns.RecipeTrainer(recipeID)
+  local best
+  local t = ns.recipeDB and ns.recipeDB.trainer[recipeID]
+  if t then best = { cost = t[1], npcID = t[3], name = t[4] } end
+  local live = liveTrainer[recipeID]
+  if live == nil then
+    live = false
+    if ns.VendorDB.HasLive() and TylesserData and TylesserData.TrainersTeaching then
+      local ok, list = pcall(TylesserData.TrainersTeaching, recipeID)
+      if ok and type(list) == "table" then
+        for _, e in ipairs(list) do
+          if type(e.cost) == "number" and e.cost > 0 and (not live or e.cost < live.cost) then
+            local okN, npc = pcall(TylesserData.NPC, e.npc)
+            live = { cost = e.cost, npcID = e.npc, name = okN and npc and npc.name or "trainer" }
+          end
+        end
+      end
+    end
+    liveTrainer[recipeID] = live
+  end
+  if live and (not best or live.cost < best.cost) then best = live end
+  return best
+end
+
+-- Where and for how much an unlearned recipe can be had:
+-- { itemID, options = { {kind, cost, ...} }, best = cheapest option or nil, cost = best cost or nil, text, plain }
+-- Kinds: "vendor" (limited = true when the stock is limited), "ah" (rare = seen under the limit), "trainer".
+-- Without a price anywhere (drops, quests) there is no best: the client's source text says what to do.
+function ns.RecipeAcquire(recipeID, recipe)
+  local res = { options = {}, text = recipe and recipe.src, plain = recipe and recipe.srcPlain }
+  local itemID = ns.RecipeItem(recipeID, recipe)
+  res.itemID = itemID
+  if itemID then
+    local v = ns.VendorDB.Get(itemID)
+    if v and v.unit and v.unit > 0 then
+      res.options[#res.options + 1] = { kind = "vendor", cost = v.unit, limited = v.limited and true or false, info = v }
+    end
+    local ah = ns.Prices.AH(itemID)
+    if ah and ns.Tradable(itemID) and not (v and v.bound) then
+      local seen = ns.Prices.AHSeen(itemID)
+      res.options[#res.options + 1] = { kind = "ah", cost = ah, seen = seen,
+        rare = seen ~= nil and seen < (ns.db.settings.minSeen or 5) }
+    end
+  end
+  local t = ns.RecipeTrainer(recipeID)
+  if t then res.options[#res.options + 1] = { kind = "trainer", cost = t.cost, name = t.name, npcID = t.npcID } end
+  for _, o in ipairs(res.options) do
+    if not res.best or o.cost < res.best.cost then res.best = o end
+  end
+  res.cost = res.best and res.best.cost
+  return res
+end
+
+-- "vendor, limited stock", "auction house, rarely seen", "trainer Name": how the cheapest option is bought.
+function ns.DescribeAcquire(opt)
+  if not opt then return "no price known" end
+  if opt.kind == "vendor" then return opt.limited and "vendor, limited stock" or "vendor" end
+  if opt.kind == "ah" then return opt.rare and "auction house, rarely seen" or "auction house" end
+  return "trainer" .. (opt.name and (" " .. opt.name) or "")
+end
+
+-- Crafts needed before the recipe has paid for itself, or nil when the craft makes no profit or the cost is unknown.
+function ns.PaysOffAfter(cost, profitPerCraft)
+  if not (cost and cost > 0 and profitPerCraft and profitPerCraft > 0) then return end
+  return math.ceil(cost / profitPerCraft - 1e-9)
+end
+
 -- Works out what a number of crafts needs. `have(itemID)` says what you already own.
 -- Sub-crafts are rounded up to whole batches, and owned intermediates are used before crafting more.
 -- Returns mats (base items to buy) and steps (sub-crafts to make), both as lists.

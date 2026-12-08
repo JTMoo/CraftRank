@@ -108,6 +108,19 @@ local function showRowTooltip(row)
   GameTooltip:AddLine(" ")
   GameTooltip:AddLine(("Recipe: %s%s"):format(d.recipe.name or "?",
     d.recipe.learned and "" or " |cffff4040(not learned)|r"))
+  if not d.recipe.learned then
+    local acq = ns.RecipeAcquire(d.recipeID, d.recipe)
+    if acq.plain and acq.plain ~= "" then
+      GameTooltip:AddLine("Get it: " .. acq.plain:gsub("\n", ", "), 0.7, 0.9, 1, true)
+    end
+    if acq.cost then
+      GameTooltip:AddDoubleLine("Recipe cost", ns.Money(acq.cost) .. " (" .. ns.DescribeAcquire(acq.best) .. ")", 1, 0.82, 0, 1, 1, 1)
+      local n = ns.PaysOffAfter(acq.cost, d.profit)
+      if n then GameTooltip:AddLine(("Pays off after %d craft%s."):format(n, n == 1 and "" or "s"), 0.4, 1, 0.4) end
+    else
+      GameTooltip:AddLine("Recipe cost unknown (drop, quest or not sold for gold).", 0.7, 0.7, 0.7)
+    end
+  end
   if #d.crafters > 0 then
     GameTooltip:AddDoubleLine("Crafted by", table.concat(d.crafters, ", ") .. (d.mine and "" or " (alt)"),
       1, 0.82, 0, 0.7, 0.9, 1)
