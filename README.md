@@ -35,12 +35,17 @@ Hover any item (bags, AH, merchants, chat links) and CraftRank adds up to five l
 
 ## Recipes you have not learned
 
-Tick **Include unlearned** to rank crafts you could learn (marked `*`). The profession window must list them: tick **Unlearned** in its filter menu (CraftRank says so in the quick-start strip and in `/crank selftest` when it can tell the filter is off; where the client lists every recipe anyway it cannot tell).
+Tick **Include unlearned** to rank crafts you could learn (marked `*`). No profession window is needed: about 2300 crafts ship with the addon (`Data/Recipes.lua`: Leatherworking, Blacksmithing, Tailoring, Engineering, Cooking, First Aid and a few more; Enchanting is listed but enchants make no item, so they cannot be priced). CraftRank reads your professions at login (by skill line ID, so it works in every client language) and ranks the bundled recipes of your professions that nobody has learned. With alts on, their professions count too and the profession column says whose it is, e.g. "Tailoring (Bob)".
+
+- **Unlearned: all professions** (options page, or `/crank unlearned all`; `/crank unlearned mine` goes back, `/crank unlearned` toggles Include unlearned): also list crafts of professions none of your characters has.
+- The star is green when a character of yours already has the skill to learn the craft, red when not. The tooltip says "Needs Tailoring 125, you have 110". About 900 crafts have the exact learn skill from the data, 18 an estimate ("about") and the rest none, so those only show the profession.
+- What you know is found with `C_SpellBook.IsSpellKnown` at login, so known crafts rank before you open any window. A window scan, when you have one, wins over the bundled data (real reagents and counts). Alchemy and Herbalism are not in the bundled data: they rank once you open the window.
+- Names: the bundled names are English. The list and the shopping list use the client's own name of the item the craft makes, when it has it.
 
 - The craft's tooltip in the main list shows where to get the recipe (the same text the profession window shows: vendor, drop, trainer, quest), the recipe cost, and "Pays off after N crafts". The recipe cost is the cheapest of: the recipe item at a vendor (limited stock is flagged), on the auction house (marked when rarely seen) or from a trainer. Drops and quests have no price. The cost is never subtracted from the profit in the list.
 - The shopping list gets a **Learn first** group at the top. An auction house recipe has the same Search button as the other AH lines (and Search next starts with it). A vendor recipe joins that vendor's stop, so Pin route covers it. A trainer recipe shows the cost and "Any <profession> trainer". The totals show "Recipe (not in the profit)" with the payoff, and Print to chat includes it. If the recipe item is already in your bags the line is checked off.
 - Hover a recipe item (Pattern, Plans, Formula, Recipe...) to see "Teaches: <craft>, profit <x> per craft" and whether one of your characters already knows it.
-- The item for each craft comes from `Data/Recipes.lua` (about 880 crafts; the rest of the recipes have no known item) and the trainer costs from what Forever players saw (about 250 crafts). Matching by craft name only works on an English client; the spell-ID matches work everywhere. Only crafts that need a recipe you do not know are covered: a sub-craft in the tree is always one you know.
+- The recipe item for each craft comes from `Data/Recipes.lua` (about 880 crafts; the rest of the recipes have no known item) and the trainer costs from what Forever players saw (about 250 crafts). Matching by craft name only works on an English client; the spell-ID matches work everywhere. This works for every bundled craft, with or without Include unlearned. A sub-craft in the tree is always one you know.
 
 ## Alts
 
