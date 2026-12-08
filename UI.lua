@@ -13,7 +13,9 @@ local COLS = {
 }
 
 local frame, rowFrames, data, offset, statusText = nil, {}, {}, 0, nil
-local headers, craftOnly = {}, {}
+local headers, headerButtons, craftOnly = {}, {}, {}
+local scroll, profDropdown, profNamesKey
+local search = "" -- lowercase text of the search box
 
 local fmtCount = ns.FormatCount
 
@@ -135,17 +137,117 @@ local function render()
   end
 end
 
+-- Scrolls so that row `newOffset + 1` is at the top. The scroll bar calls back into render().
+local function scrollTo(newOffset)
+  newOffset = math.max(0, math.min(newOffset, #data - ROWS))
+  if scroll and scroll.ScrollBar then
+    offset = newOffset
+    scroll.ScrollBar:SetValue(newOffset * ROW_H)
+  elseif newOffset ~= offset then
+    offset = newOffset
+  end
+  render()
+end
+
+-- Professions found in the stored recipes, sorted.
+local function professionNames()
+  local set, list = {}, {}
+  for _, r in pairs(ns.CharDB().recipes) do
+    if r.profession and not set[r.profession] then set[r.profession] = true; list[#list + 1] = r.profession end
+  end
+  table.sort(list)
+  return list, set
+end
+
+local function setProfession(value)
+  ns.db.settings.profFilter = value or ""
+  scrollTo(0)
+  ns.RefreshUI()
+end
+
+-- Rebuilds the profession dropdown when the set of professions changed.
+local function updateProfessionList(list)
+  local key = table.concat(list, "\1")
+  if key == profNamesKey then return end
+  profNamesKey = key
+  if profDropdown and profDropdown.SetupMenu then
+    profDropdown:SetupMenu(function(_, root)
+      local function selected(value) return (ns.db.settings.profFilter or "") == value end
+      root:CreateRadio("All professions", selected, setProfession, "")
+      for _, name in ipairs(list) do root:CreateRadio(name, selected, setProfession, name) end
+    end)
+  end
+end
+
+local function updateProfessionButton()
+  -- Fallback when the dropdown template is missing: a button that cycles through the professions.
+  if not frame.profCycle then return end
+  local f = ns.db.settings.profFilter
+  frame.profCycle:SetText(f ~= "" and f or "All professions")
+end
+
+-- Search text and profession filter on top of the ranked rows.
+local function applyFilters(rows, flips)
+  local pf = ns.db.settings.profFilter or ""
+  if (search == "" and (pf == "" or flips)) then return rows end
+  local out = {}
+  for _, r in ipairs(rows) do
+    if (flips or pf == "" or r.col3 == pf)
+      and (search == "" or (ns.ItemName(r.itemID) or ""):lower():find(search, 1, true)) then
+      out[#out + 1] = r
+    end
+  end
+  return out
+end
+
+local function updateHeaders()
+  local s = ns.db.settings
+  for key, b in pairs(headerButtons) do
+    local active = s.sortKey == key
+    b.arrow:SetShown(active)
+    b.text:SetTextColor(1, active and 1 or 0.82, active and 1 or 0)
+    if active then
+      if s.sortDesc == false then b.arrow:SetTexCoord(0, 1, 1, 0) else b.arrow:SetTexCoord(0, 1, 0, 1) end
+    end
+  end
+end
+
+local function sortBy(key)
+  local s = ns.db.settings
+  if s.sortKey == key then
+    s.sortDesc = not (s.sortDesc ~= false)
+  else
+    s.sortKey = key
+    s.sortDesc = not ns.SORT_TEXT[key]
+  end
+  scrollTo(0)
+  ns.RefreshUI()
+end
+
 function ns.RefreshUI()
   if not frame or not frame:IsShown() then return end
-  local flips = ns.db.settings.mode == "flips"
+  local s = ns.db.settings
+  local flips = s.mode == "flips"
   local skipped, hidden
   if flips then data, skipped, hidden = ns.RankFlips() else data, skipped, hidden = ns.Rank() end
+
+  local profs, profSet = professionNames()
+  if (s.profFilter or "") ~= "" and not profSet[s.profFilter] then s.profFilter = "" end
+  updateProfessionList(profs)
+  updateProfessionButton()
+  data = applyFilters(data, flips)
+
   if frame.rareLabel then
-    frame.rareLabel:SetText(("Hide rarely seen (under %d)"):format(ns.db.settings.minSeen or 5))
+    frame.rareLabel:SetText(("Hide rarely seen (under %d)"):format(s.minSeen or 5))
   end
   offset = math.max(0, math.min(offset, #data - ROWS))
+  if scroll and FauxScrollFrame_Update then
+    FauxScrollFrame_Update(scroll, #data, ROWS, ROW_H)
+    scroll.ScrollBar:SetValue(offset * ROW_H)
+  end
   headers.prof:SetText(flips and "Vendor" or "Profession")
   headers.cost:SetText(flips and "Vendor price" or "Cost")
+  updateHeaders()
   for _, w in ipairs(craftOnly) do w:SetShown(not flips) end
   if frame.modeBtn then frame.modeBtn:SetText(flips and "Show: Vendor flips" or "Show: Crafts") end
   render()
@@ -182,12 +284,95 @@ local function makeCheck(parent, label, key, x, y)
   return cb
 end
 
+-- Search box (Blizzard's SearchBoxTemplate) and profession dropdown (WowStyle1DropdownTemplate).
+local function buildFilters()
+  local box = CreateFrame("EditBox", nil, frame, "SearchBoxTemplate")
+  box:SetSize(170, 20)
+  box:SetPoint("TOPLEFT", 18, -56)
+  box:HookScript("OnTextChanged", function(self)
+    local text = (self:GetText() or ""):lower()
+    if text == search then return end
+    search = text
+    scrollTo(0)
+    ns.RefreshUI()
+  end)
+  if box.Instructions then box.Instructions:SetText("Search item") end
+  frame.searchBox = box
+
+  local ok, dd = pcall(CreateFrame, "DropdownButton", nil, frame, "WowStyle1DropdownTemplate")
+  if ok and dd and dd.SetupMenu then
+    dd:SetWidth(170)
+    dd:SetPoint("TOPLEFT", 200, -54)
+    profDropdown = dd
+    craftOnly[#craftOnly + 1] = dd
+  else
+    -- Fallback: a button that cycles through the professions.
+    local b = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+    b:SetSize(170, 22)
+    b:SetPoint("TOPLEFT", 200, -54)
+    b:SetScript("OnClick", function()
+      local list = professionNames()
+      local cur, nextName = ns.db.settings.profFilter or "", ""
+      if cur == "" then nextName = list[1] or ""
+      else
+        for i, n in ipairs(list) do if n == cur then nextName = list[i + 1] or "" end end
+      end
+      setProfession(nextName)
+    end)
+    frame.profCycle = b
+    craftOnly[#craftOnly + 1] = b
+  end
+end
+
+local function buildHeaders()
+  local x = 14
+  for _, c in ipairs(COLS) do
+    if c.key == "rank" then
+      local h = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+      h:SetPoint("TOPLEFT", x, -80)
+      h:SetWidth(c.w - 6)
+      h:SetJustifyH(c.justify)
+      h:SetText(c.title)
+    else
+      local b = CreateFrame("Button", nil, frame)
+      b:SetSize(c.w - 6, 16)
+      b:SetPoint("TOPLEFT", x, -80)
+      local hl = b:CreateTexture(nil, "HIGHLIGHT")
+      hl:SetAllPoints()
+      hl:SetColorTexture(1, 1, 1, 0.08)
+      local text = b:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+      local arrow = b:CreateTexture(nil, "OVERLAY")
+      arrow:SetSize(9, 9)
+      if arrow.SetAtlas then pcall(arrow.SetAtlas, arrow, "auctionhouse-ui-sortarrow") end
+      if c.justify == "RIGHT" then
+        text:SetPoint("RIGHT", b, "RIGHT", 0, 0)
+        arrow:SetPoint("RIGHT", text, "LEFT", -2, 0)
+      else
+        text:SetPoint("LEFT", b, "LEFT", 0, 0)
+        arrow:SetPoint("LEFT", text, "RIGHT", 2, 0)
+      end
+      text:SetText(c.title)
+      b.text, b.arrow = text, arrow
+      b:SetScript("OnClick", function() sortBy(c.key) end)
+      b:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:AddLine("Click to sort by " .. c.title:lower() .. ", click again to reverse.")
+        GameTooltip:Show()
+      end)
+      b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+      headers[c.key] = text
+      headerButtons[c.key] = b
+    end
+    x = x + c.w
+  end
+end
+
 local function build()
   local width = 20
   for _, c in ipairs(COLS) do width = width + c.w end
 
   frame = CreateFrame("Frame", "CraftRankFrame", UIParent, "BasicFrameTemplateWithInset")
-  frame:SetSize(width + 20, 132 + ROWS * ROW_H)
+  frame:SetSize(width + 42, 132 + ROWS * ROW_H) -- 22 px extra for the scroll bar
   frame:SetPoint("CENTER")
   frame:SetMovable(true)
   frame:EnableMouse(true)
@@ -203,36 +388,20 @@ local function build()
   title:SetText("CraftRank")
 
   makeCheck(frame, "Only profitable", "onlyProfitable", 12)
-  craftOnly[#craftOnly + 1] = makeCheck(frame, "Use sub-crafts", "useSubCrafts", 140)
-  craftOnly[#craftOnly + 1] = makeCheck(frame, "Include unlearned", "includeUnlearned", 265)
-
-  local rare = makeCheck(frame, "", "hideRare", 12, -52)
-  frame.rareLabel = rare.label
+  craftOnly[#craftOnly + 1] = makeCheck(frame, "Use sub-crafts", "useSubCrafts", 125)
+  craftOnly[#craftOnly + 1] = makeCheck(frame, "Include unlearned", "includeUnlearned", 245)
+  frame.rareLabel = makeCheck(frame, "", "hideRare", 380).label
 
   local modeBtn = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
   modeBtn:SetSize(140, 22)
-  modeBtn:SetPoint("TOPRIGHT", -235, -29)
+  modeBtn:SetPoint("TOPRIGHT", -100, -29)
   modeBtn:SetScript("OnClick", function()
     ns.db.settings.mode = ns.db.settings.mode == "flips" and "crafts" or "flips"
     ns.HideShoppingList()
-    offset = 0
+    scrollTo(0)
     ns.RefreshUI()
   end)
   frame.modeBtn = modeBtn
-
-  local sortBtn = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
-  sortBtn:SetSize(130, 22)
-  sortBtn:SetPoint("TOPRIGHT", -100, -29)
-  local function sortLabel()
-    sortBtn:SetText(ns.db.settings.sortBy == "margin" and "Sort: Margin %" or "Sort: Profit")
-  end
-  sortLabel()
-  sortBtn:SetScript("OnClick", function()
-    ns.db.settings.sortBy = ns.db.settings.sortBy == "margin" and "profit" or "margin"
-    sortLabel()
-    offset = 0
-    ns.RefreshUI()
-  end)
 
   local refresh = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
   refresh:SetSize(80, 22)
@@ -240,16 +409,22 @@ local function build()
   refresh:SetText("Refresh")
   refresh:SetScript("OnClick", ns.RefreshUI)
 
-  -- Column headers
-  local x = 14
-  for _, c in ipairs(COLS) do
-    local h = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    h:SetPoint("TOPLEFT", x, -82)
-    h:SetWidth(c.w - 6)
-    h:SetJustifyH(c.justify)
-    h:SetText(c.title)
-    headers[c.key] = h
-    x = x + c.w
+  buildFilters()
+  buildHeaders()
+
+  -- Scroll bar: Blizzard's FauxScrollFrame (as used by the reputation panel) only drives the offset;
+  -- the rows below are our own buttons.
+  local okS, sf = pcall(CreateFrame, "ScrollFrame", "CraftRankScroll", frame, "FauxScrollFrameTemplate")
+  if okS and sf and sf.ScrollBar and FauxScrollFrame_Update then
+    scroll = sf
+    sf:SetPoint("TOPLEFT", 10, -96)
+    sf:SetSize(width - 8, ROWS * ROW_H)
+    sf:SetScript("OnVerticalScroll", function(self, value)
+      FauxScrollFrame_OnVerticalScroll(self, value, ROW_H, function(s)
+        offset = FauxScrollFrame_GetOffset(s)
+        render()
+      end)
+    end)
   end
 
   for i = 1, ROWS do
@@ -301,10 +476,7 @@ local function build()
   end
 
   frame:EnableMouseWheel(true)
-  frame:SetScript("OnMouseWheel", function(_, delta)
-    offset = math.max(0, math.min(offset - delta * 3, #data - ROWS))
-    render()
-  end)
+  frame:SetScript("OnMouseWheel", function(_, delta) scrollTo(offset - delta * 3) end)
 
   statusText = frame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
   statusText:SetPoint("BOTTOMLEFT", 14, 10)

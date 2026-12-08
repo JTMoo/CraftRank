@@ -8,7 +8,9 @@ local defaults = {
     onlyProfitable = false,
     useSubCrafts = true,
     includeUnlearned = false,
-    sortBy = "profit", -- "profit" | "margin"
+    sortKey = "profit", -- column to sort by: item, prof, cost, sell, seen, profit, margin
+    sortDesc = true,
+    profFilter = "",    -- profession shown in Crafts mode, "" = all
     mode = "crafts",   -- "crafts" | "flips"
     announceFlips = true,
     hideRare = false,  -- hide items the price source has seen fewer than minSeen times
@@ -52,6 +54,9 @@ f:SetScript("OnEvent", function(self, event, name)
   if name ~= ADDON then return end
   CraftRankDB = CraftRankDB or {}
   applyDefaults(CraftRankDB, defaults)
+  -- Older versions had a Sort button (profit or margin).
+  local st = CraftRankDB.settings
+  if st.sortBy then st.sortKey = st.sortBy; st.sortBy = nil end
   ns.db = CraftRankDB
   self:UnregisterEvent("ADDON_LOADED")
   if ns.OnLoad then ns.OnLoad() end

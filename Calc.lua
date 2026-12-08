@@ -71,6 +71,39 @@ function resolveItem(run, itemID, depth, visiting)
   return best
 end
 
+-- Sortable columns: row field (or function) per column key.
+local SORT_VALUE = {
+  item = function(r) return (ns.ItemName(r.itemID) or ""):lower() end,
+  prof = function(r) return (r.col3 or ""):lower() end,
+  cost = function(r) return r.costTotal end,
+  sell = function(r) return r.net end,
+  seen = function(r) return r.seen end,
+  profit = function(r) return r.profit end,
+  margin = function(r) return r.margin end,
+}
+ns.SORT_TEXT = { item = true, prof = true } -- these start ascending (A to Z) when first clicked
+
+-- Orders rows by the column and direction in the settings. Missing values go last, ties by profit.
+function ns.SortRows(rows)
+  local s = ns.db.settings
+  local get = SORT_VALUE[s.sortKey] or SORT_VALUE.profit
+  local desc = s.sortDesc ~= false
+  local keyed = {}
+  for i, r in ipairs(rows) do keyed[i] = { r = r, v = get(r) } end
+  table.sort(keyed, function(a, b)
+    local va, vb = a.v, b.v
+    if va ~= vb then
+      if va == nil then return false end
+      if vb == nil then return true end
+      if desc then return va > vb end
+      return va < vb
+    end
+    if a.r.profit ~= b.r.profit then return a.r.profit > b.r.profit end
+    return (a.r.recipeID or a.r.itemID) < (b.r.recipeID or b.r.itemID)
+  end)
+  for i, e in ipairs(keyed) do rows[i] = e.r end
+end
+
 -- True when the price source has a seen count below the user's limit (unknown counts never hide).
 local function tooRare(seen)
   local s = ns.db.settings
@@ -116,8 +149,7 @@ function ns.Rank()
     end
   end
 
-  local key = s.sortBy == "margin" and "margin" or "profit"
-  table.sort(rows, function(a, b) return a[key] > b[key] end)
+  ns.SortRows(rows)
   return rows, skipped, hidden
 end
 
@@ -265,8 +297,7 @@ function ns.RankFlips(only)
       skipped = skipped + 1
     end
   end
-  local key = s.sortBy == "margin" and "margin" or "profit"
-  table.sort(rows, function(a, b) return a[key] > b[key] end)
+  ns.SortRows(rows)
   return rows, skipped, hidden
 end
 
