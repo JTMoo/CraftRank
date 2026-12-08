@@ -130,7 +130,7 @@ end
 
 -- How old the AH prices are. Auctioneer does not say when it last scanned, so CraftRank fingerprints
 -- the prices of up to 300 items it cares about, and notes the time whenever the fingerprint changes.
--- That is checked when the auction house closes (AUCTION_HOUSE_CLOSED) and once after login.
+-- That is checked by AuctionHouse.lua when the auction house closes and once after login.
 local SAMPLE = 300
 
 local function priceSignature()
@@ -169,23 +169,6 @@ function ns.Prices.Age()
   if at == 0 then return nil end
   return math.max(0, ns.Now() - at)
 end
-
-local ah = CreateFrame("Frame")
-local ahOpen = false
-ah:RegisterEvent("AUCTION_HOUSE_SHOW")
-ah:RegisterEvent("AUCTION_HOUSE_CLOSED")
-ah:RegisterEvent("PLAYER_LOGIN")
-ns.OnScript(ah, "OnEvent", function(_, event)
-  if event == "AUCTION_HOUSE_SHOW" then
-    ahOpen = true
-  elseif event == "AUCTION_HOUSE_CLOSED" then
-    if not ahOpen then return end
-    ahOpen = false
-    ns.After(1, function() if ns.Prices.Stamp() and ns.RefreshUI then ns.RefreshUI() end end, "price age")
-  else
-    ns.After(8, function() ns.Prices.Stamp() end, "price age") -- baseline once price addons have loaded
-  end
-end, "price age event")
 
 -- Record vendor prices whenever a merchant window is open.
 -- ns.db.vendor:      unlimited-stock items only, used as a reliable material cost for crafts.

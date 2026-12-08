@@ -5,17 +5,67 @@ local _, ns = ...
 
 local LINES, LINE_H = 16, 18
 local COLS = {
-  { key = "item",   title = "Material", w = 150, justify = "LEFT" },
+  { key = "item",   title = "Material", w = 140, justify = "LEFT" },
   { key = "need",   title = "Need",     w = 38,  justify = "RIGHT" },
   { key = "have",   title = "Have",     w = 38,  justify = "RIGHT" },
   { key = "buy",    title = "Buy",      w = 38,  justify = "RIGHT" },
-  { key = "source", title = "From",     w = 90,  justify = "LEFT" },
+  { key = "source", title = "From",     w = 100, justify = "LEFT" },
   { key = "cost",   title = "Cost",     w = 80,  justify = "RIGHT" },
 }
 
 local panel, lineFrames = nil, {}
-local state = { row = nil, crafts = 1 }
+-- plan: itemIDs that were in the Auction house group when the list was opened, so a line stays
+-- in that group with a check once the bags hold enough.
+local state = { row = nil, crafts = 1, plan = nil, lastUsed = nil, cursor = nil }
 local list
+local CHECK = "|A:common-icon-checkmark:12:12|a "
+local HINT_MINUTES = 30
+
+local function now() return GetTime and GetTime() or 0 end
+
+-- Keeps AH lines you have filled in the Auction house group, marked done.
+local function applyPlan()
+  if not state.plan then
+    state.plan = {}
+    for _, g in ipairs(list.groups) do
+      if g.kind == "ah" then for _, m in ipairs(g.items) do state.plan[m.itemID] = true end end
+    end
+    return
+  end
+  local ah, owned
+  for _, g in ipairs(list.groups) do
+    if g.kind == "ah" then ah = g elseif g.kind == "owned" then owned = g end
+  end
+  if not owned then return end
+  local keep = {}
+  for _, m in ipairs(owned.items) do
+    if state.plan[m.itemID] and m.buy == 0 then
+      if not ah then
+        ah = { kind = "ah", title = "Auction house", cost = 0, items = {} }
+        table.insert(list.groups, 1, ah)
+      end
+      m.done = true
+      ah.items[#ah.items + 1] = m
+    else
+      keep[#keep + 1] = m
+    end
+  end
+  owned.items = keep
+  if #keep == 0 then
+    for i, g in ipairs(list.groups) do if g == owned then table.remove(list.groups, i); break end end
+  end
+end
+
+-- Auction house lines still to buy, in list order.
+local function pendingAH()
+  local out = {}
+  for _, g in ipairs(list and list.groups or {}) do
+    if g.kind == "ah" then
+      for _, m in ipairs(g.items) do if not m.done and m.buy > 0 then out[#out + 1] = m end end
+    end
+  end
+  return out
+end
 
 local function itemColor(itemID)
   local q = C_Item.GetItemQualityByID(itemID)
@@ -50,6 +100,9 @@ local function showLineTooltip(line)
   if line.pinTarget then
     GameTooltip:AddLine(" ")
     GameTooltip:AddLine("Click: map pin to " .. (line.pinTarget.name or "the vendor"), 0.4, 1, 0.4)
+  elseif line.searchItem and ns.AH.IsOpen() then
+    GameTooltip:AddLine(" ")
+    GameTooltip:AddLine("Click: search the auction house", 0.4, 1, 0.4)
   end
   GameTooltip:Show()
 end
@@ -57,6 +110,8 @@ end
 local function render()
   if not panel or not state.row then return end
   list = ns.ShoppingList(state.row, state.crafts)
+  applyPlan()
+  state.lastUsed = now()
   panel.title:SetText(("Shopping list: %s"):format(ns.ItemName(state.row.itemID)))
   panel.makes:SetText(("makes about %s"):format(ns.FormatCount(list.makes)))
 
@@ -71,7 +126,7 @@ local function render()
   local shown = #entries > LINES and LINES - 1 or #entries
   for i = 1, LINES do
     local line, e = lineFrames[i], entries[i]
-    line.mat, line.step, line.group, line.pinTarget = nil, nil, nil, nil
+    line.mat, line.step, line.group, line.pinTarget, line.searchItem = nil, nil, nil, nil, nil
     local c = line.cells
     if i <= shown and e then
       if e.group then
@@ -88,11 +143,13 @@ local function render()
         local m = e.mat
         line.mat = m
         line.pinTarget = e.parent.where
-        c.item:SetText(("   |c%s%s|r"):format(itemColor(m.itemID), ns.ItemName(m.itemID)))
+        local searchable = e.parent.kind == "ah" and not m.done
+        if searchable then line.searchItem = m.itemID end
+        c.item:SetText(("   %s|c%s%s|r"):format(m.done and CHECK or "", itemColor(m.itemID), ns.ItemName(m.itemID)))
         c.need:SetText(ns.FormatCount(m.need))
         c.have:SetText(m.have > 0 and ("|cff40ff40" .. ns.FormatCount(m.have) .. "|r") or "0")
         c.buy:SetText(m.buy > 0 and ns.FormatCount(m.buy) or "|cff808080-|r")
-        c.source:SetText("")
+        c.source:SetText(searchable and ns.AH.IsOpen() and "|cff66ff66Search|r" or "")
         c.cost:SetText(m.buy > 0 and ns.Money(m.cost) or "|cff808080-|r")
       else
         local s = e.step
@@ -115,6 +172,9 @@ local function render()
     end
   end
 
+  local pending = #pendingAH()
+  panel.searchNext:SetEnabled(pending > 0 and ns.AH.IsOpen())
+  panel.hint:SetText(ns.AH.IsOpen() and "Auction house open: click a line or Search next." or "Click a vendor for a map pin.")
   panel.tBuy:SetText(ns.Money(list.buyCost))
   panel.tTotal:SetText(ns.Money(list.totalCost))
   panel.tSell:SetText(ns.Money(list.revenue))
@@ -123,6 +183,7 @@ end
 
 local function setCrafts(n)
   state.crafts = math.max(1, math.min(999, math.floor(n)))
+  state.plan, state.cursor = nil, nil
   -- Remembered per recipe (1 is the default, so it needs no entry).
   if state.row and state.row.recipeID then
     ns.db.shopQty[state.row.recipeID] = state.crafts > 1 and state.crafts or nil
@@ -219,6 +280,9 @@ local function build(parent)
       local m = self.mat
       if m and IsShiftKeyDown() then
         ns.InsertLink(m.itemID)
+      elseif self.searchItem then
+        state.cursor = self.searchItem
+        ns.AH.Search(self.searchItem)
       elseif self.pinTarget then
         ns.VendorDB.Pin(self.pinTarget, m and ns.ItemName(m.itemID) or "shopping list")
       end
@@ -249,16 +313,31 @@ local function build(parent)
   printBtn:SetText("Print to chat")
   ns.OnScript(printBtn, "OnClick", function() if list then ns.PrintShoppingList(list) end end)
 
-  local hint = panel:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-  hint:SetPoint("BOTTOMLEFT", 16, 14)
-  hint:SetText("Click a vendor for a map pin.")
+  local nextBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+  nextBtn:SetSize(100, 22)
+  nextBtn:SetPoint("RIGHT", printBtn, "LEFT", -6, 0)
+  nextBtn:SetText("Search next")
+  ns.OnScript(nextBtn, "OnClick", function() ns.ShopSearchNext() end)
+  panel.searchNext = nextBtn
+
+  panel.hint = panel:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+  panel.hint:SetPoint("BOTTOMLEFT", 16, 14)
+
+  -- Bags change while you shop: lines fill in as the materials arrive.
+  local bagPending = false
+  panel:RegisterEvent("BAG_UPDATE_DELAYED")
+  ns.OnScript(panel, "OnEvent", function()
+    if bagPending or not panel:IsShown() then return end
+    bagPending = true
+    ns.After(0.5, function() bagPending = false; if panel:IsShown() then render() end end, "shopping list refresh")
+  end)
 end
 
 -- Opens the panel for a ranked craft row.
 function ns.ShowShoppingList(row, parent)
   if not row or row.kind ~= "craft" then return end
   if not panel then build(parent) end
-  state.row = row
+  state.row, state.plan, state.cursor = row, nil, nil
   state.crafts = math.max(1, math.min(999, ns.db.shopQty[row.recipeID] or 1))
   panel.box:SetNumber(state.crafts)
   panel:Show()
@@ -276,4 +355,35 @@ function ns.UpdateShoppingList(rows)
     if r.recipeID == state.row.recipeID then state.row = r; break end
   end
   render()
+end
+
+-- Searches the next Auction house line that still has to be bought (after the last one searched).
+function ns.ShopSearchNext()
+  if not list then return end
+  local pending = #pendingAH() > 0 and pendingAH() or nil
+  if not pending then
+    ns.Print("Nothing left to buy at the auction house.")
+    return
+  end
+  local pick = pending[1]
+  if state.cursor then
+    for i, m in ipairs(pending) do
+      if m.itemID == state.cursor then pick = pending[i + 1] or pending[1]; break end
+    end
+  end
+  state.cursor = pick.itemID
+  ns.AH.Search(pick.itemID)
+end
+
+-- The auction house opened or closed: refresh the lines, and hint when a list was used recently.
+function ns.ShopAHChanged(opened)
+  if panel and panel:IsShown() then render(); return end
+  if not (opened and state.row and state.lastUsed and now() - state.lastUsed < HINT_MINUTES * 60) then return end
+  list = ns.ShoppingList(state.row, state.crafts)
+  applyPlan()
+  local n = #pendingAH()
+  if n > 0 then
+    ns.Print(("Shopping list for %s: %d item(s) to buy here. Right-click the craft to open it, then click Search next."):format(
+      ns.ItemName(state.row.itemID), n))
+  end
 end

@@ -440,7 +440,7 @@ function ns.PrintShoppingList(list)
         local who = (not e.mine and e.crafters and e.crafters[1]) and (" by " .. table.concat(e.crafters, "/")) or ""
         ns.Print(("  craft%s %s x %s (%d batch%s, have %s of %s)"):format(who, ns.FormatCount(e.output),
           ns.ItemName(e.itemID), e.batches, e.batches == 1 and "" or "es", ns.FormatCount(e.have), ns.FormatCount(e.need)))
-      elseif g.kind == "owned" then
+      elseif g.kind == "owned" or e.done then
         ns.Print(("  %s x %s (have %s)"):format(ns.FormatCount(e.need), ns.ItemName(e.itemID), ns.FormatCount(e.have)))
       else
         ns.Print(("  %s x %s: have %s, buy %s for %s"):format(ns.FormatCount(e.need), ns.ItemName(e.itemID),

@@ -95,7 +95,7 @@ def load():
     CRAFTRANK_RAISE = true -- the addon rethrows caught errors so tests fail loudly
     function ASSERT(cond, msg) if not cond then error("ASSERT FAILED: " .. tostring(msg), 2) end print("ok: " .. msg) end
     ''')
-    FILES = ["Core.lua","Data/Vendors.lua","VendorDB.lua","Prices.lua","Recipes.lua","Calc.lua","ShopUI.lua","Tooltip.lua","Options.lua","UI.lua","Minimap.lua"]
+    FILES = ["Core.lua","Data/Vendors.lua","VendorDB.lua","Prices.lua","Recipes.lua","Calc.lua","AuctionHouse.lua","ShopUI.lua","Tooltip.lua","Options.lua","UI.lua","Minimap.lua"]
     for f in FILES:
         src = open(os.path.join(ROOT, f)).read()
         L.execute("NS = NS or {}; local fn = assert(load(...)); fn('CraftRank', NS)", src)

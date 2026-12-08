@@ -85,6 +85,7 @@ local function showFlipTooltip(row, d)
     GameTooltip:AddLine(#d.where > 1 and "Click: map pin to a vendor (click again for the next one)."
       or "Click: map pin to the vendor.", 0.4, 1, 0.4)
   end
+  if ns.AH.IsOpen() then GameTooltip:AddLine("Right-click: search the auction house.", 0.4, 1, 0.4) end
   GameTooltip:AddDoubleLine("Vendor price (each)", ns.Money(d.costTotal), 1, 0.82, 0, 1, 1, 1)
   GameTooltip:AddDoubleLine("AH price after 5% cut", ns.Money(d.net), 1, 0.82, 0, 1, 1, 1)
   addSeenLine(d)
@@ -660,7 +661,8 @@ local function build()
       local d = self.data
       if not d then return end
       if button == "RightButton" then
-        if d.kind == "craft" then ns.ShowShoppingList(d, frame) end
+        if d.kind == "craft" then ns.ShowShoppingList(d, frame)
+        elseif d.kind == "flip" and ns.AH.IsOpen() then ns.AH.Search(d.itemID) end
       elseif IsShiftKeyDown() then
         ns.InsertLink(d.itemID)
       elseif d.kind == "flip" and #d.where > 0 then
