@@ -55,57 +55,73 @@ local function readCooldown(recipeID, name, prev)
   if looksLikeCooldown(name) then return { guess = true } end
 end
 
--- Reads every recipe of the open profession window into the saved data.
+-- Stores one recipe of the open profession window. Returns true when it was saved.
+local function scanRecipe(recipeID, store, profName)
+  local info = C_TradeSkillUI.GetRecipeInfo(recipeID)
+  if not info or info.isDummyRecipe or info.isRecraft then return false end
+  local ok, schem = pcall(C_TradeSkillUI.GetRecipeSchematic, recipeID, false)
+  if not (ok and schem and schem.outputItemID) then return false end
+  local reagents = {}
+  for _, slot in ipairs(schem.reagentSlotSchematics or {}) do
+    if slot.required and slot.reagentType ~= REAGENT_FINISHING
+      and slot.reagentType ~= REAGENT_MODIFYING then
+      local options = {}
+      for _, r in ipairs(slot.reagents or {}) do
+        if r.itemID then options[#options + 1] = r.itemID end
+      end
+      if #options == 0 then return false end -- currency-only reagent, cannot price it
+      reagents[#reagents + 1] = { items = options, count = slot.quantityRequired or 1 }
+    end
+  end
+  if #reagents == 0 then return false end
+  local prev = store[recipeID]
+  store[recipeID] = {
+    name = info.name,
+    profession = profName,
+    output = schem.outputItemID,
+    qtyMin = schem.quantityMin or 1,
+    qtyMax = schem.quantityMax or 1,
+    reagents = reagents,
+    learned = info.learned and true or false,
+    cd = readCooldown(recipeID, info.name, prev and prev.cd),
+  }
+  return true
+end
+
+local CHUNK = 40 -- recipes per frame, so a big profession never freezes the game
+local scanToken = 0
+
+-- Reads every recipe of the open profession window into the saved data, a slice per frame.
+-- A newer scan replaces one that is still running.
 function ns.ScanProfession()
   if not ns.db or not isOwnProfession() then return end
   local base = C_TradeSkillUI.GetBaseProfessionInfo()
   local profName = base and base.professionName or "?"
   local store = ns.CharDB().recipes
-  local added = 0
+  local ids = recipeIDs()
+  local added, index = 0, 1
+  scanToken = scanToken + 1
+  local token = scanToken
 
-  for _, recipeID in ipairs(recipeIDs()) do
-    local info = C_TradeSkillUI.GetRecipeInfo(recipeID)
-    if info and not info.isDummyRecipe and not info.isRecraft then
-      local ok, schem = pcall(C_TradeSkillUI.GetRecipeSchematic, recipeID, false)
-      if ok and schem and schem.outputItemID then
-        local reagents, valid = {}, true
-        for _, slot in ipairs(schem.reagentSlotSchematics or {}) do
-          if slot.required and slot.reagentType ~= REAGENT_FINISHING
-            and slot.reagentType ~= REAGENT_MODIFYING then
-            local options = {}
-            for _, r in ipairs(slot.reagents or {}) do
-              if r.itemID then options[#options + 1] = r.itemID end
-            end
-            if #options == 0 then
-              valid = false -- currency-only reagent, cannot price it
-            else
-              reagents[#reagents + 1] = { items = options, count = slot.quantityRequired or 1 }
-            end
-          end
-        end
-        if valid and #reagents > 0 then
-          local prev = store[recipeID]
-          store[recipeID] = {
-            name = info.name,
-            profession = profName,
-            output = schem.outputItemID,
-            qtyMin = schem.quantityMin or 1,
-            qtyMax = schem.quantityMax or 1,
-            reagents = reagents,
-            learned = info.learned and true or false,
-            cd = readCooldown(recipeID, info.name, prev and prev.cd),
-          }
-          added = added + 1
-        end
-      end
+  local function step()
+    if token ~= scanToken then return end -- replaced by a newer scan
+    if not isOwnProfession() then return end -- window changed under us
+    local last = math.min(#ids, index + CHUNK - 1)
+    for i = index, last do
+      if scanRecipe(ids[i], store, profName) then added = added + 1 end
+    end
+    index = last + 1
+    if index <= #ids then
+      ns.After(0, step, "profession scan")
+      return
+    end
+    if added > 0 then
+      if ns.InvalidateTipCache then ns.InvalidateTipCache() end
+      ns.lastScan = ("%s: %d recipes"):format(profName, added)
+      if ns.RefreshUI then ns.RefreshUI(true) end -- recipes changed, prices did not
     end
   end
-
-  if added > 0 then
-    if ns.InvalidateTipCache then ns.InvalidateTipCache() end
-    ns.lastScan = ("%s: %d recipes"):format(profName, added)
-    if ns.RefreshUI then ns.RefreshUI() end
-  end
+  step()
 end
 
 -- Debounce: the list-update event fires many times while the window opens.

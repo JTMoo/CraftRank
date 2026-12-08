@@ -53,6 +53,7 @@ local sources = {
 ns.Prices = {}
 
 local cache = {}
+local cacheTime = nil -- when the first price of the current cache was looked up
 
 function ns.Prices.SourceName()
   local names = {}
@@ -67,6 +68,7 @@ local function lookup(itemID)
   local e = cache[itemID]
   if e == nil then
     e = false
+    if not cacheTime then cacheTime = GetTime and GetTime() or 0 end
     for _, s in ipairs(sources) do
       if s.available() then
         local price, seen = s.get(itemID)
@@ -117,6 +119,13 @@ end
 
 function ns.Prices.ClearCache()
   wipe(cache)
+  cacheTime = nil
+end
+
+-- Seconds since the price cache was started (0 when empty).
+function ns.Prices.CacheAge()
+  if not cacheTime then return 0 end
+  return (GetTime and GetTime() or 0) - cacheTime
 end
 
 -- Record vendor prices whenever a merchant window is open.
@@ -161,13 +170,24 @@ end
 local mf = CreateFrame("Frame")
 mf:RegisterEvent("MERCHANT_SHOW")
 mf:RegisterEvent("MERCHANT_UPDATE")
-ns.OnScript(mf, "OnEvent", function(_, event)
+local function scanAndAnnounce(announce)
   if not ns.db then return end
   if ns.InvalidateTipCache then ns.InvalidateTipCache() end
   local ok, seen = pcall(scanMerchant)
   if not ok then ns.ReportError("merchant scan", seen) end
-  if ok and event == "MERCHANT_SHOW" and ns.AnnounceFlips then
+  if ok and announce and ns.AnnounceFlips then
     -- Item data may still be loading; give prices a moment.
     ns.After(1, function() ns.AnnounceFlips(seen) end, "flip note")
+  end
+end
+
+-- MERCHANT_UPDATE fires in bursts (every purchase, every stock change): one scan per burst.
+local updatePending = false
+ns.OnScript(mf, "OnEvent", function(_, event)
+  if event == "MERCHANT_SHOW" then
+    scanAndAnnounce(true)
+  elseif not updatePending then
+    updatePending = true
+    ns.After(0.5, function() updatePending = false; scanAndAnnounce(false) end, "merchant scan")
   end
 end)

@@ -184,9 +184,10 @@ ns.NewRun = newRun
 ns.EvalRecipe = evalRecipe
 
 -- Builds the ranked list. Returns rows, number of recipes skipped for missing prices,
--- number hidden as rarely seen.
-function ns.Rank()
-  ns.Prices.ClearCache()
+-- number hidden as rarely seen. Prices are looked up fresh unless keepPrices is set (then the
+-- price cache of a recent run is reused, which saves the price addon calls).
+function ns.Rank(keepPrices)
+  if not keepPrices then ns.Prices.ClearCache() end
   local s = ns.db.settings
   local run = newRun()
   local rows, skipped, hidden = {}, 0, 0
@@ -349,8 +350,8 @@ end
 
 -- Vendor items that sell for more on the AH than they cost at the vendor.
 -- `only` limits the list to these itemIDs (e.g. the merchant that is open right now).
-function ns.RankFlips(only)
-  ns.Prices.ClearCache()
+function ns.RankFlips(only, keepPrices)
+  if not keepPrices then ns.Prices.ClearCache() end
   local s = ns.db.settings
   local rows, skipped, hidden = {}, 0, 0
   for _, itemID in ipairs(only or ns.VendorDB.AllItems()) do

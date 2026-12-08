@@ -182,7 +182,7 @@ end
 local function setProfession(value)
   ns.db.settings.profFilter = value or ""
   scrollTo(0)
-  ns.RefreshUI()
+  ns.Refilter()
 end
 
 -- Rebuilds the profession dropdown when the set of professions changed.
@@ -206,6 +206,18 @@ local function updateProfessionButton()
   frame.profCycle:SetText(f ~= "" and f or "All professions")
 end
 
+-- Lowercase item names, remembered once known (the search runs over every row on each keystroke).
+local nameLower = {}
+local function lowerName(itemID)
+  local n = nameLower[itemID]
+  if n then return n end
+  local name = ns.ItemName(itemID)
+  if not name then return "" end
+  n = name:lower()
+  nameLower[itemID] = n
+  return n
+end
+
 -- Search text and profession filter on top of the ranked rows.
 local function applyFilters(rows, flips)
   local pf = ns.db.settings.profFilter or ""
@@ -213,7 +225,7 @@ local function applyFilters(rows, flips)
   local out = {}
   for _, r in ipairs(rows) do
     if (flips or pf == "" or r.profession == pf)
-      and (search == "" or (ns.ItemName(r.itemID) or ""):lower():find(search, 1, true)) then
+      and (search == "" or lowerName(r.itemID):find(search, 1, true)) then
       out[#out + 1] = r
     end
   end
@@ -315,6 +327,14 @@ local function updateHeaders()
   end
 end
 
+local cache -- last ranking: { flips, rows, skipped, hidden, sortSig }
+local refilter
+
+local function sortSig()
+  local s = ns.db.settings
+  return tostring(s.sortKey) .. tostring(s.sortDesc)
+end
+
 local function sortBy(key)
   local s = ns.db.settings
   if s.sortKey == key then
@@ -324,24 +344,45 @@ local function sortBy(key)
     s.sortDesc = not ns.SORT_TEXT[key]
   end
   scrollTo(0)
-  ns.RefreshUI()
+  ns.Refilter()
 end
 
-function ns.RefreshUI()
+-- Full refresh: ranks again (fresh prices unless keepPrices), then redraws.
+function ns.RefreshUI(keepPrices)
   if ns.InvalidateTipCache then ns.InvalidateTipCache() end
-  if not frame or not frame:IsShown() then return end
+  if not frame or not frame:IsShown() then cache = nil; return end
+  keepPrices = keepPrices and ns.Prices.CacheAge() < 60
+  local flips = ns.db.settings.mode == "flips"
+  local rows, skipped, hidden
+  if flips then rows, skipped, hidden = ns.RankFlips(nil, keepPrices) else rows, skipped, hidden = ns.Rank(keepPrices) end
+  cache = { flips = flips, rows = rows, skipped = skipped, hidden = hidden, sortSig = sortSig() }
+  refilter()
+end
+
+-- Display-only changes (search, sorting, profession filter) reuse the cached ranking.
+function ns.Refilter()
+  if cache and frame and frame:IsShown() and cache.flips == (ns.db.settings.mode == "flips") then
+    refilter()
+  else
+    ns.RefreshUI(true)
+  end
+end
+
+function refilter()
   local s = ns.db.settings
   for _, cb in ipairs(checks) do cb:SetChecked(s[cb.key] and true or false) end
-  local flips = s.mode == "flips"
-  local skipped, hidden
-  if flips then data, skipped, hidden = ns.RankFlips() else data, skipped, hidden = ns.Rank() end
-  local raw = #data
+  local flips, skipped, hidden = cache.flips, cache.skipped, cache.hidden
+  if cache.sortSig ~= sortSig() then
+    ns.SortRows(cache.rows)
+    cache.sortSig = sortSig()
+  end
+  local raw = #cache.rows
 
   local profs, profSet = professionNames()
   if (s.profFilter or "") ~= "" and not profSet[s.profFilter] then s.profFilter = "" end
   updateProfessionList(profs)
   updateProfessionButton()
-  data = applyFilters(data, flips)
+  data = applyFilters(cache.rows, flips)
 
   if frame.rareLabel then
     frame.rareLabel:SetText(("Hide rarely seen (under %d)"):format(s.minSeen or 5))
@@ -404,7 +445,7 @@ local function buildFilters()
     if text == search then return end
     search = text
     scrollTo(0)
-    ns.RefreshUI()
+    ns.Refilter()
   end)
   if box.Instructions then box.Instructions:SetText("Search item") end
   frame.searchBox = box
@@ -549,7 +590,7 @@ local function build()
   refresh:SetSize(80, 22)
   refresh:SetPoint("TOPRIGHT", -14, -29)
   refresh:SetText("Refresh")
-  ns.OnScript(refresh, "OnClick", ns.RefreshUI)
+  ns.OnScript(refresh, "OnClick", function() ns.RefreshUI() end)
 
   buildFilters()
   buildHeaders()
@@ -636,11 +677,15 @@ local function build()
   local pending = false
   frame:RegisterEvent("GET_ITEM_INFO_RECEIVED")
   ns.OnScript(frame, "OnEvent", function()
-    if pending then return end
+    if pending or not frame:IsShown() then return end
     pending = true
-    ns.After(0.3, function() pending = false; render() end)
+    ns.After(0.3, function() pending = false; if frame:IsShown() then render() end end)
   end)
-  ns.OnScript(frame, "OnShow", function() ns.RefreshUI(); ns.SyncEscape() end)
+  ns.OnScript(frame, "OnShow", function()
+    -- Prices read within the last minute are good enough when only reopening the window.
+    ns.RefreshUI(true)
+    ns.SyncEscape()
+  end)
   ns.OnScript(frame, "OnHide", function() ns.HideShoppingList(); ns.SyncEscape() end)
   frame:Hide()
 end

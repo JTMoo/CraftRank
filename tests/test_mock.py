@@ -1,100 +1,8 @@
-import lupa, sys, os
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-L = lupa.LuaRuntime(unpack_returned_tuples=True)
-L.execute(open(os.path.join(ROOT, "tests", "wow_mock.lua")).read())
-L.execute(r'''
-NAMES = {[1]="Copper Ore",[2]="Tin Ore",[3]="Copper Bar",[4]="Tin Bar",[5]="Bronze Bar",[6]="Thread",[7]="Gadget",[8]="Essence A",[9]="Essence B",[10]="Potion",[11]="Recipe: Cool",[12]="Bound Thing",[13]="Flour"}
-BAGS = {}
-BANK = {}
-C_Item = {
-  GetItemNameByID = function(id) return NAMES[id] end,
-  RequestLoadItemDataByID = function() end,
-  GetItemInfo = function(id) return NAMES[id], "link"..id, 1,1,1,"","","",1,"",(id==7 and 500 or 1),1,1,(id==12 and 1 or 0) end,
-  GetItemIconByID = function() return 1 end,
-  GetItemQualityByID = function() return 2 end,
-  GetItemQualityColor = function() return 1,1,1,'ff1eff00' end,
-  GetItemInfoInstant = function(link) return tonumber(tostring(link):match("%d+")) end,
-  GetItemCount = function(id, includeBank) return (BAGS[id] or 0) + (includeBank and (BANK[id] or 0) or 0) end,
-}
-AH = {[1]=50,[2]=40,[3]=300,[4]=250,[5]=900,[7]=4000,[8]=1000,[9]=200,[10]=1000,[11]=20000,[12]=9000,[13]=5}
-SEEN = {[7]=2, [5]=40, [10]=3}
-AucAdvanced = { API = { GetMarketValue = function(link) local id = tonumber(link:match("%d+")); return AH[id], SEEN[id] end } }
--- Recipes: id -> {output, qty, reagents={{itemID,count}}}
-RECIPES = {
-  [101] = {name="Smelt Copper", out=3, r={{1,1}}},
-  [102] = {name="Smelt Tin", out=4, r={{2,1}}},
-  [103] = {name="Smelt Bronze", out=5, qty=2, r={{3,1},{4,1}}},
-  [104] = {name="Gadget", out=7, r={{5,2},{6,1}}},
-  [105] = {name="A to B", out=9, r={{8,1}}},
-  [106] = {name="B to A", out=8, r={{9,1}}},
-  [107] = {name="Potion", out=10, r={{8,1}}, learned=false},
-}
-C_TradeSkillUI = {
-  GetAllRecipeIDs = function() local t={} for id in pairs(RECIPES) do t[#t+1]=id end return t end,
-  GetBaseProfessionInfo = function() return {professionName=PROFESSION or "Testing"} end,
-  GetRecipeInfo = function(id) local r=RECIPES[id]; return {name=r.name, learned=r.learned ~= false} end,
-  GetRecipeSchematic = function(id)
-    local r = RECIPES[id]; local slots = {}
-    for _, x in ipairs(r.r) do slots[#slots+1] = {required=true, reagentType=1, quantityRequired=x[2], reagents={{itemID=x[1]}}} end
-    slots[#slots+1] = {required=false, reagentType=2, quantityRequired=1, reagents={{itemID=999}}}
-    return {outputItemID=r.out, quantityMin=r.qty or 1, quantityMax=r.qty or 1, reagentSlotSchematics=slots}
-  end,
-}
-Settings = {
-  RegisterCanvasLayoutCategory = function(frame, name)
-    return { frame = frame, name = name, GetID = function() return 42 end }
-  end,
-  RegisterAddOnCategory = function(cat) REGISTERED = cat end,
-  OpenToCategory = function(id) OPENED = id end,
-}
-CD = {}
-SERVERTIME = 1000
-function GetServerTime() return SERVERTIME end
-C_TradeSkillUI.GetRecipeCooldown = function(id) local c = CD[id]; if c then return c, false, 0, 0 end end
-Minimap = CreateFrame()
-Minimap.GetWidth = function() return 140 end
-Minimap.GetCenter = function() return 100, 100 end
-Minimap.GetEffectiveScale = function() return 1 end
-function GetCursorPosition() return 100, 200 end
-UIParent = CreateFrame("Frame", "UIParent")
-GameTooltip = CreateFrame("GameTooltip", "GameTooltip")
-TIPLINES = {}
-GameTooltip.AddLine = function(_, t) table.insert(TIPLINES, t) end
-GameTooltip.AddDoubleLine = function(_, a, b) table.insert(TIPLINES, a .. " | " .. b) end
-GameTooltip.ClearLines = function() TIPLINES = {} end
-GameTooltip.GetOwner = function() return TIPOWNER end
-ItemRefTooltip = CreateFrame("GameTooltip", "ItemRefTooltip")
-ItemRefTooltip.AddDoubleLine = GameTooltip.AddDoubleLine; ItemRefTooltip.AddLine = GameTooltip.AddLine
-POSTCALLS = {}
-TooltipDataProcessor = { AddTooltipPostCall = function(kind, fn) POSTCALLS[kind] = fn end }
-Enum.TooltipDataType = { Item = 0 }
-function GetTime() return TIME or 0 end
-GameTooltip.SetOwner = function() TIPLINES = {} end
-function GetZoneText() return "Ironforge" end
-function UnitFactionGroup() return "Alliance" end
-function InCombatLockdown() return false end
-C_Map = { GetMapInfo = function(m) return {name="Map"..m} end }
-C_AddOns = { LoadAddOn = function() return false end }
-C_Map.GetBestMapForUnit = function() return nil end
-MERCH = { {id=6, price=100, stackCount=5, numAvailable=-1}, {id=11, price=5000, stackCount=1, numAvailable=1}, {id=12, price=1000, stackCount=1, numAvailable=-1}, {id=13, price=10, stackCount=1, numAvailable=-1} }
-function GetMerchantNumItems() return #MERCH end
-function GetMerchantItemLink(i) return "item:"..MERCH[i].id end
-C_MerchantFrame = { GetItemInfo = function(i) local m=MERCH[i]; return {price=m.price, stackCount=m.stackCount, numAvailable=m.numAvailable, hasExtendedCost=false} end }
-function CloseSpecialWindows()
-  local found
-  for _, value in pairs(UISpecialFrames) do
-    local f = _G[value]
-    if f and f:IsShown() then f:Hide(); found = 1 end
-  end
-  return found
-end
-CRAFTRANK_RAISE = true -- the addon rethrows caught errors so tests fail loudly
-function ASSERT(cond, msg) if not cond then error("ASSERT FAILED: " .. tostring(msg), 2) end print("ok: " .. msg) end
-''')
-FILES = ["Core.lua","Data/Vendors.lua","VendorDB.lua","Prices.lua","Recipes.lua","Calc.lua","ShopUI.lua","Tooltip.lua","Options.lua","UI.lua","Minimap.lua"]
-for f in FILES:
-    src = open(os.path.join(ROOT, f)).read()
-    L.execute("NS = NS or {}; local fn = assert(load(...)); fn('CraftRank', NS)", src)
+import sys, os
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import mockenv
+ROOT = mockenv.ROOT
+L = mockenv.load()
 L.execute('''
 Fire("ADDON_LOADED","CraftRank")
 assert(_G.CraftRankMinimapButton == nil or true)
@@ -964,6 +872,112 @@ RunTimers()
 wipe(NS.db.errors)
 CRAFTRANK_RAISE = true
 ''')
+# ---- R3.2 performance: cached rows, price reuse, throttled events, chunked scan
+L.execute('''
+print("=== round 3: performance")
+local s = NS.db.settings
+local frame = CraftRankFrame
+s.mode = "crafts"; s.profFilter = ""
+local box = frame.searchBox
+box:SetText("")
+frame:Show(); NS.RefreshUI()
+-- count how often the ranking and the price source run
+local rankCalls, priceCalls = 0, 0
+local origRank, origAuc = NS.Rank, AucAdvanced.API.GetMarketValue
+NS.Rank = function(...) rankCalls = rankCalls + 1; return origRank(...) end
+AucAdvanced.API.GetMarketValue = function(...) priceCalls = priceCalls + 1; return origAuc(...) end
+
+local function listed()
+  local n = 0
+  for _, rf in ipairs(FindAll(function(f) return f.cells ~= nil end, frame)) do
+    if rf:IsShown() and type(rf.data) == "table" then n = n + 1 end
+  end
+  return n
+end
+local before = rankCalls
+local all = listed()
+ASSERT(all > 1, "there are rows to filter (" .. all .. ")")
+box:SetText("b")
+box:SetText("br")
+ASSERT(rankCalls == before, "typing in the search box does not rank again")
+local some = listed()
+ASSERT(some >= 1 and some < all, "search filters the cached rows (" .. some .. " of " .. all .. ")")
+box:SetText("zzzz")
+ASSERT(listed() == 0 and rankCalls == before, "search with no match shows nothing, no new ranking")
+box:SetText("")
+ASSERT(listed() == all and rankCalls == before, "clearing the search brings the rows back")
+NS.Refilter()
+ASSERT(rankCalls == before, "Refilter does not rank")
+s.sortKey = "item"; s.sortDesc = false
+NS.Refilter()
+ASSERT(rankCalls == before, "sorting reuses the cached ranking")
+s.sortKey = "profit"; s.sortDesc = true
+NS.Refilter()
+-- full refresh vs settings-only refresh
+priceCalls = 0
+NS.RefreshUI()
+ASSERT(rankCalls == before + 1 and priceCalls > 0, "Refresh ranks again with fresh prices")
+priceCalls = 0
+NS.SettingsChanged()
+ASSERT(priceCalls == 0, "changing a setting reuses the prices")
+TIME = (TIME or 0) + 120
+priceCalls = 0
+NS.RefreshUI(true)
+ASSERT(priceCalls > 0, "prices older than a minute are read again")
+priceCalls = 0
+frame:Hide(); frame:Show()
+ASSERT(priceCalls == 0, "reopening the window right away reuses the prices")
+NS.Rank = origRank
+AucAdvanced.API.GetMarketValue = origAuc
+
+-- item info events do nothing while the window is hidden, and one redraw while shown
+local timerCalls = 0
+local origAfter = C_Timer.After
+C_Timer.After = function(sec, fn) timerCalls = timerCalls + 1; return origAfter(sec, fn) end
+frame:Hide(); RunTimers()
+timerCalls = 0
+for _ = 1, 50 do Fire("GET_ITEM_INFO_RECEIVED", 5) end
+ASSERT(timerCalls == 0, "item info events are ignored while the window is hidden")
+frame:Show(); RunTimers()
+timerCalls = 0
+for _ = 1, 50 do Fire("GET_ITEM_INFO_RECEIVED", 5) end
+ASSERT(timerCalls == 1, "a burst of item info events schedules one redraw")
+RunTimers()
+
+-- merchant bursts: one scan per burst (the first MERCHANT_SHOW is immediate)
+timerCalls = 0
+for _ = 1, 10 do Fire("MERCHANT_UPDATE") end
+ASSERT(timerCalls == 1, "a burst of MERCHANT_UPDATE schedules one scan")
+RunTimers()
+Fire("MERCHANT_UPDATE")
+ASSERT(timerCalls == 2, "a later update schedules the next scan")
+RunTimers()
+
+-- chunked profession scan
+for id = 1, 130 do
+  RECIPES[2000 + id] = { name = "Bulk" .. id, out = 30000 + id, r = { { 30000 + id + 1, 2 } } }
+end
+local store = NS.CharDB().recipes
+timerCalls = 0
+local zero = 0
+C_Timer.After = function(sec, fn) if sec == 0 then zero = zero + 1 end; return origAfter(sec, fn) end
+Fire("TRADE_SKILL_LIST_UPDATE"); Fire("TRADE_SKILL_LIST_UPDATE")
+RunTimers()
+local n = 0
+for id = 1, 130 do if store[2000 + id] then n = n + 1 end end
+ASSERT(n == 130, "all recipes saved by the chunked scan")
+ASSERT(zero >= 2, "a large profession is read over several frames (" .. zero .. " slices)")
+-- a newer scan replaces one in progress
+zero = 0
+Fire("TRADE_SKILL_LIST_UPDATE")
+RunTimers()
+ASSERT(zero >= 2, "rescan works again")
+C_Timer.After = origAfter
+for id = 1, 130 do RECIPES[2000 + id] = nil; store[2000 + id] = nil end
+NS.RefreshUI()
+''')
+print("\n".join(L.eval("PRINTS").values()))
+
 # ---- settings migration (loads a second copy of Core.lua, so keep it last)
 L.globals().CORE_SRC = open(os.path.join(ROOT, "Core.lua")).read()
 L.execute('''

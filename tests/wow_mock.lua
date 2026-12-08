@@ -148,7 +148,14 @@ end
 
 local timers = {}
 C_Timer = { After = function(_, fn) table.insert(timers, fn) end }
-function RunTimers() local t = timers; timers = {}; for _, fn in ipairs(t) do fn() end end
+-- Runs every pending timer, including ones queued by timers (chunked work), up to a safety limit.
+function RunTimers()
+  for _ = 1, 500 do
+    if #timers == 0 then return end
+    local t = timers; timers = {}
+    for _, fn in ipairs(t) do fn() end
+  end
+end
 function UnitName() return "Jon" end
 function UnitGUID() return nil end
 function GetRealmName() return "Realm" end

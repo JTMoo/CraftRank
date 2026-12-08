@@ -35,7 +35,7 @@ end
 -- keeps both windows in step and refreshes the ranking.
 function ns.SettingsChanged()
   if ns.RefreshOptions then ns.RefreshOptions() end
-  if ns.RefreshUI then ns.RefreshUI() end
+  if ns.RefreshUI then ns.RefreshUI(true) end -- settings do not change prices
 end
 
 function ns.RefreshOptions()
