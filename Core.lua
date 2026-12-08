@@ -1,0 +1,135 @@
+local ADDON, ns = ...
+
+ns.name = ADDON
+ns.AH_CUT = 0.05 -- auction house cut on sales
+
+local defaults = {
+  settings = {
+    onlyProfitable = false,
+    useSubCrafts = true,
+    includeUnlearned = false,
+    sortBy = "profit", -- "profit" | "margin"
+    mode = "crafts",   -- "crafts" | "flips"
+    announceFlips = true,
+    maxDepth = 4,
+    minimap = { hide = false, angle = 200 },
+  },
+  chars = {},   -- [charKey] = { recipes = { [recipeID] = recipe } }
+  vendor = {},  -- [itemID] = copper per single item bought from a vendor (unlimited stock)
+  vendorItems = {}, -- [itemID] = { price, vendor, zone, limited } for vendor flips
+}
+
+local function applyDefaults(dst, src)
+  for k, v in pairs(src) do
+    if type(v) == "table" then
+      if type(dst[k]) ~= "table" then dst[k] = {} end
+      applyDefaults(dst[k], v)
+    elseif dst[k] == nil then
+      dst[k] = v
+    end
+  end
+end
+
+function ns.Print(...)
+  print("|cff33ff99CraftRank|r:", ...)
+end
+
+function ns.CharKey()
+  return (UnitName("player") or "?") .. "-" .. (GetRealmName() or "?")
+end
+
+function ns.CharDB()
+  local key = ns.CharKey()
+  CraftRankDB.chars[key] = CraftRankDB.chars[key] or { recipes = {} }
+  return CraftRankDB.chars[key]
+end
+
+local f = CreateFrame("Frame")
+f:RegisterEvent("ADDON_LOADED")
+f:SetScript("OnEvent", function(self, event, name)
+  if name ~= ADDON then return end
+  CraftRankDB = CraftRankDB or {}
+  applyDefaults(CraftRankDB, defaults)
+  ns.db = CraftRankDB
+  self:UnregisterEvent("ADDON_LOADED")
+  if ns.OnLoad then ns.OnLoad() end
+  if ns.InitMinimap then ns.InitMinimap() end
+end)
+
+local function debug()
+  local _, build, _, iface = GetBuildInfo()
+  ns.Print(("Client build %s, interface %s"):format(tostring(build), tostring(iface)))
+  ns.Print("Price source: " .. (ns.Prices.SourceName() or "|cffff4040none found|r"))
+  local checks = {
+    "C_TradeSkillUI.GetRecipeSchematic",
+    "C_TradeSkillUI.GetRecipeInfo",
+    "C_TradeSkillUI.GetBaseProfessionInfo",
+    "C_TradeSkillUI.GetAllRecipeIDs",
+    "C_TradeSkillUI.GetFilteredRecipeIDs",
+    "GetMerchantItemLink",
+  }
+  for _, path in ipairs(checks) do
+    local obj = _G
+    for part in path:gmatch("[^%.]+") do obj = obj and obj[part] end
+    ns.Print(("%s: %s"):format(path, obj and "|cff40ff40ok|r" or "|cffff4040missing|r"))
+  end
+  local n, profs = 0, {}
+  for _, r in pairs(ns.CharDB().recipes) do
+    n = n + 1
+    profs[r.profession] = (profs[r.profession] or 0) + 1
+  end
+  ns.Print(("%d recipes stored for %s"):format(n, ns.CharKey()))
+  for p, c in pairs(profs) do ns.Print(("  %s: %d"):format(p, c)) end
+  local vi = 0
+  for _ in pairs(ns.db.vendorItems) do vi = vi + 1 end
+  ns.Print(("%d vendor items from your own visits"):format(vi))
+  ns.Print(("Bundled vendor data: %s, TylesserData: %s"):format(ns.vendorDB and ns.vendorDB.built or "missing",
+    ns.VendorDB.HasLive() and "|cff40ff40loaded|r" or "not installed"))
+end
+
+SLASH_CRAFTRANK1 = "/craftrank"
+SLASH_CRAFTRANK2 = "/crank"
+SlashCmdList.CRAFTRANK = function(msg)
+  msg = (msg or ""):lower():match("^%s*(.-)%s*$")
+  if msg == "debug" then
+    debug()
+  elseif msg:match("^top") then
+    local n = tonumber(msg:match("top%s+(%d+)")) or 10
+    ns.PrintTop(n)
+  elseif msg:match("^flips") then
+    local n = tonumber(msg:match("flips%s+(%d+)")) or 10
+    ns.PrintFlips(n)
+  elseif msg:match("^pin%s+%d+") then
+    -- Pin the vendor of entry n from the last "/crank flips" list (profitable entries only).
+    local n = tonumber(msg:match("pin%s+(%d+)"))
+    local i = 0
+    for _, row in ipairs(ns.lastFlips or {}) do
+      if row.profit > 0 then
+        i = i + 1
+        if i == n then ns.VendorDB.Pin(row.where[1], ns.ItemName(row.itemID)); return end
+      end
+    end
+    ns.Print("Run /crank flips first, then /crank pin <number>.")
+  elseif msg == "announce" then
+    ns.db.settings.announceFlips = not ns.db.settings.announceFlips
+    ns.Print("Vendor flip note in chat: " .. (ns.db.settings.announceFlips and "on" or "off"))
+  elseif msg == "minimap" then
+    ns.db.settings.minimap.hide = not ns.db.settings.minimap.hide
+    ns.UpdateMinimapButton()
+    ns.Print("Minimap button: " .. (ns.db.settings.minimap.hide and "hidden" or "shown"))
+  elseif msg == "reset" then
+    ns.CharDB().recipes = {}
+    ns.Print("Recipes for this character cleared. Open your profession windows again.")
+  elseif msg == "help" then
+    ns.Print("/crank - toggle window")
+    ns.Print("/crank top [n] - print top n crafts to chat")
+    ns.Print("/crank flips [n] - print top n vendor flips to chat")
+    ns.Print("/crank pin <n> - map pin on the vendor of flip n")
+    ns.Print("/crank announce - toggle the flip note when you open a vendor")
+    ns.Print("/crank minimap - show or hide the minimap button")
+    ns.Print("/crank debug - check setup")
+    ns.Print("/crank reset - forget this character's recipes")
+  else
+    ns.ToggleUI()
+  end
+end
