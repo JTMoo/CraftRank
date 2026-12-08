@@ -342,40 +342,102 @@ end
 --   { kind = "vendor", title, zone, where, cost, items } one group per vendor (where = pin target)
 --   { kind = "craft",  title, items = steps }           sub-crafts, deepest first (ingredients before products)
 --   { kind = "owned",  title, items = mats }            already in bags and bank
+local function vendorKey(w) return tostring(w.npcID or w.name or "?") .. "|" .. tostring(w.zone) end
+ns.VendorKey = vendorKey
+
+-- Distance rank of a vendor entry: same continent (by yards), other continent, unknown spot.
+local function routeKey(w)
+  if w and w.dist then return 0, w.dist end
+  if w and w.continentName then return 1, 0 end
+  return 2, 0
+end
+
+-- Vendors that could sell this material to you: your faction (or neutral), in distance order.
+-- Falls back to the best entry when only the other faction is known.
+local function vendorCandidates(m)
+  local mine = UnitFactionGroup and UnitFactionGroup("player")
+  local list = {}
+  for _, w in ipairs(m.where or {}) do
+    if w.faction == nil or w.faction == mine then list[#list + 1] = w end
+  end
+  if #list == 0 and m.where and m.where[1] then list[1] = m.where[1] end
+  return list
+end
+
+-- One stop per vendor: when a vendor sells several of the needed items, they share one group.
+-- Greedy cover: the vendor that covers the most items still open wins, ties go to the nearest.
+local function mergeVendors(vmats, add)
+  local open = {}
+  for _, e in ipairs(vmats) do open[#open + 1] = e end
+  while #open > 0 do
+    local stats, best = {}, nil
+    for _, e in ipairs(open) do
+      for pos, w in ipairs(e.cands) do
+        local key = vendorKey(w)
+        local st = stats[key]
+        if not st then st = { key = key, w = w, n = 0, pos = pos }; stats[key] = st
+        elseif pos < st.pos then st.pos = pos end
+        st.n = st.n + 1
+      end
+    end
+    for _, st in pairs(stats) do
+      if not best then best = st
+      else
+        local ra, da = routeKey(st.w)
+        local rb, db = routeKey(best.w)
+        local better
+        if st.n ~= best.n then better = st.n > best.n
+        elseif ra ~= rb then better = ra < rb
+        elseif da ~= db then better = da < db
+        elseif st.pos ~= best.pos then better = st.pos < best.pos
+        else better = st.key < best.key end
+        if better then best = st end
+      end
+    end
+    if not best then break end
+    local rest = {}
+    for _, e in ipairs(open) do
+      local sells = false
+      for _, w in ipairs(e.cands) do if vendorKey(w) == best.key then sells = true; break end end
+      if sells then add(best.w, e.m) else rest[#rest + 1] = e end
+    end
+    open = rest
+  end
+  for _, e in ipairs(open) do add(nil, e.m) end
+end
+
 local function buildGroups(mats, steps)
   local ah, vendors, order, unknown, owned = { kind = "ah", title = "Auction house", cost = 0, items = {} }, {}, {}, nil, {}
+  local vmats = {}
   for _, m in ipairs(mats) do
     if m.buy <= 0 then
       if m.need > 0 then owned[#owned + 1] = m end
     elseif m.source == "Vendor" then
-      local w = m.where and m.where[1]
-      local g
-      if w then
-        local key = (w.npcID or w.name or "?") .. "|" .. tostring(w.zone)
-        g = vendors[key]
-        if not g then
-          g = { kind = "vendor", title = w.name or "Vendor", zone = w.zone, where = w, cost = 0, items = {} }
-          vendors[key] = g
-          order[#order + 1] = g
-        end
-      else
-        unknown = unknown or { kind = "vendor", title = "Vendor (location unknown)", cost = 0, items = {} }
-        g = unknown
-      end
-      g.items[#g.items + 1] = m
-      g.cost = g.cost + m.cost
+      vmats[#vmats + 1] = { m = m, cands = vendorCandidates(m) }
     else
       ah.items[#ah.items + 1] = m
       ah.cost = ah.cost + m.cost
     end
   end
+  mergeVendors(vmats, function(w, m)
+    local g
+    if w then
+      local key = vendorKey(w)
+      g = vendors[key]
+      if not g then
+        g = { kind = "vendor", title = w.name or "Vendor", zone = w.zone, where = w, cost = 0, items = {} }
+        vendors[key] = g
+        order[#order + 1] = g
+      end
+    else
+      unknown = unknown or { kind = "vendor", title = "Vendor (location unknown)", cost = 0, items = {} }
+      g = unknown
+    end
+    g.items[#g.items + 1] = m
+    g.cost = g.cost + m.cost
+  end)
   -- Route: nearest first on your continent, then other continents, then vendors with no known spot.
-  local function route(g)
-    local w = g.where
-    if w and w.dist then return 0, w.dist end
-    if w and w.continentName then return 1, 0 end
-    return 2, 0
-  end
+  local function route(g) return routeKey(g.where) end
   table.sort(order, function(a, b)
     local ra, da = route(a)
     local rb, db = route(b)

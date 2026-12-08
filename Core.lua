@@ -60,6 +60,15 @@ function ns.CharDB()
 end
 
 
+-- NPC id of a unit (from its GUID), or nil.
+function ns.UnitNpcID(unit)
+  local ok, id = pcall(function()
+    local guid = UnitGUID(unit)
+    return guid and tonumber((select(6, strsplit("-", guid))))
+  end)
+  return ok and id or nil
+end
+
 -- Error safety net. Every script, event handler, timer and slash command of the addon runs through
 -- ns.Safe: an error is stored (last 20, in CraftRankDB.errors), announced once per session, and
 -- swallowed, so a bug here never breaks the default UI. Return values and arguments pass through.

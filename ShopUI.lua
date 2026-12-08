@@ -16,7 +16,7 @@ local COLS = {
 local panel, lineFrames = nil, {}
 -- plan: itemIDs that were in the Auction house group when the list was opened, so a line stays
 -- in that group with a check once the bags hold enough.
-local state = { row = nil, crafts = 1, plan = nil, lastUsed = nil, cursor = nil }
+local state = { row = nil, crafts = 1, plan = nil, lastUsed = nil, cursor = nil, route = nil }
 local list
 local CHECK = "|A:common-icon-checkmark:12:12|a "
 local HINT_MINUTES = 30
@@ -63,6 +63,89 @@ local function pendingAH()
     end
   end
   return out
+end
+
+-- Vendor stops of the current list that can be pinned, nearest first (the group order).
+local function routeStops()
+  local out = {}
+  for _, g in ipairs(list and list.groups or {}) do
+    if g.kind == "vendor" and g.where and g.where.map then out[#out + 1] = g end
+  end
+  return out
+end
+
+local function nextStop()
+  for _, g in ipairs(routeStops()) do
+    if not state.route.visited[ns.VendorKey(g.where)] then return g end
+  end
+end
+
+local function pinStop(g)
+  state.route.current = ns.VendorKey(g.where)
+  ns.VendorDB.Pin(g.where, "shopping list")
+end
+
+local function updateRouteButton()
+  if not panel then return end
+  panel.pinRoute:SetEnabled(#routeStops() > 0)
+  panel.pinRoute:SetText(state.route and "Next stop" or "Pin route")
+end
+
+-- Pin route: pins the nearest vendor stop; click again (or open that vendor) for the next one.
+function ns.PinRoute()
+  if not (list and state.row) then return end
+  local stops = routeStops()
+  if #stops == 0 then
+    ns.Print("No vendor stop with a known location in this list.")
+    return
+  end
+  if not state.route then
+    state.route = { visited = {} }
+    local names = {}
+    for i, g in ipairs(stops) do
+      local place = ns.VendorDB.Place(g.where, ", ")
+      names[i] = ("%d. %s%s"):format(i, g.title, place and (" (" .. place .. ")") or "")
+    end
+    ns.Print("Route: " .. table.concat(names, "  "))
+  elseif state.route.current then
+    state.route.visited[state.route.current] = true -- clicked again: on to the next stop
+  end
+  local g = nextStop()
+  if not g then
+    state.route = nil
+    ns.Print("Route done. Click Pin route to start over.")
+  else
+    pinStop(g)
+  end
+  updateRouteButton()
+end
+
+-- A vendor window opened: when it is a stop of the route, tick it off and pin the next one.
+function ns.RouteMerchantShown()
+  local r = state.route
+  if not (r and state.row) then return end
+  list = ns.ShoppingList(state.row, state.crafts) -- bags may have changed since the panel was drawn
+  applyPlan()
+  local npcID, name = ns.UnitNpcID("npc"), UnitName("npc")
+  local hit
+  for _, g in ipairs(routeStops()) do
+    local w = g.where
+    if (npcID and w.npcID == npcID) or (not w.npcID and name and w.name == name) then hit = g; break end
+  end
+  if not hit then return end
+  local key = ns.VendorKey(hit.where)
+  r.visited[key] = true
+  if r.current == key then
+    local g = nextStop()
+    if g then
+      ns.Print(("Visited %s. Next stop: %s."):format(hit.title, g.title))
+      pinStop(g)
+    else
+      state.route = nil
+      ns.Print(("Visited %s. Route done."):format(hit.title))
+    end
+  end
+  updateRouteButton()
 end
 
 local function showLineTooltip(line)
@@ -174,11 +257,12 @@ local function render()
   panel.tTotal:SetText(ns.Money(list.totalCost))
   panel.tSell:SetText(ns.Money(list.revenue))
   panel.tProfit:SetText(ns.Money(list.profit))
+  updateRouteButton()
 end
 
 local function setCrafts(n)
   state.crafts = math.max(1, math.min(999, math.floor(n)))
-  state.plan, state.cursor = nil, nil
+  state.plan, state.cursor, state.route = nil, nil, nil
   -- Remembered per recipe (1 is the default, so it needs no entry).
   if state.row and state.row.recipeID then
     ns.db.shopQty[state.row.recipeID] = state.crafts > 1 and state.crafts or nil
@@ -228,6 +312,20 @@ local function build(parent)
 
   panel.makes = panel:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
   panel.makes:SetPoint("LEFT", plus, "RIGHT", 12, 0)
+
+  local routeBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+  routeBtn:SetSize(90, 22)
+  routeBtn:SetPoint("TOPRIGHT", -16, -32)
+  routeBtn:SetText("Pin route")
+  ns.OnScript(routeBtn, "OnClick", function() ns.PinRoute() end)
+  ns.OnScript(routeBtn, "OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    GameTooltip:AddLine("Pins the nearest vendor stop of this list.", 1, 1, 1, true)
+    GameTooltip:AddLine("Open that vendor, or click again, for the next stop.", 0.4, 1, 0.4, true)
+    GameTooltip:Show()
+  end)
+  ns.OnScript(routeBtn, "OnLeave", function() GameTooltip:Hide() end)
+  panel.pinRoute = routeBtn
 
   ns.OnScript(minus, "OnClick", function() setCrafts(state.crafts - 1); box:SetNumber(state.crafts) end)
   ns.OnScript(plus, "OnClick", function() setCrafts(state.crafts + 1); box:SetNumber(state.crafts) end)
@@ -335,7 +433,7 @@ end
 function ns.ShowShoppingList(row, parent)
   if not row or row.kind ~= "craft" then return end
   if not panel then build(parent) end
-  state.row, state.plan, state.cursor = row, nil, nil
+  state.row, state.plan, state.cursor, state.route = row, nil, nil, nil
   state.crafts = math.max(1, math.min(999, ns.db.shopQty[row.recipeID] or 1))
   panel.box:SetNumber(state.crafts)
   panel:Show()
@@ -385,3 +483,8 @@ function ns.ShopAHChanged(opened)
       ns.ItemName(state.row.itemID), n))
   end
 end
+
+-- Opening a vendor on the route moves to the next stop.
+local routeFrame = CreateFrame("Frame")
+routeFrame:RegisterEvent("MERCHANT_SHOW")
+ns.OnScript(routeFrame, "OnEvent", function() ns.RouteMerchantShown() end, "route event")

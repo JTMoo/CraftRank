@@ -176,10 +176,8 @@ local function scanMerchant()
   if not npc or (MerchantFrame and not MerchantFrame:IsShown()) then return {} end
   local zone = GetZoneText() or ""
   -- Where this vendor stands, for map pins. Optional: never let it block the price scan.
-  local npcID, map, pos
+  local npcID, map, pos = ns.UnitNpcID("npc")
   pcall(function()
-    local guid = UnitGUID("npc")
-    npcID = guid and tonumber((select(6, strsplit("-", guid))))
     map = C_Map.GetBestMapForUnit("player")
     pos = map and C_Map.GetPlayerMapPosition(map, "player")
   end)
