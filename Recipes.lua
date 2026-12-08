@@ -63,6 +63,7 @@ function ns.ScanProfession()
   end
 
   if added > 0 then
+    if ns.InvalidateTipCache then ns.InvalidateTipCache() end
     ns.lastScan = ("%s: %d recipes"):format(profName, added)
     if ns.RefreshUI then ns.RefreshUI() end
   end

@@ -7,6 +7,7 @@ local defaults = {
   settings = {
     onlyProfitable = false,
     useSubCrafts = true,
+    tooltipLines = true, -- CraftRank block on item tooltips
     useAlts = true,    -- also use recipes of other characters on this realm
     includeUnlearned = false,
     sortKey = "profit", -- column to sort by: item, prof, cost, sell, seen, profit, margin
@@ -71,6 +72,7 @@ f:SetScript("OnEvent", function(self, event, name)
   self:UnregisterEvent("ADDON_LOADED")
   if ns.OnLoad then ns.OnLoad() end
   if ns.InitMinimap then ns.InitMinimap() end
+  if ns.InitTooltip then ns.InitTooltip() end
 end)
 
 local function debug()
@@ -154,6 +156,9 @@ SlashCmdList.CRAFTRANK = function(msg)
       if ns.RefreshUI then ns.RefreshUI() end
     end
     ns.Print(("Rarely seen means fewer than %d sightings. Set it with /crank minseen <n>."):format(ns.db.settings.minSeen))
+  elseif msg == "tooltip" then
+    ns.db.settings.tooltipLines = not ns.db.settings.tooltipLines
+    ns.Print("CraftRank lines on item tooltips: " .. (ns.db.settings.tooltipLines and "on" or "off"))
   elseif msg == "announce" then
     ns.db.settings.announceFlips = not ns.db.settings.announceFlips
     ns.Print("Vendor flip note in chat: " .. (ns.db.settings.announceFlips and "on" or "off"))
@@ -204,6 +209,7 @@ SlashCmdList.CRAFTRANK = function(msg)
     ns.Print("/crank flips [n] - print top n vendor flips to chat")
     ns.Print("/crank pin <n> - map pin on the vendor of flip n")
     ns.Print("/crank minseen <n> - what counts as rarely seen on the AH")
+    ns.Print("/crank tooltip - toggle the CraftRank lines on item tooltips")
     ns.Print("/crank announce - toggle the flip note when you open a vendor")
     ns.Print("/crank minimap - show or hide the minimap button")
     ns.Print("/crank debug - check setup")

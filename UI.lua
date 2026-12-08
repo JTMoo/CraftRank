@@ -318,6 +318,7 @@ local function sortBy(key)
 end
 
 function ns.RefreshUI()
+  if ns.InvalidateTipCache then ns.InvalidateTipCache() end
   if not frame or not frame:IsShown() then return end
   local s = ns.db.settings
   local flips = s.mode == "flips"
@@ -526,6 +527,7 @@ local function build()
 
   for i = 1, ROWS do
     local row = CreateFrame("Button", nil, frame)
+    row.craftRankOwned = true -- tells the item tooltip hook to stay out of our own tooltips
     row:SetSize(width - 8, ROW_H)
     row:SetPoint("TOPLEFT", 10, -96 - (i - 1) * ROW_H)
     local hl = row:CreateTexture(nil, "HIGHLIGHT")

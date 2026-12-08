@@ -51,6 +51,13 @@ TIPLINES = {}
 GameTooltip.AddLine = function(_, t) table.insert(TIPLINES, t) end
 GameTooltip.AddDoubleLine = function(_, a, b) table.insert(TIPLINES, a .. " | " .. b) end
 GameTooltip.ClearLines = function() TIPLINES = {} end
+GameTooltip.GetOwner = function() return TIPOWNER end
+ItemRefTooltip = CreateFrame("GameTooltip", "ItemRefTooltip")
+ItemRefTooltip.AddDoubleLine = GameTooltip.AddDoubleLine; ItemRefTooltip.AddLine = GameTooltip.AddLine
+POSTCALLS = {}
+TooltipDataProcessor = { AddTooltipPostCall = function(kind, fn) POSTCALLS[kind] = fn end }
+Enum.TooltipDataType = { Item = 0 }
+function GetTime() return TIME or 0 end
 GameTooltip.SetOwner = function() TIPLINES = {} end
 function GetZoneText() return "Ironforge" end
 function UnitFactionGroup() return "Alliance" end
@@ -64,7 +71,7 @@ function GetMerchantItemLink(i) return "item:"..MERCH[i].id end
 C_MerchantFrame = { GetItemInfo = function(i) local m=MERCH[i]; return {price=m.price, stackCount=m.stackCount, numAvailable=m.numAvailable, hasExtendedCost=false} end }
 function ASSERT(cond, msg) if not cond then error("ASSERT FAILED: " .. tostring(msg), 2) end print("ok: " .. msg) end
 ''')
-FILES = ["Core.lua","Data/Vendors.lua","VendorDB.lua","Prices.lua","Recipes.lua","Calc.lua","ShopUI.lua","UI.lua","Minimap.lua"]
+FILES = ["Core.lua","Data/Vendors.lua","VendorDB.lua","Prices.lua","Recipes.lua","Calc.lua","ShopUI.lua","Tooltip.lua","UI.lua","Minimap.lua"]
 for f in FILES:
     src = open(os.path.join(ROOT, f)).read()
     L.execute("NS = NS or {}; local fn = assert(load(...)); fn('CraftRank', NS)", src)
@@ -557,6 +564,76 @@ before = #PRINTS
 SlashCmdList.CRAFTRANK("forget " .. mine:lower())
 ASSERT(NS.db.chars[mine] ~= nil and table.concat(PRINTS, "\\n", before + 1):find("/crank reset", 1, true), "cannot forget the current character")
 NS.db.chars["Eve-Otherrealm"] = nil
+''')
+# ---- R2.2 item tooltip lines
+L.execute('''
+print("=== round 2: item tooltips")
+local s = NS.db.settings
+s.useAlts = true
+local hook = POSTCALLS[Enum.TooltipDataType.Item]
+ASSERT(hook ~= nil, "item tooltip post call registered")
+local function hover(id, tip, owner)
+  TIPLINES = {}
+  TIPOWNER = owner
+  hook(tip or GameTooltip, { id = id })
+  TIPOWNER = nil
+  return (table.concat(TIPLINES, "\\n"):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))
+end
+-- crafted item
+local txt = hover(7)
+ASSERT(txt:find("CraftRank craft | cost", 1, true) and txt:find("AH after cut", 1, true) and txt:find("profit", 1, true), "craftable item: cost, AH after cut and profit: " .. txt)
+ASSERT(txt:find("rarely seen", 1, true), "rarely seen is noted next to the AH value")
+-- vendor item with a vendor price and nearest vendor
+txt = hover(6)
+ASSERT(txt:find("sold by Jon, Ironforge", 1, true), "vendor line names the nearest vendor and zone: " .. txt)
+-- flip
+txt = hover(11)
+ASSERT(txt:find("Flip: AH beats vendor", 1, true) and txt:find("profit", 1, true), "flip line for a profitable vendor item: " .. txt)
+-- nothing known
+ASSERT(hover(2) == "", "no lines for unrelated items")
+-- never more than four lines
+for _, id in ipairs({ 3, 5, 6, 7, 10, 11, 13 }) do
+  local n = select(2, hover(id):gsub("\\n", "\\n")) + 1
+  ASSERT(hover(id) == "" or n <= 4, "at most 4 lines for item " .. id)
+end
+-- cached: second hover does not touch the price source
+local calls = 0
+local orig = AucAdvanced.API.GetMarketValue
+AucAdvanced.API.GetMarketValue = function(...) calls = calls + 1; return orig(...) end
+hover(5)
+local first = calls
+hover(5); hover(5)
+ASSERT(calls == first, "repeat hovers use the cache (no new price calls)")
+NS.InvalidateTipCache()
+hover(5)
+ASSERT(calls > first, "invalidation recomputes")
+-- expires with time
+local c2 = calls
+TIME = 1000
+hover(5)
+ASSERT(calls > c2, "cache expires after a while")
+AucAdvanced.API.GetMarketValue = orig
+-- scan and merchant events drop the cache
+local before = calls
+TIME = 1000
+-- own tooltips and the setting
+ASSERT(hover(7, GameTooltip, { craftRankOwned = true }) == "", "no lines on CraftRank's own tooltips")
+ASSERT(hover(7, CreateFrame("GameTooltip")) == "", "other tooltip types are left alone")
+ASSERT(hover(7, ItemRefTooltip) ~= "", "item links get the block too")
+SlashCmdList.CRAFTRANK("tooltip")
+ASSERT(s.tooltipLines == false and hover(7) == "", "setting turns the lines off")
+SlashCmdList.CRAFTRANK("tooltip")
+ASSERT(s.tooltipLines == true and hover(7) ~= "", "and on again")
+-- alt crafter is named
+NS.db.chars["Bob-Realm"] = { recipes = { [108] = { name = "Weave Thread", profession = "Tailoring", output = 6, qtyMin = 1, qtyMax = 1,
+  learned = true, reagents = { { items = { 13 }, count = 1 } } } } }
+NS.InvalidateTipCache()
+txt = hover(6)
+ASSERT(txt:find("craft (Bob)", 1, true), "tooltip names the alt who can craft it: " .. txt)
+NS.db.chars["Bob-Realm"] = nil
+NS.InvalidateTipCache()
+-- a broken hook never throws
+ASSERT(pcall(hook, GameTooltip, nil) and pcall(hook, GameTooltip, { id = "x" }), "bad tooltip data is ignored")
 ''')
 # ---- settings migration (loads a second copy of Core.lua, so keep it last)
 L.globals().CORE_SRC = open(os.path.join(ROOT, "Core.lua")).read()

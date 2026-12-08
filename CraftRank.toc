@@ -19,5 +19,6 @@ Prices.lua
 Recipes.lua
 Calc.lua
 ShopUI.lua
+Tooltip.lua
 UI.lua
 Minimap.lua

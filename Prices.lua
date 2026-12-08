@@ -163,6 +163,7 @@ mf:RegisterEvent("MERCHANT_SHOW")
 mf:RegisterEvent("MERCHANT_UPDATE")
 mf:SetScript("OnEvent", function(_, event)
   if not ns.db then return end
+  if ns.InvalidateTipCache then ns.InvalidateTipCache() end
   local ok, seen = pcall(scanMerchant)
   if ok and event == "MERCHANT_SHOW" and ns.AnnounceFlips then
     -- Item data may still be loading; give prices a moment.

@@ -172,6 +172,7 @@ local function build(parent)
 
   for i = 1, LINES do
     local line = CreateFrame("Button", nil, panel)
+    line.craftRankOwned = true
     line:SetSize(width - 10, LINE_H)
     line:SetPoint("TOPLEFT", 10, -78 - (i - 1) * LINE_H)
     local hl = line:CreateTexture(nil, "HIGHLIGHT")

@@ -157,6 +157,32 @@ local function tooRare(seen)
   return s.hideRare and seen ~= nil and seen < (s.minSeen or 5)
 end
 
+-- Prices one recipe of the pool. Returns a row (profit is per craft), or nil when a price is missing.
+local function evalRecipe(run, recipeID, e)
+  local r = e.recipe
+  local cost = craftCost(run, r, 0, { [r.output] = true })
+  local y = yieldOf(r)
+  local ah = ns.Prices.AH(r.output)
+  local vs = ns.Prices.VendorSell(r.output)
+  local net, via
+  if ah then net, via = ah * (1 - ns.AH_CUT) * y, "AH" end
+  if vs and (not net or vs * y > net) then net, via = vs * y, "Vendor" end
+  if not (cost and net and cost.total > 0) then return end
+  local profit = net - cost.total
+  cost.recipeID, cost.crafters, cost.mine = recipeID, e.crafters, e.mine
+  return {
+    kind = "craft", itemID = r.output, costTotal = cost.total, profession = r.profession,
+    col3 = r.profession .. ((e.learned and not e.mine) and " (Alt)" or ""),
+    crafters = e.crafters, mine = e.mine,
+    recipeID = recipeID, recipe = r, cost = cost, net = net, via = via,
+    seen = via == "AH" and ns.Prices.AHSeen(r.output) or nil,
+    profit = profit, margin = profit / cost.total, yield = y,
+  }
+end
+
+ns.NewRun = newRun
+ns.EvalRecipe = evalRecipe
+
 -- Builds the ranked list. Returns rows, number of recipes skipped for missing prices,
 -- number hidden as rarely seen.
 function ns.Rank()
@@ -166,35 +192,16 @@ function ns.Rank()
   local rows, skipped, hidden = {}, 0, 0
 
   for recipeID, e in pairs(run.pool) do
-    local r = e.recipe
     if e.learned or s.includeUnlearned then
-      local cost, missing = craftCost(run, r, 0, { [r.output] = true })
-      local y = yieldOf(r)
-      local ah = ns.Prices.AH(r.output)
-      local vs = ns.Prices.VendorSell(r.output)
-      local net, via
-      if ah then net, via = ah * (1 - ns.AH_CUT) * y, "AH" end
-      if vs and (not net or vs * y > net) then net, via = vs * y, "Vendor" end
-
-      if cost and net and cost.total > 0 then
-        local profit = net - cost.total
-        local seen = via == "AH" and ns.Prices.AHSeen(r.output) or nil
-        if s.onlyProfitable and profit <= 0 then
-          -- not shown
-        elseif tooRare(seen) then
-          hidden = hidden + 1
-        else
-          cost.recipeID, cost.crafters, cost.mine = recipeID, e.crafters, e.mine
-          rows[#rows + 1] = {
-            kind = "craft", itemID = r.output, costTotal = cost.total, profession = r.profession,
-            col3 = r.profession .. ((e.learned and not e.mine) and " (Alt)" or ""),
-            crafters = e.crafters, mine = e.mine,
-            recipeID = recipeID, recipe = r, cost = cost, net = net, via = via, seen = seen,
-            profit = profit, margin = profit / cost.total, yield = y,
-          }
-        end
-      else
+      local row = evalRecipe(run, recipeID, e)
+      if not row then
         skipped = skipped + 1
+      elseif s.onlyProfitable and row.profit <= 0 then
+        -- not shown
+      elseif tooRare(row.seen) then
+        hidden = hidden + 1
+      else
+        rows[#rows + 1] = row
       end
     end
   end
@@ -316,7 +323,7 @@ function ns.PrintShoppingList(list)
 end
 
 -- Bound items can't go on the AH.
-local function tradable(itemID)
+function ns.Tradable(itemID)
   local bind = select(14, C_Item.GetItemInfo(itemID))
   return bind ~= 1 and bind ~= 4 -- 1 = bind on pickup, 4 = quest item
 end
@@ -330,7 +337,7 @@ function ns.RankFlips(only)
   for _, itemID in ipairs(only or ns.VendorDB.AllItems()) do
     local v = ns.VendorDB.Get(itemID)
     local ah = v and v.unit > 0 and not v.bound and ns.Prices.AH(itemID)
-    if ah and tradable(itemID) then
+    if ah and ns.Tradable(itemID) then
       local net = ah * (1 - ns.AH_CUT)
       local profit = net - v.unit
       local seen = ns.Prices.AHSeen(itemID)
