@@ -71,7 +71,7 @@ local function build()
       fs:SetPoint("LEFT", cb, "RIGHT", 4, 0)
       fs:SetText(o.label)
       cb.label, cb.key = fs, o.key
-      cb:SetScript("OnClick", function(self)
+      ns.OnScript(cb, "OnClick", function(self)
         local v = self:GetChecked() and true or false
         if o.invert then v = not v end
         write(o, v)
@@ -98,16 +98,16 @@ local function build()
         self:SetText(tostring(read(o)))
         self:ClearFocus()
       end
-      box:SetScript("OnEnterPressed", commit)
-      box:SetScript("OnEditFocusLost", commit)
-      box:SetScript("OnEscapePressed", function(self) self:SetText(tostring(read(o))); self:ClearFocus() end)
+      ns.OnScript(box, "OnEnterPressed", commit)
+      ns.OnScript(box, "OnEditFocusLost", commit)
+      ns.OnScript(box, "OnEscapePressed", function(self) self:SetText(tostring(read(o))); self:ClearFocus() end)
       widgets[#widgets + 1] = { o = o, box = box }
     end
     y = y - 30
   end
 
   panel.OnRefresh = ns.RefreshOptions -- called by the settings panel when it shows the page
-  panel:SetScript("OnShow", ns.RefreshOptions)
+  ns.OnScript(panel, "OnShow", ns.RefreshOptions)
   ns.RefreshOptions()
 end
 

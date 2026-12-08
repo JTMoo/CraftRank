@@ -104,7 +104,7 @@ function ns.AddItemTooltipLines(tooltip, itemID)
   end
 end
 
-local function onItemTooltip(tooltip, data)
+local onItemTooltip = ns.Safe(function(tooltip, data)
   if not ns.db or not ns.db.settings.tooltipLines then return end
   if tooltip ~= GameTooltip and tooltip ~= ItemRefTooltip then return end
   if InCombatLockdown() then return end
@@ -113,9 +113,8 @@ local function onItemTooltip(tooltip, data)
   if owner and owner.craftRankOwned then return end
   local itemID = data and data.id
   if type(itemID) ~= "number" then return end
-  local ok, err = pcall(ns.AddItemTooltipLines, tooltip, itemID)
-  if not ok then ns.tipError = err end
-end
+  ns.AddItemTooltipLines(tooltip, itemID)
+end, "item tooltip")
 
 function ns.InitTooltip()
   if ns.tipHooked then return end

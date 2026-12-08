@@ -122,8 +122,8 @@ local function build(parent)
   panel:SetFrameStrata("HIGH")
   panel:EnableMouse(true)
   -- Escape closes this panel first, then the main window (see ns.SyncEscape in UI.lua).
-  panel:SetScript("OnShow", function() ns.SyncEscape() end)
-  panel:SetScript("OnHide", function() ns.SyncEscape() end)
+  ns.OnScript(panel, "OnShow", function() ns.SyncEscape() end)
+  ns.OnScript(panel, "OnHide", function() ns.SyncEscape() end)
 
   panel.title = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
   panel.title:SetPoint("TOP", 0, -5)
@@ -156,15 +156,15 @@ local function build(parent)
   panel.makes = panel:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
   panel.makes:SetPoint("LEFT", plus, "RIGHT", 12, 0)
 
-  minus:SetScript("OnClick", function() setCrafts(state.crafts - 1); box:SetNumber(state.crafts) end)
-  plus:SetScript("OnClick", function() setCrafts(state.crafts + 1); box:SetNumber(state.crafts) end)
-  box:SetScript("OnTextChanged", function(self)
+  ns.OnScript(minus, "OnClick", function() setCrafts(state.crafts - 1); box:SetNumber(state.crafts) end)
+  ns.OnScript(plus, "OnClick", function() setCrafts(state.crafts + 1); box:SetNumber(state.crafts) end)
+  ns.OnScript(box, "OnTextChanged", function(self)
     local n = tonumber(self:GetText())
     if n and n >= 1 and n ~= state.crafts then setCrafts(n) end
   end)
-  box:SetScript("OnEditFocusLost", function(self) self:SetNumber(state.crafts) end)
-  box:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
-  box:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+  ns.OnScript(box, "OnEditFocusLost", function(self) self:SetNumber(state.crafts) end)
+  ns.OnScript(box, "OnEnterPressed", function(self) self:ClearFocus() end)
+  ns.OnScript(box, "OnEscapePressed", function(self) self:ClearFocus() end)
 
   -- Column headers
   local x = 12
@@ -196,9 +196,9 @@ local function build(parent)
       line.cells[c.key] = fs
       cx = cx + c.w
     end
-    line:SetScript("OnEnter", showLineTooltip)
-    line:SetScript("OnLeave", function() GameTooltip:Hide() end)
-    line:SetScript("OnClick", function(self)
+    ns.OnScript(line, "OnEnter", showLineTooltip)
+    ns.OnScript(line, "OnLeave", function() GameTooltip:Hide() end)
+    ns.OnScript(line, "OnClick", function(self)
       local m = self.mat
       if not m then return end
       if IsShiftKeyDown() then
@@ -232,7 +232,7 @@ local function build(parent)
   printBtn:SetSize(110, 22)
   printBtn:SetPoint("BOTTOMRIGHT", -14, 10)
   printBtn:SetText("Print to chat")
-  printBtn:SetScript("OnClick", function() if list then ns.PrintShoppingList(list) end end)
+  ns.OnScript(printBtn, "OnClick", function() if list then ns.PrintShoppingList(list) end end)
 
   local hint = panel:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
   hint:SetPoint("BOTTOMLEFT", 16, 14)

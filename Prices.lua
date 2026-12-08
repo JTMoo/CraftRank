@@ -161,12 +161,13 @@ end
 local mf = CreateFrame("Frame")
 mf:RegisterEvent("MERCHANT_SHOW")
 mf:RegisterEvent("MERCHANT_UPDATE")
-mf:SetScript("OnEvent", function(_, event)
+ns.OnScript(mf, "OnEvent", function(_, event)
   if not ns.db then return end
   if ns.InvalidateTipCache then ns.InvalidateTipCache() end
   local ok, seen = pcall(scanMerchant)
+  if not ok then ns.ReportError("merchant scan", seen) end
   if ok and event == "MERCHANT_SHOW" and ns.AnnounceFlips then
     -- Item data may still be loading; give prices a moment.
-    C_Timer.After(1, function() pcall(ns.AnnounceFlips, seen) end)
+    ns.After(1, function() ns.AnnounceFlips(seen) end, "flip note")
   end
 end)

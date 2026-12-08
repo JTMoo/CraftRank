@@ -22,6 +22,7 @@ local defaults = {
     minimap = { hide = false, angle = 200 },
   },
   shopQty = {},      -- [recipeID] = number of crafts last used in the shopping list
+  errors = {},       -- last 20 caught errors, see /crank errors
   introSeen = false, -- true once the window was opened (stops the login hint)
   chars = {},   -- [charKey] = { recipes = { [recipeID] = recipe } }
   vendor = {},  -- [itemID] = copper per single item bought from a vendor (unlimited stock)
@@ -53,10 +54,77 @@ function ns.CharDB()
   return CraftRankDB.chars[key]
 end
 
+
+-- Error safety net. Every script, event handler, timer and slash command of the addon runs through
+-- ns.Safe: an error is stored (last 20, in CraftRankDB.errors), announced once per session, and
+-- swallowed, so a bug here never breaks the default UI. Return values and arguments pass through.
+local MAX_ERRORS = 20
+local pendingErrors = {} -- errors that happen before the saved variables are loaded
+
+function ns.ReportError(label, msg, stack)
+  local list = ns.db and ns.db.errors or pendingErrors
+  msg = tostring(msg):sub(1, 400)
+  local last = list[#list]
+  if last and last.label == label and last.msg == msg then
+    last.count = (last.count or 1) + 1
+  else
+    list[#list + 1] = { label = label, msg = msg, stack = stack, time = time and time() or 0, count = 1 }
+    while #list > MAX_ERRORS do table.remove(list, 1) end
+  end
+  if not ns.errorShown then
+    ns.errorShown = true
+    print("|cff33ff99CraftRank|r hit an error, /crank errors shows details")
+  end
+end
+
+local function errorHandler(msg)
+  local stack
+  if debugstack then
+    local ok, s = pcall(debugstack, 3, 8, 0)
+    if ok and type(s) == "string" then stack = s:sub(1, 600) end
+  end
+  return { msg = msg, stack = stack }
+end
+
+local function finish(label, ok, ...)
+  if ok then return ... end
+  local info = ...
+  ns.ReportError(label, info.msg, info.stack)
+  if CRAFTRANK_RAISE then error(tostring(info.msg), 0) end -- tests only: let failures show
+end
+
+function ns.Safe(fn, label)
+  if type(fn) ~= "function" then return fn end
+  return function(...) return finish(label, xpcall(fn, errorHandler, ...)) end
+end
+
+-- frame:SetScript / HookScript / C_Timer.After with the safety net.
+function ns.OnScript(frame, script, fn, label)
+  frame:SetScript(script, ns.Safe(fn, label or script))
+end
+function ns.OnHook(frame, script, fn, label)
+  frame:HookScript(script, ns.Safe(fn, label or script))
+end
+function ns.After(seconds, fn, label)
+  C_Timer.After(seconds, ns.Safe(fn, label or "timer"))
+end
+
+function ns.PrintErrors()
+  local list = ns.db and ns.db.errors or pendingErrors
+  if #list == 0 then ns.Print("No errors recorded."); return end
+  ns.Print(("%d error(s), newest last. /crank errors clear wipes them."):format(#list))
+  for i, e in ipairs(list) do
+    ns.Print(("%d. [%s]%s %s"):format(i, e.label, (e.count or 1) > 1 and (" x" .. e.count) or "", e.msg))
+    if e.stack then
+      for line in e.stack:gmatch("[^\n]+") do ns.Print("    " .. line) end
+    end
+  end
+end
+
 local f = CreateFrame("Frame")
 f:RegisterEvent("ADDON_LOADED")
 f:RegisterEvent("PLAYER_LOGIN")
-f:SetScript("OnEvent", function(self, event, name)
+ns.OnScript(f, "OnEvent", function(self, event, name)
   if event == "PLAYER_LOGIN" then
     -- One hint until the window was opened once.
     if ns.db and not ns.db.introSeen then
@@ -64,23 +132,25 @@ f:SetScript("OnEvent", function(self, event, name)
     end
     -- Give price addons a moment, then look for cooldown crafts that are ready.
     if ns.db and ns.AnnounceCooldowns then
-      C_Timer.After(5, function() pcall(ns.AnnounceCooldowns) end)
+      ns.After(5, ns.AnnounceCooldowns, "cooldown note")
     end
     return
   end
   if name ~= ADDON then return end
   CraftRankDB = CraftRankDB or {}
   applyDefaults(CraftRankDB, defaults)
+  for _, e in ipairs(pendingErrors) do CraftRankDB.errors[#CraftRankDB.errors + 1] = e end
+  wipe(pendingErrors)
   -- Older versions had a Sort button (profit or margin).
   local st = CraftRankDB.settings
   if st.sortBy then st.sortKey = st.sortBy; st.sortBy = nil end
   ns.db = CraftRankDB
   self:UnregisterEvent("ADDON_LOADED")
-  if ns.OnLoad then ns.OnLoad() end
-  if ns.InitMinimap then ns.InitMinimap() end
-  if ns.InitTooltip then ns.InitTooltip() end
-  if ns.InitOptions then ns.InitOptions() end
-end)
+  -- Each part starts on its own, so one failing part does not stop the others.
+  for _, part in ipairs({ "OnLoad", "InitMinimap", "InitTooltip", "InitOptions" }) do
+    if ns[part] then ns.Safe(ns[part], part)() end
+  end
+end, "core event")
 
 local function debug()
   local _, build, _, iface = GetBuildInfo()
@@ -135,7 +205,7 @@ end
 
 SLASH_CRAFTRANK1 = "/craftrank"
 SLASH_CRAFTRANK2 = "/crank"
-SlashCmdList.CRAFTRANK = function(msg)
+SlashCmdList.CRAFTRANK = ns.Safe(function(msg)
   msg = (msg or ""):lower():match("^%s*(.-)%s*$")
   if msg == "debug" then
     debug()
@@ -156,6 +226,12 @@ SlashCmdList.CRAFTRANK = function(msg)
       end
     end
     ns.Print("Run /crank flips first, then /crank pin <number>.")
+  elseif msg == "errors" then
+    ns.PrintErrors()
+  elseif msg == "errors clear" then
+    wipe(ns.db.errors)
+    ns.errorShown = false
+    ns.Print("Errors cleared.")
   elseif msg == "options" or msg == "config" then
     ns.OpenOptions()
   elseif msg:match("^minseen") then
@@ -230,6 +306,7 @@ SlashCmdList.CRAFTRANK = function(msg)
     ns.Print("/crank announce - toggle the flip note when you open a vendor")
     ns.Print("/crank options - open the options page")
     ns.Print("/crank minimap - show or hide the minimap button")
+    ns.Print("/crank errors - show caught errors (errors clear wipes them)")
     ns.Print("/crank debug - check setup")
     ns.Print("/crank chars - characters whose recipes are stored")
     ns.Print("/crank forget <name> - drop a stored character")
@@ -237,4 +314,4 @@ SlashCmdList.CRAFTRANK = function(msg)
   else
     ns.ToggleUI()
   end
-end
+end, "slash command")

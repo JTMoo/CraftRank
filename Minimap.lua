@@ -58,28 +58,28 @@ function ns.InitMinimap()
   border:SetSize(53, 53)
   border:SetPoint("TOPLEFT")
 
-  button:SetScript("OnClick", function() ns.ToggleUI() end)
-  button:SetScript("OnEnter", showTooltip)
-  button:SetScript("OnLeave", function() GameTooltip:Hide() end)
-  button:SetScript("OnDragStart", function(self)
+  ns.OnScript(button, "OnClick", function() ns.ToggleUI() end)
+  ns.OnScript(button, "OnEnter", showTooltip)
+  ns.OnScript(button, "OnLeave", function() GameTooltip:Hide() end)
+  ns.OnScript(button, "OnDragStart", function(self)
     GameTooltip:Hide()
-    self:SetScript("OnUpdate", onDragUpdate)
+    ns.OnScript(self, "OnUpdate", onDragUpdate)
   end)
-  button:SetScript("OnDragStop", function(self) self:SetScript("OnUpdate", nil) end)
+  ns.OnScript(button, "OnDragStop", function(self) ns.OnScript(self, "OnUpdate", nil) end)
 
   place()
   ns.UpdateMinimapButton()
 end
 
 -- Addon menu on the minimap (named in CraftRank.toc). Globals by design.
-function CraftRank_OnAddonCompartmentClick()
+CraftRank_OnAddonCompartmentClick = ns.Safe(function()
   ns.ToggleUI()
-end
+end, "addon menu click")
 
-function CraftRank_OnAddonCompartmentEnter(_, btn)
+CraftRank_OnAddonCompartmentEnter = ns.Safe(function(_, btn)
   showTooltip(btn)
-end
+end, "addon menu hover")
 
-function CraftRank_OnAddonCompartmentLeave()
+CraftRank_OnAddonCompartmentLeave = ns.Safe(function()
   GameTooltip:Hide()
-end
+end, "addon menu leave")

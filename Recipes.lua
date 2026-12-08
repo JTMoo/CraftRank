@@ -113,15 +113,14 @@ local pending = false
 local function queueScan()
   if pending then return end
   pending = true
-  C_Timer.After(0.5, function()
+  ns.After(0.5, function()
     pending = false
-    local ok, err = pcall(ns.ScanProfession)
-    if not ok then ns.Print("Scan failed: " .. tostring(err)) end
-  end)
+    ns.ScanProfession()
+  end, "profession scan")
 end
 
 local ef = CreateFrame("Frame")
 ef:RegisterEvent("TRADE_SKILL_SHOW")
 ef:RegisterEvent("TRADE_SKILL_LIST_UPDATE")
 ef:RegisterEvent("TRADE_SKILL_DATA_SOURCE_CHANGED")
-ef:SetScript("OnEvent", queueScan)
+ns.OnScript(ef, "OnEvent", queueScan, "profession event")

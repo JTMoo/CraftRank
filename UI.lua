@@ -387,7 +387,7 @@ local function makeCheck(parent, label, key, x, y)
   cb:SetChecked(ns.db.settings[key])
   cb.key = key
   checks[#checks + 1] = cb
-  cb:SetScript("OnClick", function(self)
+  ns.OnScript(cb, "OnClick", function(self)
     ns.db.settings[key] = self:GetChecked() and true or false
     ns.SettingsChanged()
   end)
@@ -399,7 +399,7 @@ local function buildFilters()
   local box = CreateFrame("EditBox", nil, frame, "SearchBoxTemplate")
   box:SetSize(170, 20)
   box:SetPoint("TOPLEFT", 18, -56)
-  box:HookScript("OnTextChanged", function(self)
+  ns.OnHook(box, "OnTextChanged", function(self)
     local text = (self:GetText() or ""):lower()
     if text == search then return end
     search = text
@@ -420,7 +420,7 @@ local function buildFilters()
     local b = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
     b:SetSize(170, 22)
     b:SetPoint("TOPLEFT", 200, -54)
-    b:SetScript("OnClick", function()
+    ns.OnScript(b, "OnClick", function()
       local list = professionNames()
       local cur, nextName = ns.db.settings.profFilter or "", ""
       if cur == "" then nextName = list[1] or ""
@@ -463,13 +463,13 @@ local function buildHeaders()
       end
       text:SetText(c.title)
       b.text, b.arrow = text, arrow
-      b:SetScript("OnClick", function() sortBy(c.key) end)
-      b:SetScript("OnEnter", function(self)
+      ns.OnScript(b, "OnClick", function() sortBy(c.key) end)
+      ns.OnScript(b, "OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
         GameTooltip:AddLine("Click to sort by " .. c.title:lower() .. ", click again to reverse.")
         GameTooltip:Show()
       end)
-      b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+      ns.OnScript(b, "OnLeave", function() GameTooltip:Hide() end)
       headers[c.key] = text
       headerButtons[c.key] = b
     end
@@ -481,7 +481,7 @@ end
 -- first and the main window on the next press, only one of the two is listed at a time.
 -- Changed one frame later because the list is being walked while frames hide.
 function ns.SyncEscape()
-  C_Timer.After(0, function()
+  ns.After(0, function()
     for i = #UISpecialFrames, 1, -1 do
       local n = UISpecialFrames[i]
       if n == "CraftRankFrame" or n == "CraftRankShopFrame" then table.remove(UISpecialFrames, i) end
@@ -514,8 +514,8 @@ local function build()
   frame:SetMovable(true)
   frame:EnableMouse(true)
   frame:RegisterForDrag("LeftButton")
-  frame:SetScript("OnDragStart", frame.StartMoving)
-  frame:SetScript("OnDragStop", function(self)
+  ns.OnScript(frame, "OnDragStart", frame.StartMoving)
+  ns.OnScript(frame, "OnDragStop", function(self)
     self:StopMovingOrSizing()
     savePosition()
   end)
@@ -537,7 +537,7 @@ local function build()
   local modeBtn = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
   modeBtn:SetSize(140, 22)
   modeBtn:SetPoint("TOPRIGHT", -100, -29)
-  modeBtn:SetScript("OnClick", function()
+  ns.OnScript(modeBtn, "OnClick", function()
     ns.db.settings.mode = ns.db.settings.mode == "flips" and "crafts" or "flips"
     ns.HideShoppingList()
     scrollTo(0)
@@ -549,7 +549,7 @@ local function build()
   refresh:SetSize(80, 22)
   refresh:SetPoint("TOPRIGHT", -14, -29)
   refresh:SetText("Refresh")
-  refresh:SetScript("OnClick", ns.RefreshUI)
+  ns.OnScript(refresh, "OnClick", ns.RefreshUI)
 
   buildFilters()
   buildHeaders()
@@ -561,7 +561,7 @@ local function build()
     scroll = sf
     sf:SetPoint("TOPLEFT", 10, -96)
     sf:SetSize(width - 8, ROWS * ROW_H)
-    sf:SetScript("OnVerticalScroll", function(self, value)
+    ns.OnScript(sf, "OnVerticalScroll", function(self, value)
       FauxScrollFrame_OnVerticalScroll(self, value, ROW_H, function(s)
         offset = FauxScrollFrame_GetOffset(s)
         render()
@@ -599,10 +599,10 @@ local function build()
       end
       cx = cx + c.w
     end
-    row:SetScript("OnEnter", showRowTooltip)
-    row:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    ns.OnScript(row, "OnEnter", showRowTooltip)
+    ns.OnScript(row, "OnLeave", function() GameTooltip:Hide() end)
     row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-    row:SetScript("OnClick", function(self, button)
+    ns.OnScript(row, "OnClick", function(self, button)
       local d = self.data
       if not d then return end
       if button == "RightButton" then
@@ -618,7 +618,7 @@ local function build()
   end
 
   frame:EnableMouseWheel(true)
-  frame:SetScript("OnMouseWheel", function(_, delta) scrollTo(offset - delta * 3) end)
+  ns.OnScript(frame, "OnMouseWheel", function(_, delta) scrollTo(offset - delta * 3) end)
 
   emptyText = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
   emptyText:SetPoint("TOPLEFT", 36, -120)
@@ -635,13 +635,13 @@ local function build()
   -- Item names load lazily; redraw once they arrive.
   local pending = false
   frame:RegisterEvent("GET_ITEM_INFO_RECEIVED")
-  frame:SetScript("OnEvent", function()
+  ns.OnScript(frame, "OnEvent", function()
     if pending then return end
     pending = true
-    C_Timer.After(0.3, function() pending = false; render() end)
+    ns.After(0.3, function() pending = false; render() end)
   end)
-  frame:SetScript("OnShow", function() ns.RefreshUI(); ns.SyncEscape() end)
-  frame:SetScript("OnHide", function() ns.HideShoppingList(); ns.SyncEscape() end)
+  ns.OnScript(frame, "OnShow", function() ns.RefreshUI(); ns.SyncEscape() end)
+  ns.OnScript(frame, "OnHide", function() ns.HideShoppingList(); ns.SyncEscape() end)
   frame:Hide()
 end
 
