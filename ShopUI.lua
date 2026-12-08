@@ -106,6 +106,10 @@ end
 
 local function setCrafts(n)
   state.crafts = math.max(1, math.min(999, math.floor(n)))
+  -- Remembered per recipe (1 is the default, so it needs no entry).
+  if state.row and state.row.recipeID then
+    ns.db.shopQty[state.row.recipeID] = state.crafts > 1 and state.crafts or nil
+  end
   render()
 end
 
@@ -117,6 +121,9 @@ local function build(parent)
   panel:SetPoint("TOPLEFT", parent, "TOPRIGHT", 2, 0)
   panel:SetFrameStrata("HIGH")
   panel:EnableMouse(true)
+  -- Escape closes this panel first, then the main window (see ns.SyncEscape in UI.lua).
+  panel:SetScript("OnShow", function() ns.SyncEscape() end)
+  panel:SetScript("OnHide", function() ns.SyncEscape() end)
 
   panel.title = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
   panel.title:SetPoint("TOP", 0, -5)
@@ -236,8 +243,9 @@ end
 function ns.ShowShoppingList(row, parent)
   if not row or row.kind ~= "craft" then return end
   if not panel then build(parent) end
-  state.row, state.crafts = row, 1
-  panel.box:SetNumber(1)
+  state.row = row
+  state.crafts = math.max(1, math.min(999, ns.db.shopQty[row.recipeID] or 1))
+  panel.box:SetNumber(state.crafts)
   panel:Show()
   render()
 end

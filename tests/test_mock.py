@@ -80,6 +80,14 @@ MERCH = { {id=6, price=100, stackCount=5, numAvailable=-1}, {id=11, price=5000, 
 function GetMerchantNumItems() return #MERCH end
 function GetMerchantItemLink(i) return "item:"..MERCH[i].id end
 C_MerchantFrame = { GetItemInfo = function(i) local m=MERCH[i]; return {price=m.price, stackCount=m.stackCount, numAvailable=m.numAvailable, hasExtendedCost=false} end }
+function CloseSpecialWindows()
+  local found
+  for _, value in pairs(UISpecialFrames) do
+    local f = _G[value]
+    if f and f:IsShown() then f:Hide(); found = 1 end
+  end
+  return found
+end
 function ASSERT(cond, msg) if not cond then error("ASSERT FAILED: " .. tostring(msg), 2) end print("ok: " .. msg) end
 ''')
 FILES = ["Core.lua","Data/Vendors.lua","VendorDB.lua","Prices.lua","Recipes.lua","Calc.lua","ShopUI.lua","Tooltip.lua","Options.lua","UI.lua","Minimap.lua"]
@@ -818,6 +826,72 @@ SlashCmdList.CRAFTRANK("options")
 ASSERT(table.concat(PRINTS, "\\n", before + 1):find("options page is not available", 1, true), "graceful message without the Settings API")
 Settings = saved
 NS.optionsCategory = REGISTERED
+''')
+# ---- R2.6 small UX: quantity per recipe, Escape order, window position
+L.execute('''
+print("=== round 2: UX")
+local s = NS.db.settings
+s.mode = "crafts"; s.profFilter = ""; s.includeUnlearned = false; s.hideRare = false; s.onlyProfitable = false
+local frame = CraftRankFrame
+if not frame:IsShown() then frame:Show() end
+RunTimers()
+NS.RefreshUI()
+local function rowFrame(id)
+  for _, rf in ipairs(FindAll(function(f) return f.cells ~= nil and f._parent == frame and f:IsShown() end, frame)) do
+    if type(rf.data) == "table" and rf.data.recipeID == id then return rf end
+  end
+end
+-- quantity per recipe
+NS.db.shopQty = {}
+local g = rowFrame(104)
+g._scripts.OnClick(g, "RightButton")
+local panel = CraftRankShopFrame
+ASSERT(panel.box:GetText() == "1", "new recipe starts at 1 craft")
+panel.box:SetText("7")
+ASSERT(NS.db.shopQty[104] == 7, "quantity stored per recipe")
+local b = rowFrame(103)
+b._scripts.OnClick(b, "RightButton")
+ASSERT(panel.box:GetText() == "1", "another recipe has its own quantity")
+panel.box:SetText("3")
+g._scripts.OnClick(g, "RightButton")
+ASSERT(panel.box:GetText() == "7" and FindByText(panel, "Shopping list: ") ~= nil, "gadget remembers 7 crafts")
+b._scripts.OnClick(b, "RightButton")
+ASSERT(panel.box:GetText() == "3", "bronze bar remembers 3 crafts")
+panel.box:SetText("1")
+ASSERT(NS.db.shopQty[103] == nil, "back to 1 clears the entry")
+NS.db.shopQty[104] = nil
+-- Escape order
+RunTimers()
+local function specials()
+  local out = {}
+  for _, n in ipairs(UISpecialFrames) do if n:find("CraftRank") then out[#out + 1] = n end end
+  return table.concat(out, ",")
+end
+ASSERT(panel:IsShown() and frame:IsShown(), "both windows open")
+ASSERT(specials() == "CraftRankShopFrame", "only the shopping list is on the Escape list while it is open: " .. specials())
+CloseSpecialWindows(); RunTimers()
+ASSERT(not panel:IsShown() and frame:IsShown(), "first Escape closes the shopping list only")
+ASSERT(specials() == "CraftRankFrame", "then the main window is on the Escape list")
+CloseSpecialWindows(); RunTimers()
+ASSERT(not frame:IsShown() and not panel:IsShown(), "second Escape closes the main window")
+-- closing the main window with the shopping list open closes both and leaves Escape free
+frame:Show(); RunTimers()
+g = rowFrame(104); g._scripts.OnClick(g, "RightButton"); RunTimers()
+frame:Hide(); RunTimers()
+ASSERT(not panel:IsShown(), "shopping list hides with the main window")
+ASSERT(CloseSpecialWindows() == nil, "Escape finds nothing to close afterwards")
+frame:Show(); RunTimers()
+ASSERT(specials() == "CraftRankFrame", "reopening restores the Escape entry")
+-- window position
+frame._points = { { "TOPLEFT", UIParent, "TOPLEFT", 120, -80 } }
+frame._scripts.OnDragStop(frame)
+local p = s.pos
+ASSERT(p and p.point == "TOPLEFT" and p.x == 120 and p.y == -80, "drag stop saves the position")
+frame:ClearAllPoints(); frame:SetPoint("CENTER")
+NS.ApplySavedPosition()
+local pt, rel, rp, x, y = frame:GetPoint()
+ASSERT(pt == "TOPLEFT" and rel == UIParent and x == 120 and y == -80, "saved position is applied again")
+s.pos = nil
 ''')
 # ---- settings migration (loads a second copy of Core.lua, so keep it last)
 L.globals().CORE_SRC = open(os.path.join(ROOT, "Core.lua")).read()

@@ -85,6 +85,7 @@ widgetMethods.SetHeight = function(f, h) f._h = h end
 widgetMethods.GetWidth = function(f) return f._w end
 widgetMethods.GetHeight = function(f) return f._h end
 widgetMethods.SetPoint = function(f, ...) table.insert(f._points, { ... }) end
+widgetMethods.GetPoint = function(f) local p = f._points[#f._points]; if p then return table.unpack(p, 1, 5) end end
 widgetMethods.ClearAllPoints = function(f) f._points = {} end
 widgetMethods.GetStringWidth = function(f) return #f._text * 6 end
 widgetMethods.CreateFontString = function(f, name) return new("FontString", name, f) end

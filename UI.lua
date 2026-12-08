@@ -477,6 +477,33 @@ local function buildHeaders()
   end
 end
 
+-- Escape (CloseSpecialWindows) hides every frame in UISpecialFrames at once. To close the shopping list
+-- first and the main window on the next press, only one of the two is listed at a time.
+-- Changed one frame later because the list is being walked while frames hide.
+function ns.SyncEscape()
+  C_Timer.After(0, function()
+    for i = #UISpecialFrames, 1, -1 do
+      local n = UISpecialFrames[i]
+      if n == "CraftRankFrame" or n == "CraftRankShopFrame" then table.remove(UISpecialFrames, i) end
+    end
+    local shop = CraftRankShopFrame
+    tinsert(UISpecialFrames, (shop and shop:IsShown()) and "CraftRankShopFrame" or "CraftRankFrame")
+  end)
+end
+
+-- Saves where the window was dragged to, and puts it back there.
+local function savePosition()
+  local point, rel, relPoint, x, y = frame:GetPoint()
+  if point then ns.db.settings.pos = { point = point, relPoint = relPoint or point, x = x or 0, y = y or 0 } end
+end
+
+function ns.ApplySavedPosition()
+  local p = frame and ns.db.settings.pos
+  if not p then return end
+  frame:ClearAllPoints()
+  frame:SetPoint(p.point, UIParent, p.relPoint, p.x, p.y)
+end
+
 local function build()
   local width = 20
   for _, c in ipairs(COLS) do width = width + c.w end
@@ -488,10 +515,14 @@ local function build()
   frame:EnableMouse(true)
   frame:RegisterForDrag("LeftButton")
   frame:SetScript("OnDragStart", frame.StartMoving)
-  frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
+  frame:SetScript("OnDragStop", function(self)
+    self:StopMovingOrSizing()
+    savePosition()
+  end)
   frame:SetClampedToScreen(true)
   frame:SetFrameStrata("HIGH")
   tinsert(UISpecialFrames, "CraftRankFrame")
+  ns.ApplySavedPosition()
 
   local title = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
   title:SetPoint("TOP", 0, -5)
@@ -609,7 +640,8 @@ local function build()
     pending = true
     C_Timer.After(0.3, function() pending = false; render() end)
   end)
-  frame:SetScript("OnShow", ns.RefreshUI)
+  frame:SetScript("OnShow", function() ns.RefreshUI(); ns.SyncEscape() end)
+  frame:SetScript("OnHide", function() ns.HideShoppingList(); ns.SyncEscape() end)
   frame:Hide()
 end
 

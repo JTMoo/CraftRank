@@ -21,6 +21,7 @@ local defaults = {
     maxDepth = 4,
     minimap = { hide = false, angle = 200 },
   },
+  shopQty = {},      -- [recipeID] = number of crafts last used in the shopping list
   introSeen = false, -- true once the window was opened (stops the login hint)
   chars = {},   -- [charKey] = { recipes = { [recipeID] = recipe } }
   vendor = {},  -- [itemID] = copper per single item bought from a vendor (unlimited stock)
