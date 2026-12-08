@@ -4,17 +4,15 @@ Ranks every craft your character knows by profit, using Auctioneer prices,
 and finds vendor items that sell for more on the auction house.
 For each reagent it picks the cheapest source: auction house, vendor, or crafting it yourself (sub-crafts, up to 4 levels deep).
 
-## Install
+## Quick start
 
-Copy the `CraftRank` folder into `World of Warcraft\_forever_\Interface\AddOns\`.
+1. Copy the `CraftRank` folder into `World of Warcraft\_forever_\Interface\AddOns\` and scan the auction house with Auctioneer.
+2. Open each of your profession windows once (CraftRank reads the recipes).
+3. Type `/crank` (or click the minimap coin). Right-click a craft for its shopping list.
 
 ## Use
 
-1. Scan the auction house with Auctioneer.
-2. Open each of your profession windows once. CraftRank reads the recipes automatically.
-3. Click the CraftRank button on the minimap (gold coin), pick CraftRank in the minimap's addon menu, or type `/crank`. The "Show" button switches between Crafts and Vendor flips.
-
-If the list is empty, the window shows a checklist (price addon found, AH prices available, recipes stored) with what is done and what to do next.
+The "Show" button switches between Crafts and Vendor flips. If the list is empty, the window shows a checklist (price addon found, AH prices available, recipes stored) with what is done and what to do next.
 Vendor data is bundled, so flips and vendor material costs work without visiting anyone.
 When you open a vendor that sells something worth flipping, a short note appears in chat.
 
@@ -25,6 +23,9 @@ In the window:
 - Hover a row to see the full material tree with the source and cost of each part. Shift-click links the item.
 - **Right-click a craft** to open the shopping list (see below).
 - The scroll bar or the mouse wheel moves through long lists.
+- **Mats in bags** keeps only crafts you can make once from your bags and bank (sub-crafts and owned intermediates count).
+- The status line shows how old the AH prices are ("2 days ago", orange after 2 days). Auctioneer does not say when it scanned, so CraftRank compares the prices of up to 300 relevant items whenever the auction house closes and when you log in, and notes the time they changed. Right after install it counts from the first look.
+- An orange **?** next to the Seen count marks an AH price over 10 times the vendor sell price with few sightings. Often a single overpriced listing; hover for the note.
 
 ## Item tooltips
 
@@ -40,19 +41,20 @@ Crafts with a cooldown (transmutes, Mooncloth, ...) get a clock in the list. The
 
 ## Options
 
-Esc > Options > AddOns > CraftRank, or `/crank options`: minimap button, vendor chat note, login cooldown note, tooltip lines, alts, hide rarely seen with its count, sub-craft depth. The checkboxes in the main window stay in sync. The window remembers its position.
+Esc > Options > AddOns > CraftRank, or `/crank options`: minimap button, vendor chat note, login cooldown note, tooltip lines, alts, hide rarely seen with its count, Mats in bags, sub-craft depth. The checkboxes in the main window stay in sync. The window remembers its position.
 
 ## Shopping list
 
 Right-click a craft row. A panel opens next to the window:
 
 - Set the number of crafts (type it or use + and -).
-- It lists the base materials to buy, using the same cheapest-source plan as the ranking (sub-crafts are expanded into their materials and rounded up to whole batches).
-- Per material: needed, already owned (bags and bank, the bank only counts what the game has cached from your last visit), still to buy, where to buy (AH or the vendor's name) and the cost.
+- It uses the same cheapest-source plan as the ranking, decided per sub-craft: an intermediate that is cheaper on the AH is listed as an AH purchase (its own materials are not), otherwise it is crafted and its materials are listed (rounded up to whole batches).
+- The list is grouped by where to go: **Auction house**, then one group per **vendor** (name, zone), then **Craft first** (deepest sub-craft first, so ingredients come before the things made from them), then **Already in your bags**.
+- Per material: needed, already owned (bags and bank, the bank only counts what the game has cached from your last visit), still to buy and the cost.
 - Totals: what is still to buy, all materials at market price, what the crafts sell for after the AH cut, and the expected profit (owned materials are not treated as free).
 - The quantity is remembered per recipe. Escape closes the list first, the window on the next press.
-- Click a vendor line to put a map pin on that vendor (click again for the next vendor). Shift-click links the item.
-- "Print to chat" writes the list to your chat window.
+- Click a vendor header or any item under it to put a map pin on that vendor. Shift-click links the item.
+- "Print to chat" writes the same groups, in the same order, to your chat window.
 
 ## How reliable is the price?
 
@@ -66,12 +68,20 @@ Auctioneer's market value says little about items it rarely saw. The Seen column
 - `/crank pin 3` map pin on the vendor of flip 3 from that list
 - `/crank minimap` show or hide the minimap button (drag it to move it)
 - `/crank options` open the options page
-- `/crank chars` list stored characters with their recipe counts, `/crank forget <name>` drops one
+- `/crank chars` list stored characters with their recipe counts and when each profession was last read (orange after 14 days), `/crank forget <name>` drops one
+- `/crank errors` show the last errors CraftRank caught, `/crank errors clear` wipes them
 - `/crank tooltip` and `/crank cooldown` turn the item tooltip lines and the login cooldown note on or off
 - `/crank minseen 10` what counts as rarely seen (fewer sightings than this)
 - `/crank announce` turn the vendor chat note on or off
 - `/crank debug` check client version, APIs, price source and the raw Auctioneer values
 - `/crank reset` forget this character's recipes
+
+## Troubleshooting
+
+- **No prices** ("No AH prices yet", or a red "no price addon found"): install and scan with Auctioneer (Auctionator also works), then press Refresh. `/crank debug` shows which price source was found and the raw values it returns.
+- **No recipes**: open each profession window once on every character, and wait a second. `/crank chars` shows what is stored and when it was read. Linked, guild and NPC crafting windows are ignored.
+- **Errors**: CraftRank catches its own errors so the default UI keeps working and tells you once per session ("CraftRank hit an error, /crank errors shows details"). `/crank errors` lists the last 20 with a short stack. Please report them with the output of `/crank debug`.
+- **Odd numbers**: check how old the prices are in the status line, and the Seen count. `/crank debug` prints the raw Auctioneer values for one item.
 
 ## How profit is calculated
 
