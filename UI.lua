@@ -15,10 +15,7 @@ local COLS = {
 local frame, rowFrames, data, offset, statusText = nil, {}, {}, 0, nil
 local headers, craftOnly = {}, {}
 
-local function fmtCount(n)
-  if math.abs(n - math.floor(n)) < 0.001 then return tostring(math.floor(n)) end
-  return ("%.2f"):format(n)
-end
+local fmtCount = ns.FormatCount
 
 -- "Seen" cell: how often the AH price source saw the item. Unknown (no count) shows a dash.
 local function seenText(d)
@@ -102,6 +99,7 @@ local function showRowTooltip(row)
     ns.Money(d.net), 1, 0.82, 0, 1, 1, 1)
   addSeenLine(d)
   GameTooltip:AddDoubleLine("Profit per craft", ns.Money(d.profit), 1, 0.82, 0, 1, 1, 1)
+  GameTooltip:AddLine("Right-click: shopping list.", 0.4, 1, 0.4)
   GameTooltip:AddLine("Shift-click to link the item.", 0.5, 0.5, 0.5)
   GameTooltip:Show()
 end
@@ -151,6 +149,7 @@ function ns.RefreshUI()
   for _, w in ipairs(craftOnly) do w:SetShown(not flips) end
   if frame.modeBtn then frame.modeBtn:SetText(flips and "Show: Vendor flips" or "Show: Crafts") end
   render()
+  if not flips then ns.UpdateShoppingList(data) end
   if #data == 0 then
     statusText:SetText(flips and "No vendor flips found. Scan the AH with Auctioneer first."
       or "No crafts yet. Scan the AH, then open your profession windows.")
@@ -215,6 +214,7 @@ local function build()
   modeBtn:SetPoint("TOPRIGHT", -235, -29)
   modeBtn:SetScript("OnClick", function()
     ns.db.settings.mode = ns.db.settings.mode == "flips" and "crafts" or "flips"
+    ns.HideShoppingList()
     offset = 0
     ns.RefreshUI()
   end)
@@ -283,10 +283,13 @@ local function build()
     end
     row:SetScript("OnEnter", showRowTooltip)
     row:SetScript("OnLeave", function() GameTooltip:Hide() end)
-    row:SetScript("OnClick", function(self)
+    row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    row:SetScript("OnClick", function(self, button)
       local d = self.data
       if not d then return end
-      if IsShiftKeyDown() then
+      if button == "RightButton" then
+        if d.kind == "craft" then ns.ShowShoppingList(d, frame) end
+      elseif IsShiftKeyDown() then
         local link = select(2, C_Item.GetItemInfo(d.itemID))
         if link and ChatEdit_InsertLink then ChatEdit_InsertLink(link) end
       elseif d.kind == "flip" and #d.where > 0 then

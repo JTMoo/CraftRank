@@ -121,6 +121,116 @@ function ns.Rank()
   return rows, skipped, hidden
 end
 
+-- How many of an item you own (bags and bank). 0 when the API is unavailable.
+local function ownedCount(itemID)
+  local ok, n = pcall(C_Item.GetItemCount, itemID, true)
+  return ok and type(n) == "number" and n or 0
+end
+
+-- Works out what a number of crafts needs. `have(itemID)` says what you already own.
+-- Sub-crafts are rounded up to whole batches, and owned intermediates are used before crafting more.
+-- Returns mats (base items to buy) and steps (sub-crafts to make), both as lists.
+local function expandTree(parts, crafts, have)
+  local nodes, need, base = {}, {}, {}
+  local function collect(list, depth)
+    for _, p in ipairs(list) do
+      if p.sub then
+        local e = nodes[p.itemID]
+        if not e then nodes[p.itemID] = { sub = p.sub, depth = depth }
+        elseif depth > e.depth then e.depth = depth end
+        collect(p.sub.parts, depth + 1)
+      end
+    end
+  end
+  collect(parts, 1)
+  local function add(list, mult)
+    for _, p in ipairs(list) do
+      need[p.itemID] = (need[p.itemID] or 0) + p.count * mult
+      if not p.sub and not base[p.itemID] then base[p.itemID] = p end
+    end
+  end
+  add(parts, crafts)
+
+  -- Deeper crafts only ever feed from shallower ones, so process by depth.
+  local order = {}
+  for id in pairs(nodes) do order[#order + 1] = id end
+  table.sort(order, function(a, b)
+    if nodes[a].depth ~= nodes[b].depth then return nodes[a].depth < nodes[b].depth end
+    return a < b
+  end)
+  local steps = {}
+  for _, id in ipairs(order) do
+    local required = need[id] or 0
+    local owned = have(id)
+    local remaining = math.max(0, required - owned)
+    local batches = math.ceil(remaining / nodes[id].sub.yield - 1e-9)
+    steps[#steps + 1] = { itemID = id, need = required, have = owned, make = remaining, batches = batches,
+                          output = batches * nodes[id].sub.yield }
+    add(nodes[id].sub.parts, batches)
+  end
+
+  local mats = {}
+  for id, qty in pairs(need) do
+    if not nodes[id] and base[id] then
+      local owned = have(id)
+      local buy = math.max(0, qty - owned)
+      mats[#mats + 1] = { itemID = id, need = qty, have = owned, buy = buy, unit = base[id].unit,
+                          source = base[id].source, cost = buy * base[id].unit }
+    end
+  end
+  table.sort(mats, function(a, b)
+    if a.cost ~= b.cost then return a.cost > b.cost end
+    return a.itemID < b.itemID
+  end)
+  return mats, steps
+end
+
+-- Shopping list for `crafts` crafts of a ranked craft row (the same cheapest-source tree).
+-- Returns { crafts, makes, mats, steps, buyCost, totalCost, revenue, profit }:
+--   buyCost   what you still have to buy
+--   totalCost every material at market price, including what you already own
+--   profit    revenue minus totalCost (owned materials are not free)
+function ns.ShoppingList(row, crafts)
+  crafts = math.max(1, math.floor(crafts or 1))
+  local mats, steps = expandTree(row.cost.parts, crafts, ownedCount)
+  local allMats = expandTree(row.cost.parts, crafts, function() return 0 end)
+  local buyCost, totalCost = 0, 0
+  for _, m in ipairs(mats) do
+    buyCost = buyCost + m.cost
+    if m.source == "Vendor" then
+      local info = ns.VendorDB.Get(m.itemID)
+      m.where = info and ns.VendorDB.Where(info) or {}
+    end
+  end
+  for _, m in ipairs(allMats) do totalCost = totalCost + m.cost end
+  local revenue = row.net * crafts
+  return { row = row, crafts = crafts, makes = row.yield * crafts, mats = mats, steps = steps,
+           buyCost = buyCost, totalCost = totalCost, revenue = revenue, profit = revenue - totalCost }
+end
+
+-- Whole numbers plain, fractions with two decimals.
+function ns.FormatCount(n)
+  if math.abs(n - math.floor(n)) < 0.001 then return tostring(math.floor(n)) end
+  return ("%.2f"):format(n)
+end
+
+function ns.PrintShoppingList(list)
+  ns.Print(("Shopping list: %d x %s (makes about %s)"):format(list.crafts, ns.ItemName(list.row.itemID),
+    ns.FormatCount(list.makes)))
+  for _, m in ipairs(list.mats) do
+    local src = m.source
+    if src == "Vendor" then src = m.where and m.where[1] and m.where[1].name or "vendor" end
+    ns.Print(("  %s x %s: have %s, buy %s from %s for %s"):format(ns.FormatCount(m.need), ns.ItemName(m.itemID),
+      ns.FormatCount(m.have), ns.FormatCount(m.buy), src, ns.Money(m.cost)))
+  end
+  for _, s in ipairs(list.steps) do
+    ns.Print(("  craft %s x %s (%d batch%s, have %s of %s)"):format(ns.FormatCount(s.output), ns.ItemName(s.itemID),
+      s.batches, s.batches == 1 and "" or "es", ns.FormatCount(s.have), ns.FormatCount(s.need)))
+  end
+  ns.Print(("Buy now %s. All materials at market %s. Sells for %s. Profit %s."):format(
+    ns.Money(list.buyCost), ns.Money(list.totalCost), ns.Money(list.revenue), ns.Money(list.profit)))
+end
+
 -- Bound items can't go on the AH.
 local function tradable(itemID)
   local bind = select(14, C_Item.GetItemInfo(itemID))

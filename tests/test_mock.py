@@ -64,7 +64,7 @@ function GetMerchantItemLink(i) return "item:"..MERCH[i].id end
 C_MerchantFrame = { GetItemInfo = function(i) local m=MERCH[i]; return {price=m.price, stackCount=m.stackCount, numAvailable=m.numAvailable, hasExtendedCost=false} end }
 function ASSERT(cond, msg) if not cond then error("ASSERT FAILED: " .. tostring(msg), 2) end print("ok: " .. msg) end
 ''')
-FILES = ["Core.lua","Data/Vendors.lua","VendorDB.lua","Prices.lua","Recipes.lua","Calc.lua","UI.lua","Minimap.lua"]
+FILES = ["Core.lua","Data/Vendors.lua","VendorDB.lua","Prices.lua","Recipes.lua","Calc.lua","ShopUI.lua","UI.lua","Minimap.lua"]
 for f in FILES:
     src = open(os.path.join(ROOT, f)).read()
     L.execute("NS = NS or {}; local fn = assert(load(...)); fn('CraftRank', NS)", src)
@@ -150,5 +150,109 @@ ASSERT(find(rows, 7) and find(rows, 7).seen == nil and hidden == 0, "Auctionator
 Auctionator = nil
 AucAdvanced = saved
 s.hideRare = false
+''')
+
+# ---- 2. Shopping list
+L.execute('''
+print("=== shopping list")
+local s = NS.db.settings
+s.mode = "crafts"; s.hideRare = false; s.includeUnlearned = false; s.useSubCrafts = true
+NS.RefreshUI()
+local frame = CraftRankFrame
+local function rowFrameFor(out)
+  for _, rf in ipairs(FindAll(function(f) return f.cells ~= nil end, frame)) do
+    if type(rf.data) == "table" and rf.data.itemID == out then return rf end
+  end
+end
+local function lineTexts(panel)
+  local out = {}
+  for _, ln in ipairs(FindAll(function(f) return f.cells ~= nil end, panel)) do
+    if ln:IsShown() then
+      out[#out + 1] = ln.cells.item:GetText() .. "|" .. ln.cells.need:GetText() .. "|" .. ln.cells.have:GetText()
+        .. "|" .. ln.cells.buy:GetText() .. "|" .. ln.cells.source:GetText()
+    end
+  end
+  return (table.concat(out, "\\n"):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))
+end
+-- tooltip hint
+local g = rowFrameFor(7)
+g._scripts.OnEnter(g)
+ASSERT(table.concat(TIPLINES, "\\n"):find("Right-click: shopping list", 1, true), "tooltip mentions right-click")
+-- left click does not open it
+g._scripts.OnClick(g, "LeftButton")
+ASSERT(CraftRankShopFrame == nil or not CraftRankShopFrame:IsShown(), "left click does not open the panel")
+-- right click opens it
+g._scripts.OnClick(g, "RightButton")
+local panel = CraftRankShopFrame
+ASSERT(panel and panel:IsShown() and panel:GetParent() == frame, "right click opens the panel attached to the main window")
+local txt = lineTexts(panel)
+ASSERT(txt:find("Copper Ore|1|0|1|AH", 1, true), "1 craft: copper ore from AH: " .. txt)
+ASSERT(txt:find("Tin Ore|1|0|1|AH", 1, true), "1 craft: tin ore from AH")
+ASSERT(txt:find("Thread|1|0|1|", 1, true) and txt:find("Jon", 1, true), "1 craft: thread from the vendor, named")
+ASSERT(txt:find("Craft: Bronze Bar|2|0|2|", 1, true), "bronze bar listed as a sub-craft")
+local list = NS.ShoppingList(g.data, 1)
+-- buy cost: ore 50 + 40 + thread 20 = 110; revenue 3800
+ASSERT(math.abs(list.buyCost - 110) < 0.01, "buy cost 110, got " .. list.buyCost)
+ASSERT(math.abs(list.revenue - 3800) < 0.01 and math.abs(list.profit - (3800 - 110)) < 0.01, "profit = revenue minus cost")
+-- quantity via text box
+panel.box:SetText("3")
+txt = lineTexts(panel)
+ASSERT(txt:find("Copper Ore|3|0|3|AH", 1, true) and txt:find("Thread|3|0|3|", 1, true), "3 crafts scale the list")
+-- +/- buttons
+local btns = FindAll(function(f) return f._kind == "Button" and (f._text == "+" or f._text == "-") end, panel)
+local plus, minus
+for _, b in ipairs(btns) do if b._text == "+" then plus = b else minus = b end end
+plus:Click(); plus:Click()
+ASSERT(panel.box:GetText() == "5" and lineTexts(panel):find("Copper Ore|5|", 1, true), "+ button adds crafts")
+minus:Click()
+ASSERT(panel.box:GetText() == "4", "- button removes a craft")
+for _ = 1, 10 do minus:Click() end
+ASSERT(panel.box:GetText() == "1", "quantity never drops below 1")
+-- bags and bank
+BAGS[1] = 1; BANK[1] = 1; BAGS[6] = 1; BAGS[5] = 2
+panel.box:SetText("3")
+txt = lineTexts(panel)
+ASSERT(txt:find("Copper Ore|2|2|-|-", 1, true) and txt:find("Craft: Bronze Bar|6|2|4|2 batches", 1, true), "bags and bank reduce what to buy: " .. txt)
+list = NS.ShoppingList(g.data, 3)
+-- 3 crafts need 6 bronze, 2 owned -> 4 to make -> 2 batches -> 2 copper bar + 2 tin bar -> 2 ore each; copper ore owned 2 (bag+bank)
+local function mat(id) for _, m in ipairs(list.mats) do if m.itemID == id then return m end end end
+ASSERT(mat(1).need == 2 and mat(1).have == 2 and mat(1).buy == 0, "copper ore need 2, have 2 (bag + bank), buy 0")
+ASSERT(mat(2).need == 2 and mat(2).buy == 2, "tin ore need 2 buy 2")
+ASSERT(mat(6).need == 3 and mat(6).have == 1 and mat(6).buy == 2, "thread need 3 have 1 buy 2")
+ASSERT(math.abs(list.buyCost - (2*40 + 2*20)) < 0.01, "buy cost counts only what is missing")
+ASSERT(list.totalCost > list.buyCost, "total cost counts owned materials at market price")
+BAGS = {}; BANK = {}
+-- print to chat
+local before = #PRINTS
+local pb = FindAll(function(f) return f._kind == "Button" and f._text == "Print to chat" end, panel)[1]
+pb:Click()
+local printed = table.concat(PRINTS, "\\n", before + 1)
+ASSERT(printed:find("Shopping list: 3 x Gadget", 1, true) and printed:find("Thread", 1, true) and printed:find("Profit", 1, true), "print to chat lists materials and profit")
+-- vendor line pins the vendor
+local pinned
+local origPin = NS.VendorDB.Pin
+NS.VendorDB.Pin = function(w, label) pinned = { w = w, label = label } end
+BAGS[6] = 0
+panel.box:SetText("2")
+for _, ln in ipairs(FindAll(function(f) return f.cells ~= nil end, panel)) do
+  if ln:IsShown() and ln.cells.item:GetText():find("Thread", 1, true) then ln._scripts.OnClick(ln, "LeftButton") end
+end
+ASSERT(pinned and pinned.w.name == "Jon" and pinned.label == "Thread", "clicking a vendor line pins the vendor")
+-- AH line does nothing
+pinned = nil
+for _, ln in ipairs(FindAll(function(f) return f.cells ~= nil end, panel)) do
+  if ln:IsShown() and ln.cells.item:GetText():find("Tin Ore", 1, true) then ln._scripts.OnClick(ln, "LeftButton") end
+end
+ASSERT(pinned == nil, "AH lines do not pin")
+NS.VendorDB.Pin = origPin
+-- panel follows refreshes and hides with mode switch
+NS.RefreshUI()
+ASSERT(panel:IsShown(), "panel survives a refresh")
+local modeBtn = CraftRankFrame.modeBtn
+modeBtn:Click()
+ASSERT(not panel:IsShown(), "switching to vendor flips closes the panel")
+modeBtn:Click()
+ASSERT(NS.db.settings.mode == "crafts", "back to crafts")
+-- right click on a flip row does nothing
 ''')
 print("\n".join(L.eval("PRINTS").values()))

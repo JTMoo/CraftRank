@@ -18,5 +18,6 @@ VendorDB.lua
 Prices.lua
 Recipes.lua
 Calc.lua
+ShopUI.lua
 UI.lua
 Minimap.lua
