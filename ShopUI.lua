@@ -333,6 +333,13 @@ local function build(parent)
   end)
 end
 
+-- Builds the panel if needed and leaves it hidden (used by /crank selftest).
+function ns.EnsureShoppingPanel(parent)
+  if not panel then build(parent) end
+  panel:Hide()
+  return panel
+end
+
 -- Opens the panel for a ranked craft row.
 function ns.ShowShoppingList(row, parent)
   if not row or row.kind ~= "craft" then return end

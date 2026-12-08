@@ -469,6 +469,7 @@ local function buildFilters()
     dd:SetWidth(170)
     dd:SetPoint("TOPLEFT", 200, -54)
     profDropdown = dd
+    frame.profDropdown = dd
     craftOnly[#craftOnly + 1] = dd
   else
     -- Fallback: a button that cycles through the professions.
@@ -615,6 +616,7 @@ local function build()
   local okS, sf = pcall(CreateFrame, "ScrollFrame", "CraftRankScroll", frame, "FauxScrollFrameTemplate")
   if okS and sf and sf.ScrollBar and FauxScrollFrame_Update then
     scroll = sf
+    frame.scrollFrame = sf
     sf:SetPoint("TOPLEFT", 10, -96)
     sf:SetSize(width - 8, ROWS * ROW_H)
     ns.OnScript(sf, "OnVerticalScroll", function(self, value)
@@ -714,6 +716,12 @@ local function build()
   end)
   ns.OnScript(frame, "OnHide", function() ns.HideShoppingList(); ns.SyncEscape() end)
   frame:Hide()
+end
+
+-- Builds the window if needed and leaves it hidden (used by /crank selftest).
+function ns.EnsureUI()
+  if not frame then build() end
+  return frame
 end
 
 function ns.ToggleUI()

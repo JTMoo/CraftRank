@@ -18,6 +18,8 @@ local function isOwnProfession()
   return true
 end
 
+ns.RecipeIDs, ns.IsOwnProfession = recipeIDs, isOwnProfession
+
 -- Current server time in seconds.
 function ns.Now()
   return GetServerTime and GetServerTime() or time()

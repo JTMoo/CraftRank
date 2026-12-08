@@ -24,3 +24,4 @@ Tooltip.lua
 Options.lua
 UI.lua
 Minimap.lua
+SelfTest.lua

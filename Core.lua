@@ -229,6 +229,8 @@ SlashCmdList.CRAFTRANK = ns.Safe(function(msg)
       end
     end
     ns.Print("Run /crank flips first, then /crank pin <number>.")
+  elseif msg == "selftest" then
+    ns.SelfTest()
   elseif msg == "errors" then
     ns.PrintErrors()
   elseif msg == "errors clear" then
@@ -319,6 +321,7 @@ SlashCmdList.CRAFTRANK = ns.Safe(function(msg)
     ns.Print("/crank options - open the options page")
     ns.Print("/crank minimap - show or hide the minimap button")
     ns.Print("/crank errors - show caught errors (errors clear wipes them)")
+    ns.Print("/crank selftest - check the addon against this client (send the output if something fails)")
     ns.Print("/crank debug - check setup")
     ns.Print("/crank chars - characters whose recipes are stored")
     ns.Print("/crank forget <name> - drop a stored character")
