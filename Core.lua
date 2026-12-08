@@ -25,6 +25,7 @@ local defaults = {
   shopQty = {},      -- [recipeID] = number of crafts last used in the shopping list
   errors = {},       -- last 20 caught errors, see /crank errors
   introSeen = false, -- true once the window was opened (stops the login hint)
+  helpDismissed = false, -- the quick-start strip above the window was closed (/crank help shows it again)
   pricesAt = 0,      -- server time CraftRank last saw the AH prices change (0 = unknown)
   priceSig = 0,      -- fingerprint of the prices at that moment
   chars = {},   -- [charKey] = { recipes = { [recipeID] = recipe }, scanned = { [profession] = server time } }
@@ -168,6 +169,8 @@ ns.OnScript(f, "OnEvent", function(self, event, name)
   end
   if name ~= ADDON then return end
   CraftRankDB = CraftRankDB or {}
+  -- Someone who already used the window does not need the quick-start strip.
+  if CraftRankDB.helpDismissed == nil and CraftRankDB.introSeen == true then CraftRankDB.helpDismissed = true end
   applyDefaults(CraftRankDB, defaults)
   for _, e in ipairs(pendingErrors) do CraftRankDB.errors[#CraftRankDB.errors + 1] = e end
   wipe(pendingErrors)
@@ -347,6 +350,7 @@ SlashCmdList.CRAFTRANK = ns.Safe(function(msg)
     ns.Print("Recipes for this character cleared. Open your profession windows again.")
   elseif msg == "help" then
     ns.Print("/crank - toggle window")
+    ns.Print("/crank help - this list, and the quick-start strip again")
     ns.Print("/crank top [n] - print top n crafts to chat")
     ns.Print("/crank flips [n] - print top n vendor flips to chat")
     ns.Print("/crank pin <n> - map pin on the vendor of flip n")
@@ -362,6 +366,7 @@ SlashCmdList.CRAFTRANK = ns.Safe(function(msg)
     ns.Print("/crank chars - characters whose recipes are stored")
     ns.Print("/crank forget <name> - drop a stored character")
     ns.Print("/crank reset - forget this character's recipes")
+    if ns.ShowHelpStrip then ns.ShowHelpStrip() end
   else
     ns.ToggleUI()
   end

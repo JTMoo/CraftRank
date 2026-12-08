@@ -1670,6 +1670,47 @@ BAGS = {}
 """)
 print("\n".join(L.eval("PRINTS").values()))
 
+# ---- R5.4 first-run help strip
+L5 = mockenv.load()
+L5.execute(r"""
+print("=== round 5: help strip")
+Fire("ADDON_LOADED", "CraftRank")
+ASSERT(NS.db.helpDismissed == false, "fresh data: the strip has not been dismissed")
+SlashCmdList.CRAFTRANK("")
+local help = CraftRankFrame.help
+ASSERT(help and help:IsShown(), "the first window open shows the help strip")
+local text = help.text:GetText()
+ASSERT(text:find("Quick start", 1, true) and text:find("Right-click a craft for a shopping list", 1, true)
+  and text:find("Hover items for profit lines", 1, true), "strip has the checklist and both tips: " .. text)
+ASSERT(text:find("Price addon found", 1, true), "live state: price addon found")
+ASSERT(text:find("No recipes stored", 1, true) and text:find("To do", 1, true), "live state: recipes still to do")
+-- the state follows the data
+Fire("TRADE_SKILL_SHOW"); RunTimers()
+ASSERT(help.text:GetText():find("Recipes stored", 1, true), "after a profession scan the recipes step is done")
+local addon = AucAdvanced
+AucAdvanced = nil
+NS.Prices.ClearCache()
+NS.RefreshUI()
+ASSERT(help.text:GetText():find("Install Auctioneer", 1, true), "without a price addon the first step asks for one")
+AucAdvanced = addon
+NS.Prices.ClearCache()
+-- dismiss
+help.dismiss:Click()
+ASSERT(not help:IsShown() and NS.db.helpDismissed == true, "Got it hides the strip and remembers it")
+CraftRankFrame:Hide(); CraftRankFrame:Show()
+ASSERT(not CraftRankFrame.help:IsShown(), "the strip stays away when the window opens again")
+-- /crank help brings it back
+CraftRankFrame:Hide()
+SlashCmdList.CRAFTRANK("help")
+ASSERT(NS.db.helpDismissed == false and CraftRankFrame:IsShown() and CraftRankFrame.help:IsShown(), "/crank help shows the strip again")
+ASSERT(CraftRankFrame.help.text:GetText():find("Quick start", 1, true), "and fills it")
+""")
+# someone who already used the window does not get the strip
+L6 = mockenv.load()
+L6.execute('CraftRankDB = { introSeen = true }\nFire("ADDON_LOADED", "CraftRank")')
+L6.execute('ASSERT(NS.db.helpDismissed == true, "an existing user is not shown the strip"); SlashCmdList.CRAFTRANK(""); ASSERT(not CraftRankFrame.help:IsShown(), "and the strip stays hidden")')
+print("\n".join(L5.eval("PRINTS").values()))
+
 # ---- R5.1 bug hunt: old saved variables and an empty one, every slash command, event and script once
 RUN_EVERYTHING = r"""
 local function call(label, fn, ...) local ok, err = pcall(fn, ...); if not ok then error(label .. ": " .. tostring(err), 0) end end

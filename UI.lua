@@ -19,6 +19,7 @@ local scroll, profDropdown, profNamesKey
 local checks = {} -- main window checkboxes, kept in step with the settings
 local search = "" -- lowercase text of the search box
 local emptyText   -- onboarding checklist shown in the list area while there is nothing to list
+local build           -- defined below (the help strip needs it before that)
 
 local fmtCount = ns.FormatCount
 
@@ -253,8 +254,9 @@ local function countPriced(list, limit)
   return n
 end
 
--- Step checklist for an empty list. Returns the text.
-local function onboardingText(flips, raw, skipped, hidden, missing)
+-- The quick-start checklist: price addon, AH prices, stored recipes. Returns the step lines and
+-- whether every step is done. Shared by the empty list and the help strip.
+local function checklist(flips)
   local steps, allDone = {}, true
   local function step(done, text)
     steps[#steps + 1] = (done and "|cff40ff40Done|r   " or "|cffffd100To do|r   ") .. text
@@ -287,7 +289,12 @@ local function onboardingText(flips, raw, skipped, hidden, missing)
       step(false, "No recipes stored. Open each of your profession windows once.")
     end
   end
+  return steps, allDone
+end
 
+-- Step checklist for an empty list. Returns the text.
+local function onboardingText(flips, raw, skipped, hidden, missing)
+  local steps, allDone = checklist(flips)
   local lines = {}
   if not allDone then lines[#lines + 1] = "|cffffd100Getting started|r" end
   for _, st in ipairs(steps) do lines[#lines + 1] = st end
@@ -306,6 +313,25 @@ local function onboardingText(flips, raw, skipped, hidden, missing)
     lines[#lines + 1] = why
   end
   return table.concat(lines, "\n\n")
+end
+
+-- Quick-start strip above the window: the checklist with live state plus two tips. Dismissed for good
+-- with its button (CraftRankDB.helpDismissed); /crank help brings it back.
+local function updateHelpStrip()
+  if not (frame and frame.help) then return end
+  local show = not ns.db.helpDismissed
+  frame.help:SetShown(show)
+  if not show then return end
+  local steps = checklist(false)
+  frame.help.text:SetText("|cffffd100Quick start|r\n" .. table.concat(steps, "\n")
+    .. "\n|cffb0b0b0Right-click a craft for a shopping list.  Hover items for profit lines.|r")
+end
+
+function ns.ShowHelpStrip()
+  ns.db.helpDismissed = false
+  ns.db.introSeen = true
+  if not frame then build() end
+  if frame:IsShown() then updateHelpStrip() else frame:Show() end
 end
 
 local function updateHeaders()
@@ -350,6 +376,7 @@ function ns.RefreshUI(keepPrices)
   if flips then rows, skipped, hidden = ns.RankFlips(nil, keepPrices) else rows, skipped, hidden, missing = ns.Rank(keepPrices) end
   cache = { flips = flips, rows = rows, skipped = skipped, hidden = hidden, missing = missing or 0, sortSig = sortSig() }
   refilter()
+  updateHelpStrip() -- only here: search and sort changes do not need the checklist again
 end
 
 -- Display-only changes (search, sorting, profession filter) reuse the cached ranking.
@@ -545,7 +572,7 @@ function ns.ApplySavedPosition()
   frame:SetPoint(p.point, UIParent, p.relPoint, p.x, p.y)
 end
 
-local function build()
+function build()
   local width = 20
   for _, c in ipairs(COLS) do width = width + c.w end
 
@@ -670,6 +697,31 @@ local function build()
   emptyText:SetJustifyH("LEFT")
   emptyText:SetJustifyV("TOP")
   emptyText:Hide()
+
+  -- Quick-start strip, attached above the window.
+  local help = CreateFrame("Frame", nil, frame)
+  help:SetPoint("BOTTOMLEFT", frame, "TOPLEFT", 0, 2)
+  help:SetPoint("BOTTOMRIGHT", frame, "TOPRIGHT", 0, 2)
+  help:SetHeight(112)
+  local helpBg = help:CreateTexture(nil, "BACKGROUND")
+  helpBg:SetAllPoints()
+  helpBg:SetColorTexture(0, 0, 0, 0.8)
+  help.text = help:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  help.text:SetPoint("TOPLEFT", 12, -10)
+  help.text:SetPoint("TOPRIGHT", -90, -10)
+  help.text:SetJustifyH("LEFT")
+  help.text:SetJustifyV("TOP")
+  local dismiss = CreateFrame("Button", nil, help, "UIPanelButtonTemplate")
+  dismiss:SetSize(70, 20)
+  dismiss:SetPoint("TOPRIGHT", -8, -8)
+  dismiss:SetText("Got it")
+  ns.OnScript(dismiss, "OnClick", function()
+    ns.db.helpDismissed = true
+    help:Hide()
+  end)
+  help.dismiss = dismiss
+  frame.help = help
+  help:SetShown(not ns.db.helpDismissed)
 
   statusText = frame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
   statusText:SetPoint("BOTTOMLEFT", 14, 10)
