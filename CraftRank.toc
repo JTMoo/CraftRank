@@ -20,5 +20,6 @@ Recipes.lua
 Calc.lua
 ShopUI.lua
 Tooltip.lua
+Options.lua
 UI.lua
 Minimap.lua

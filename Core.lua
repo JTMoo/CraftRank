@@ -78,6 +78,7 @@ f:SetScript("OnEvent", function(self, event, name)
   if ns.OnLoad then ns.OnLoad() end
   if ns.InitMinimap then ns.InitMinimap() end
   if ns.InitTooltip then ns.InitTooltip() end
+  if ns.InitOptions then ns.InitOptions() end
 end)
 
 local function debug()
@@ -154,25 +155,31 @@ SlashCmdList.CRAFTRANK = function(msg)
       end
     end
     ns.Print("Run /crank flips first, then /crank pin <number>.")
+  elseif msg == "options" or msg == "config" then
+    ns.OpenOptions()
   elseif msg:match("^minseen") then
     local n = tonumber(msg:match("minseen%s+(%d+)"))
     if n then
       ns.db.settings.minSeen = math.max(1, n)
-      if ns.RefreshUI then ns.RefreshUI() end
+      if ns.SettingsChanged then ns.SettingsChanged() end
     end
     ns.Print(("Rarely seen means fewer than %d sightings. Set it with /crank minseen <n>."):format(ns.db.settings.minSeen))
   elseif msg == "tooltip" then
     ns.db.settings.tooltipLines = not ns.db.settings.tooltipLines
+    if ns.SettingsChanged then ns.SettingsChanged() end
     ns.Print("CraftRank lines on item tooltips: " .. (ns.db.settings.tooltipLines and "on" or "off"))
   elseif msg == "cooldown" then
     ns.db.settings.cooldownNote = not ns.db.settings.cooldownNote
+    if ns.SettingsChanged then ns.SettingsChanged() end
     ns.Print("Login note for ready cooldown crafts: " .. (ns.db.settings.cooldownNote and "on" or "off"))
   elseif msg == "announce" then
     ns.db.settings.announceFlips = not ns.db.settings.announceFlips
+    if ns.SettingsChanged then ns.SettingsChanged() end
     ns.Print("Vendor flip note in chat: " .. (ns.db.settings.announceFlips and "on" or "off"))
   elseif msg == "minimap" then
     ns.db.settings.minimap.hide = not ns.db.settings.minimap.hide
     ns.UpdateMinimapButton()
+    if ns.SettingsChanged then ns.SettingsChanged() end
     ns.Print("Minimap button: " .. (ns.db.settings.minimap.hide and "hidden" or "shown"))
   elseif msg == "chars" then
     local n = 0
@@ -220,6 +227,7 @@ SlashCmdList.CRAFTRANK = function(msg)
     ns.Print("/crank tooltip - toggle the CraftRank lines on item tooltips")
     ns.Print("/crank cooldown - toggle the login note for ready cooldown crafts")
     ns.Print("/crank announce - toggle the flip note when you open a vendor")
+    ns.Print("/crank options - open the options page")
     ns.Print("/crank minimap - show or hide the minimap button")
     ns.Print("/crank debug - check setup")
     ns.Print("/crank chars - characters whose recipes are stored")

@@ -15,6 +15,7 @@ local COLS = {
 local frame, rowFrames, data, offset, statusText = nil, {}, {}, 0, nil
 local headers, headerButtons, craftOnly = {}, {}, {}
 local scroll, profDropdown, profNamesKey
+local checks = {} -- main window checkboxes, kept in step with the settings
 local search = "" -- lowercase text of the search box
 local emptyText   -- onboarding checklist shown in the list area while there is nothing to list
 
@@ -330,6 +331,7 @@ function ns.RefreshUI()
   if ns.InvalidateTipCache then ns.InvalidateTipCache() end
   if not frame or not frame:IsShown() then return end
   local s = ns.db.settings
+  for _, cb in ipairs(checks) do cb:SetChecked(s[cb.key] and true or false) end
   local flips = s.mode == "flips"
   local skipped, hidden
   if flips then data, skipped, hidden = ns.RankFlips() else data, skipped, hidden = ns.Rank() end
@@ -383,9 +385,11 @@ local function makeCheck(parent, label, key, x, y)
   fs:SetText(label)
   cb.label = fs
   cb:SetChecked(ns.db.settings[key])
+  cb.key = key
+  checks[#checks + 1] = cb
   cb:SetScript("OnClick", function(self)
     ns.db.settings[key] = self:GetChecked() and true or false
-    ns.RefreshUI()
+    ns.SettingsChanged()
   end)
   return cb
 end
