@@ -7,6 +7,7 @@ local defaults = {
   settings = {
     onlyProfitable = false,
     useSubCrafts = true,
+    useAlts = true,    -- also use recipes of other characters on this realm
     includeUnlearned = false,
     sortKey = "profit", -- column to sort by: item, prof, cost, sell, seen, profit, margin
     sortDesc = true,
@@ -160,6 +161,40 @@ SlashCmdList.CRAFTRANK = function(msg)
     ns.db.settings.minimap.hide = not ns.db.settings.minimap.hide
     ns.UpdateMinimapButton()
     ns.Print("Minimap button: " .. (ns.db.settings.minimap.hide and "hidden" or "shown"))
+  elseif msg == "chars" then
+    local n = 0
+    for _, key in ipairs(ns.PoolKeys()) do
+      local recipes = ns.db.chars[key] and ns.db.chars[key].recipes or {}
+      local count, profs, seen = 0, {}, {}
+      for _, r in pairs(recipes) do
+        count = count + 1
+        if not seen[r.profession] then seen[r.profession] = true; profs[#profs + 1] = r.profession end
+      end
+      table.sort(profs)
+      ns.Print(("  %s%s: %d recipes%s"):format(key, key == ns.CharKey() and " (this character)" or "", count,
+        #profs > 0 and (" (" .. table.concat(profs, ", ") .. ")") or ""))
+      n = n + 1
+    end
+    for key in pairs(ns.db.chars) do
+      local listed = false
+      for _, k in ipairs(ns.PoolKeys()) do if k == key then listed = true end end
+      if not listed then ns.Print(("  %s: not used (other realm or alts turned off)"):format(key)) end
+    end
+    ns.Print("/crank forget <name> drops a stored character.")
+  elseif msg:match("^forget") then
+    local name = msg:match("^forget%s+(.+)$")
+    if not name then ns.Print("Usage: /crank forget <character name>"); return end
+    local found
+    for key in pairs(ns.db.chars) do
+      if key:lower() == name or (key:match("^([^-]+)") or key):lower() == name then found = key end
+    end
+    if not found then ns.Print(("No stored character named %s. /crank chars lists them."):format(name))
+    elseif found == ns.CharKey() then ns.Print("That is this character. /crank reset clears its recipes.")
+    else
+      ns.db.chars[found] = nil
+      ns.Print(("Forgot %s."):format(found))
+      if ns.RefreshUI then ns.RefreshUI() end
+    end
   elseif msg == "reset" then
     ns.CharDB().recipes = {}
     ns.Print("Recipes for this character cleared. Open your profession windows again.")
@@ -172,6 +207,8 @@ SlashCmdList.CRAFTRANK = function(msg)
     ns.Print("/crank announce - toggle the flip note when you open a vendor")
     ns.Print("/crank minimap - show or hide the minimap button")
     ns.Print("/crank debug - check setup")
+    ns.Print("/crank chars - characters whose recipes are stored")
+    ns.Print("/crank forget <name> - drop a stored character")
     ns.Print("/crank reset - forget this character's recipes")
   else
     ns.ToggleUI()

@@ -4,17 +4,63 @@ local function yieldOf(r)
   return ((r.qtyMin or 1) + (r.qtyMax or 1)) / 2
 end
 
+-- Character keys are "Name-Realm".
+local function charName(key) return key:match("^([^-]+)") or key end
+local function charRealm(key) return key:match("^[^-]+%-(.+)$") end
+
+-- Characters whose recipes count: this one, plus alts on the same realm when "Use alts' recipes" is on.
+-- This character comes first, the others sorted by name.
+function ns.PoolKeys()
+  local me = ns.CharKey()
+  local keys = { me }
+  if ns.db.settings.useAlts then
+    local realm, others = charRealm(me), {}
+    for key in pairs(ns.db.chars) do
+      if key ~= me and charRealm(key) == realm then others[#others + 1] = key end
+    end
+    table.sort(others)
+    for _, k in ipairs(others) do keys[#keys + 1] = k end
+  end
+  return keys
+end
+
+-- The recipes the ranking works with: [recipeID] = { recipe, learned, mine, crafters = { names } }.
+-- If several characters know a recipe, yours is used when you know it, else the first alt's.
+function ns.PooledRecipes()
+  local pool = {}
+  local me = ns.CharKey()
+  for _, key in ipairs(ns.PoolKeys()) do
+    local data = ns.db.chars[key]
+    for id, r in pairs(data and data.recipes or {}) do
+      local e = pool[id]
+      if not e then
+        e = { recipe = r, learned = r.learned and true or false, mine = false, crafters = {} }
+        pool[id] = e
+      elseif not e.learned and r.learned then
+        e.recipe, e.learned = r, true
+      end
+      if r.learned then
+        e.crafters[#e.crafters + 1] = charName(key)
+        if key == me then e.mine = true end
+      end
+    end
+  end
+  return pool
+end
+
 -- One calculation run: indexes learned recipes by output and memoizes item costs.
 local function newRun()
   local s = ns.db.settings
-  local run = { memo = {}, blocked = 0, byOutput = {}, useSub = s.useSubCrafts, maxDepth = s.maxDepth or 4 }
-  for id, r in pairs(ns.CharDB().recipes) do
-    if r.learned then
-      local list = run.byOutput[r.output] or {}
+  local run = { memo = {}, blocked = 0, byOutput = {}, useSub = s.useSubCrafts, maxDepth = s.maxDepth or 4,
+                pool = ns.PooledRecipes() }
+  for id, e in pairs(run.pool) do
+    if e.learned then
+      local list = run.byOutput[e.recipe.output] or {}
       list[#list + 1] = id
-      run.byOutput[r.output] = list
+      run.byOutput[e.recipe.output] = list
     end
   end
+  for _, list in pairs(run.byOutput) do table.sort(list) end
   return run
 end
 
@@ -58,9 +104,10 @@ function resolveItem(run, itemID, depth, visiting)
   elseif run.useSub and run.byOutput[itemID] then
     visiting[itemID] = true
     for _, recipeID in ipairs(run.byOutput[itemID]) do
-      local c = craftCost(run, ns.CharDB().recipes[recipeID], depth, visiting)
+      local e = run.pool[recipeID]
+      local c = craftCost(run, e.recipe, depth, visiting)
       if c and (not best or c.perUnit < best.unit) then
-        c.recipeID = recipeID
+        c.recipeID, c.crafters, c.mine = recipeID, e.crafters, e.mine
         best = { itemID = itemID, unit = c.perUnit, source = "Craft", craft = c }
       end
     end
@@ -118,8 +165,9 @@ function ns.Rank()
   local run = newRun()
   local rows, skipped, hidden = {}, 0, 0
 
-  for recipeID, r in pairs(ns.CharDB().recipes) do
-    if r.learned or s.includeUnlearned then
+  for recipeID, e in pairs(run.pool) do
+    local r = e.recipe
+    if e.learned or s.includeUnlearned then
       local cost, missing = craftCost(run, r, 0, { [r.output] = true })
       local y = yieldOf(r)
       local ah = ns.Prices.AH(r.output)
@@ -136,9 +184,11 @@ function ns.Rank()
         elseif tooRare(seen) then
           hidden = hidden + 1
         else
-          cost.recipeID = recipeID
+          cost.recipeID, cost.crafters, cost.mine = recipeID, e.crafters, e.mine
           rows[#rows + 1] = {
-            kind = "craft", itemID = r.output, col3 = r.profession, costTotal = cost.total,
+            kind = "craft", itemID = r.output, costTotal = cost.total, profession = r.profession,
+            col3 = r.profession .. ((e.learned and not e.mine) and " (Alt)" or ""),
+            crafters = e.crafters, mine = e.mine,
             recipeID = recipeID, recipe = r, cost = cost, net = net, via = via, seen = seen,
             profit = profit, margin = profit / cost.total, yield = y,
           }
@@ -197,7 +247,8 @@ local function expandTree(parts, crafts, have)
     local remaining = math.max(0, required - owned)
     local batches = math.ceil(remaining / nodes[id].sub.yield - 1e-9)
     steps[#steps + 1] = { itemID = id, need = required, have = owned, make = remaining, batches = batches,
-                          output = batches * nodes[id].sub.yield }
+                          output = batches * nodes[id].sub.yield, crafters = nodes[id].sub.crafters,
+                          mine = nodes[id].sub.mine }
     add(nodes[id].sub.parts, batches)
   end
 
@@ -256,7 +307,8 @@ function ns.PrintShoppingList(list)
       ns.FormatCount(m.have), ns.FormatCount(m.buy), src, ns.Money(m.cost)))
   end
   for _, s in ipairs(list.steps) do
-    ns.Print(("  craft %s x %s (%d batch%s, have %s of %s)"):format(ns.FormatCount(s.output), ns.ItemName(s.itemID),
+    local who = (not s.mine and s.crafters and s.crafters[1]) and (" by " .. table.concat(s.crafters, "/")) or ""
+    ns.Print(("  craft%s %s x %s (%d batch%s, have %s of %s)"):format(who, ns.FormatCount(s.output), ns.ItemName(s.itemID),
       s.batches, s.batches == 1 and "" or "es", ns.FormatCount(s.have), ns.FormatCount(s.need)))
   end
   ns.Print(("Buy now %s. All materials at market %s. Sells for %s. Profit %s."):format(

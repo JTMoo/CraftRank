@@ -30,6 +30,16 @@ local function sourceText(m)
 end
 
 local function showLineTooltip(line)
+  local st = line.step
+  if st then
+    GameTooltip:SetOwner(line, "ANCHOR_RIGHT")
+    GameTooltip:SetItemByID(st.itemID)
+    GameTooltip:AddLine(" ")
+    local who = st.crafters and #st.crafters > 0 and table.concat(st.crafters, ", ") or "?"
+    GameTooltip:AddDoubleLine("Craft it with", who .. (st.mine and "" or " (alt)"), 1, 0.82, 0, 0.7, 0.9, 1)
+    GameTooltip:Show()
+    return
+  end
   local m = line.mat
   if not m then return end
   GameTooltip:SetOwner(line, "ANCHOR_RIGHT")
@@ -54,7 +64,7 @@ local function render()
   local shown = #entries > LINES and LINES - 1 or #entries
   for i = 1, LINES do
     local line, e = lineFrames[i], entries[i]
-    line.mat = nil
+    line.mat, line.step = nil, nil
     if i <= shown and e then
       local c = line.cells
       if e.mat then
@@ -68,7 +78,9 @@ local function render()
         c.cost:SetText(m.buy > 0 and ns.Money(m.cost) or "|cff808080-|r")
       else
         local s = e.step
-        c.item:SetText(("|cff66ccffCraft: %s|r"):format(ns.ItemName(s.itemID)))
+        local who = (not s.mine and s.crafters and s.crafters[1]) and (" (" .. s.crafters[1] .. ")") or ""
+        line.step = s
+        c.item:SetText(("|cff66ccffCraft: %s%s|r"):format(ns.ItemName(s.itemID), who))
         c.need:SetText(ns.FormatCount(s.need))
         c.have:SetText(s.have > 0 and ("|cff40ff40" .. ns.FormatCount(s.have) .. "|r") or "0")
         c.buy:SetText(s.make > 0 and ns.FormatCount(s.output) or "|cff808080-|r")

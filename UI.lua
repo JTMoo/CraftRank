@@ -45,8 +45,12 @@ local function addTree(parts, batches, indent)
   for _, p in ipairs(parts) do
     local qty = p.count * batches
     local color = p.source == "Craft" and "|cff66ccff" or (p.source == "Vendor" and "|cffffd100" or "|cffffffff")
+    local label = p.source
+    if p.sub and not p.sub.mine and p.sub.crafters and p.sub.crafters[1] then
+      label = "Craft: " .. table.concat(p.sub.crafters, ", ")
+    end
     GameTooltip:AddDoubleLine(
-      ("%s%s x %s %s(%s)|r"):format(indent, fmtCount(qty), ns.ItemName(p.itemID), color, p.source),
+      ("%s%s x %s %s(%s)|r"):format(indent, fmtCount(qty), ns.ItemName(p.itemID), color, label),
       ns.Money(p.unit * qty), 1, 1, 1, 1, 1, 1)
     if p.sub then
       addTree(p.sub.parts, qty / p.sub.yield, indent .. "    ")
@@ -94,6 +98,10 @@ local function showRowTooltip(row)
   GameTooltip:AddLine(" ")
   GameTooltip:AddLine(("Recipe: %s%s"):format(d.recipe.name,
     d.recipe.learned and "" or " |cffff4040(not learned)|r"))
+  if #d.crafters > 0 then
+    GameTooltip:AddDoubleLine("Crafted by", table.concat(d.crafters, ", ") .. (d.mine and "" or " (alt)"),
+      1, 0.82, 0, 0.7, 0.9, 1)
+  end
   GameTooltip:AddDoubleLine("Yield per craft", fmtCount(d.yield), 1, 1, 1, 1, 1, 1)
   GameTooltip:AddLine("Materials (cheapest source each):", 1, 0.82, 0)
   addTree(d.cost.parts, 1, "  ")
@@ -153,8 +161,9 @@ end
 -- Professions found in the stored recipes, sorted.
 local function professionNames()
   local set, list = {}, {}
-  for _, r in pairs(ns.CharDB().recipes) do
-    if r.profession and not set[r.profession] then set[r.profession] = true; list[#list + 1] = r.profession end
+  for _, e in pairs(ns.PooledRecipes()) do
+    local p = e.recipe.profession
+    if p and not set[p] then set[p] = true; list[#list + 1] = p end
   end
   table.sort(list)
   return list, set
@@ -193,7 +202,7 @@ local function applyFilters(rows, flips)
   if (search == "" and (pf == "" or flips)) then return rows end
   local out = {}
   for _, r in ipairs(rows) do
-    if (flips or pf == "" or r.col3 == pf)
+    if (flips or pf == "" or r.profession == pf)
       and (search == "" or (ns.ItemName(r.itemID) or ""):lower():find(search, 1, true)) then
       out[#out + 1] = r
     end
@@ -205,7 +214,8 @@ end
 local function recipeItems()
   local set, list = {}, {}
   local function add(id) if id and not set[id] then set[id] = true; list[#list + 1] = id end end
-  for _, r in pairs(ns.CharDB().recipes) do
+  for _, e in pairs(ns.PooledRecipes()) do
+    local r = e.recipe
     add(r.output)
     for _, slot in ipairs(r.reagents) do for _, id in ipairs(slot.items) do add(id) end end
   end
@@ -238,7 +248,7 @@ local function onboardingText(flips, raw, skipped, hidden)
 
   local items = flips and ns.VendorDB.AllItems() or recipeItems()
   if #items == 0 then items = ns.VendorDB.AllItems() end
-  local recipeBased = not flips and #items > 0 and next(ns.CharDB().recipes) ~= nil
+  local recipeBased = not flips and #items > 0 and next(ns.PooledRecipes()) ~= nil
   local priced = src and countPriced(items, recipeBased and nil or 1) or 0
   if priced > 0 then
     step(true, recipeBased and ("AH prices found for %d of %d items your recipes use"):format(priced, #items)
@@ -250,9 +260,10 @@ local function onboardingText(flips, raw, skipped, hidden)
 
   if not flips then
     local per, names = {}, {}
-    for _, r in pairs(ns.CharDB().recipes) do
-      if not per[r.profession] then names[#names + 1] = r.profession end
-      per[r.profession] = (per[r.profession] or 0) + 1
+    for _, e in pairs(ns.PooledRecipes()) do
+      local p = e.recipe.profession
+      if not per[p] then names[#names + 1] = p end
+      per[p] = (per[p] or 0) + 1
     end
     table.sort(names)
     if #names > 0 then
@@ -476,6 +487,7 @@ local function build()
   craftOnly[#craftOnly + 1] = makeCheck(frame, "Use sub-crafts", "useSubCrafts", 125)
   craftOnly[#craftOnly + 1] = makeCheck(frame, "Include unlearned", "includeUnlearned", 245)
   frame.rareLabel = makeCheck(frame, "", "hideRare", 380).label
+  craftOnly[#craftOnly + 1] = makeCheck(frame, "Use alts' recipes", "useAlts", 385, -54)
 
   local modeBtn = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
   modeBtn:SetSize(140, 22)
