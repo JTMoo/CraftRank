@@ -512,20 +512,19 @@ local function hover(id, tip, owner)
 end
 -- crafted item
 local txt = hover(7)
-ASSERT(txt:find("CraftRank craft | cost", 1, true) and txt:find("AH after cut", 1, true) and txt:find("profit", 1, true), "craftable item: cost, AH after cut and profit: " .. txt)
-ASSERT(txt:find("rarely seen", 1, true), "rarely seen is noted next to the AH value")
+ASSERT(txt:find("CraftRank Craft | cost ", 1, true) and txt:find(", profit +", 1, true), "craftable item: cost and profit on one line: " .. txt)
 -- vendor item with a vendor price and nearest vendor
 txt = hover(6)
-ASSERT(txt:find("sold by Jon, Ironforge", 1, true), "vendor line names the nearest vendor and zone: " .. txt)
+ASSERT(txt:find("Vendor | ", 1, true) and txt:find("Jon, Ironforge", 1, true), "vendor line names the nearest vendor and zone: " .. txt)
 -- flip
 txt = hover(11)
-ASSERT(txt:find("Flip: AH beats vendor", 1, true) and txt:find("profit", 1, true), "flip line for a profitable vendor item: " .. txt)
+ASSERT(txt:find("Vendor flip | buy ", 1, true) and txt:find(", profit +", 1, true), "flip line for a profitable vendor item: " .. txt)
 -- nothing known
 ASSERT(hover(2) == "", "no lines for unrelated items")
--- never more than four lines
-for _, id in ipairs({ 3, 5, 6, 7, 10, 11, 13 }) do
-  local n = select(2, hover(id):gsub("\\n", "\\n")) + 1
-  ASSERT(hover(id) == "" or n <= 4, "at most 4 lines for item " .. id)
+-- never more than two lines without Shift, whatever the item is
+local function nlines(t) return t == "" and 0 or select(2, t:gsub("\\n", "\\n")) + 1 end
+for _, id in ipairs({ 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13 }) do
+  ASSERT(nlines(hover(id)) <= 2, "at most 2 lines for item " .. id .. ": " .. hover(id))
 end
 -- cached: second hover does not touch the price source
 local calls = 0
@@ -560,7 +559,7 @@ NS.db.chars["Bob-Realm"] = { recipes = { [108] = { name = "Weave Thread", profes
   learned = true, reagents = { { items = { 13 }, count = 1 } } } } }
 NS.InvalidateTipCache()
 txt = hover(6)
-ASSERT(txt:find("craft (Bob)", 1, true), "tooltip names the alt who can craft it: " .. txt)
+ASSERT(txt:find("Craft (Alt)", 1, true), "tooltip marks an alt craft: " .. txt)
 NS.db.chars["Bob-Realm"] = nil
 NS.InvalidateTipCache()
 -- a broken hook never throws
@@ -1649,7 +1648,7 @@ BAGS = { [1] = 5 }
 local u = NS.BestUse(1)
 ASSERT(u and u.gain > 0 and u.row.profit > 0, "a profitable craft using the ore in bags is found")
 local text = tip(1)
-ASSERT(text:find("Best use: ", 1, true) and text:find(NAMES[u.row.itemID], 1, true), "tooltip shows the best use: " .. text)
+ASSERT(text:find("Best use | ", 1, true) and text:find(NAMES[u.row.itemID], 1, true), "tooltip shows the best use: " .. text)
 ASSERT(calls == 0, "hovering never ranks")
 -- the nested material (tin ore under tin bar under bronze) is found through the sub-craft tree
 BAGS = { [2] = 3 }
@@ -1962,18 +1961,18 @@ NS.recipeDB.items[110] = 11
 Fire("TRADE_SKILL_SHOW"); RunTimers()
 local function tip(id) TIPOWNER = nil; TIPLINES = {}; NS.InvalidateTipCache(); POSTCALLS[0](GameTooltip, { id = id }); return table.concat(TIPLINES, "\n") end
 local t = tip(11)
-ASSERT(t:find("Teaches: Fancy Potion | profit ", 1, true) and t:find(" per craft", 1, true), "recipe item shows what it teaches and the profit: " .. t)
-ASSERT(t:find("None of your characters knows it yet.", 1, true), "and that nobody knows it")
+ASSERT(t:find("Teaches Fancy Potion | ", 1, true) and t:find("/craft", 1, true), "recipe item shows what it teaches and the profit: " .. t)
+ASSERT(t:find("not known", 1, true), "and that nobody knows it")
 RECIPES[110].learned = true
 Fire("TRADE_SKILL_LIST_UPDATE"); RunTimers()
-ASSERT(tip(11):find("Already known by Jon.", 1, true), "a known recipe says who knows it")
+ASSERT(tip(11):find("known by Jon", 1, true), "a known recipe says who knows it")
 -- by the name after the colon when the bundled list does not know the item
 NS.recipeDB.items[110] = nil
-ASSERT(tip(11):find("Teaches: Fancy Potion", 1, true), "found by craft name")
+ASSERT(tip(11):find("Teaches Fancy Potion", 1, true), "found by craft name")
 -- a craft that was never read: just the name
 NAMES[11] = "Pattern: Unknown Thing"
 t = tip(11)
-ASSERT(t:find("Teaches: Unknown Thing | no price yet", 1, true) and not t:find("knows", 1, true), "unknown craft: name only: " .. t)
+ASSERT(t:find("Teaches Unknown Thing | no price yet", 1, true) and not t:find("known by", 1, true) and not t:find("not known", 1, true), "unknown craft: name only: " .. t)
 -- other items do not get the line
 CLASS = 7
 NAMES[11] = "Recipe: Fancy Potion"
@@ -2171,13 +2170,13 @@ s.includeUnlearned = false
 local function itip(id) TIPOWNER = nil; TIPLINES = {}; NS.InvalidateTipCache(); POSTCALLS[0](GameTooltip, { id = id }); return table.concat(TIPLINES, "\n") end
 local t = itip(2406)
 ASSERT(R.items[2158] == 2406, "item map")
-ASSERT(t:find("Teaches: Feine Lederstiefel | profit ", 1, true) and t:find("None of your characters knows it yet.", 1, true), "bundled recipe item: " .. t)
+ASSERT(t:find("Teaches Feine Lederstiefel | ", 1, true) and t:find("not known", 1, true), "bundled recipe item: " .. t)
 local saved = R.items[2158]
 R.items[2158] = nil
 t = itip(2406)
 NAMES[2406] = "Pattern: Fine Leather Boots"
 t = itip(2406)
-ASSERT(t:find("Teaches: Feine Lederstiefel", 1, true), "found by the English craft name in the bundled list: " .. t)
+ASSERT(t:find("Teaches Feine Lederstiefel", 1, true), "found by the English craft name in the bundled list: " .. t)
 R.items[2158] = saved
 NAMES[2406] = "Muster: Feine Lederstiefel"
 
@@ -2582,7 +2581,38 @@ ASSERT(table.concat(PRINTS, "\n", before + 1):find("Market: 30 listed.", 1, true
 -- item tooltip
 NS.db.settings.tooltipLines = true
 TIPOWNER = nil; TIPLINES = {}; NS.InvalidateTipCache(); POSTCALLS[0](GameTooltip, { id = 3 })
-ASSERT(table.concat(TIPLINES, "\n"):find("Listed 30, ~7 sold/day from 2 scans", 1, true), "item tooltip market line: " .. table.concat(TIPLINES, "|"))
+ASSERT(table.concat(TIPLINES, "\n"):find("Listed 30 | ~7/day", 1, true), "item tooltip market line: " .. table.concat(TIPLINES, "|"))
+do
+  local function hoverRaw(id) TIPOWNER = nil; TIPLINES = {}; NS.InvalidateTipCache(); POSTCALLS[0](GameTooltip, { id = id }); return TIPLINES end
+  local plainOf = function(l) return (l:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
+  local joined = function(t) local o = {}; for i, l in ipairs(t) do o[i] = plainOf(l) end return table.concat(o, " / ") end
+  local two = hoverRaw(3)
+  ASSERT(#two == 2, "craft and market: two lines, " .. #two)
+  ASSERT(plainOf(two[1]):find("^CraftRank Craft | cost ") and plainOf(two[2]):find("^Listed 30 | ~7/day$"), "fixed order: craft then market: " .. joined(two))
+  for _, l in ipairs(two) do ASSERT(plainOf(l):find("%S"), "no spacer or empty lines") end
+  -- a vendor flip outranks the market line; the vendor price line only shows with Shift
+  NS.db.vendorItems[3] = { price = 20, vendor = "Jon", zone = "Ironforge", limited = false }
+  local flip = hoverRaw(3)
+  ASSERT(#flip == 2 and plainOf(flip[1]):find("Craft | cost ") and plainOf(flip[2]):find("^Vendor flip | buy .*, profit %+"), "priority: craft, then vendor flip: " .. joined(flip))
+  local oldShift = IsShiftKeyDown
+  IsShiftKeyDown = function() return true end
+  local all = hoverRaw(3)
+  IsShiftKeyDown = oldShift
+  ASSERT(#all == 4, "Shift shows every candidate: " .. joined(all))
+  ASSERT(plainOf(all[3]):find("^Listed 30") and plainOf(all[4]):find("^Vendor | .*Jon, Ironforge"), "in fixed order: " .. joined(all))
+  -- the vendor price is only a line when nothing else applies
+  NS.db.vendorItems[3], NS.db.vendorItems[13] = nil, { price = 500, vendor = "Baker", zone = "Elwynn", limited = false }
+  AH[13] = 100
+  local lone = hoverRaw(13)
+  ASSERT(#lone == 1 and plainOf(lone[1]):find("Vendor | "), "vendor price alone: " .. joined(lone))
+  NS.db.vendorItems[13] = nil
+  -- a losing craft is red
+  RECIPES[101].out = 3
+  AH[3] = 1
+  NS.Prices.ClearCache()
+  local loss = hoverRaw(3)
+  ASSERT(loss[1]:find("profit |cffff4040%-"), "negative profit is red: " .. loss[1])
+end
 -- selftest and debug
 AUCTION_SOLD_MAIL_SUBJECT = "x %s"; AUCTION_EXPIRED_MAIL_SUBJECT = "y %s"
 C_AuctionHouse = { ReplicateItems = function() end, GetNumReplicateItems = function() return 0 end, GetReplicateItemInfo = function() end }
