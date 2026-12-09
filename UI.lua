@@ -77,24 +77,6 @@ local function addSeenLine(d)
   end
 end
 
--- Adds the reagent tree of one craft to the tooltip. `batches` scales counts for sub-crafts.
-local function addTree(parts, batches, indent)
-  for _, p in ipairs(parts) do
-    local qty = p.count * batches
-    local color = p.source == "Craft" and "|cff66ccff" or (p.source == "Vendor" and "|cffffd100" or "|cffffffff")
-    local label = p.source
-    if p.sub and not p.sub.mine and p.sub.crafters and p.sub.crafters[1] then
-      label = "Craft: " .. table.concat(p.sub.crafters, ", ")
-    end
-    GameTooltip:AddDoubleLine(
-      ("%s%s x %s %s(%s)|r"):format(indent, fmtCount(qty), ns.ItemName(p.itemID), color, label),
-      ns.Money(p.unit * qty), 1, 1, 1, 1, 1, 1)
-    if p.sub then
-      addTree(p.sub.parts, qty / p.sub.yield, indent .. "    ")
-    end
-  end
-end
-
 local function showFlipTooltip(row, d)
   GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
   GameTooltip:SetItemByID(d.itemID)
@@ -131,67 +113,106 @@ local function showFlipTooltip(row, d)
   GameTooltip:Show()
 end
 
+-- One compact line about the market: "Listed 240" on the left, your own sales or the guessed rate on the right.
+local function addMarketLine(d)
+  local mi = d.market
+  if not mi then
+    GameTooltip:AddLine("No listing data. Scan market at the AH.", 0.6, 0.6, 0.6)
+    return
+  end
+  local right, poor
+  if d.sales then
+    right, poor = ("you sold %d/%d"):format(d.sales.sold, d.sales.attempts), d.poorSell
+  elseif mi.perDay then
+    right = "~" .. ns.Market.Rate(mi.perDay) .. "/day"
+  end
+  local left = "Listed " .. fmtCount(mi.listed)
+  if right then
+    if poor then
+      GameTooltip:AddDoubleLine(left, right, 1, 0.82, 0, 1, 0.25, 0.25)
+    else
+      GameTooltip:AddDoubleLine(left, right, 1, 0.82, 0, 1, 1, 1)
+    end
+  else
+    GameTooltip:AddLine(left, 1, 0.82, 0)
+  end
+end
+
+-- What an unlearned craft needs, in two lines at most: skill and where it stands, then the recipe cost.
+local function addLearnLines(d)
+  local sk = d.skill
+  if sk and sk.need then
+    local need = (sk.approx and "about " or "") .. sk.need
+    if not sk.have then
+      GameTooltip:AddLine(("No character has this profession (needs %s %s)."):format(sk.name, need), 1, 0.5, 0.25, true)
+    else
+      local who = sk.mine and ("you have %d"):format(sk.have) or ("%s has %d"):format(sk.who or "an alt", sk.have)
+      if sk.ok then
+        GameTooltip:AddLine(("Needs %s %s, %s: learnable now."):format(sk.name, need, who), 0.4, 1, 0.4, true)
+      else
+        GameTooltip:AddLine(("Needs %s %s, %s."):format(sk.name, need, who), 1, 0.82, 0, true)
+      end
+    end
+  elseif sk and sk.have == nil then
+    GameTooltip:AddLine("No character has this profession.", 1, 0.5, 0.25, true)
+  end
+  local acq = ns.RecipeAcquire(d.recipeID, d.recipe)
+  local where = acq.plain and acq.plain ~= "" and (acq.plain:gsub("\n", ", ")) or nil
+  if acq.cost then
+    GameTooltip:AddDoubleLine("Recipe " .. ns.Money(acq.cost), where or ns.DescribeAcquire(acq.best), 1, 0.82, 0, 0.7, 0.9, 1)
+    local n = ns.PaysOffAfter(acq.cost, d.profit)
+    if n then GameTooltip:AddLine(("Pays off after %d craft%s."):format(n, n == 1 and "" or "s"), 0.4, 1, 0.4) end
+  else
+    GameTooltip:AddLine("Recipe: " .. (where or "no gold price known"), 0.7, 0.7, 0.7, true)
+  end
+end
+
+local TOP_MATS = 3
+
 local function showRowTooltip(row)
   local d = row.data
   if not d then return end
   if d.kind == "flip" then return showFlipTooltip(row, d) end
   GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
-  GameTooltip:SetItemByID(d.recipe.output)
-  GameTooltip:AddLine(" ")
-  GameTooltip:AddLine(("Recipe: %s%s"):format(ns.RecipeName(d.recipe),
-    d.learned and "" or " |cffff4040(not learned)|r"))
-  if not d.learned then
-    local sk = d.skill
-    if sk and sk.need then
-      local need = (sk.approx and "about " or "") .. sk.need
-      if not sk.have then
-        GameTooltip:AddLine(("No character has this profession (needs %s %s)."):format(sk.name, need), 1, 0.5, 0.25, true)
-      else
-        local who = sk.mine and ("you have %d"):format(sk.have) or ("%s has %d"):format(sk.who or "an alt", sk.have)
-        if sk.ok then
-          GameTooltip:AddLine(("Needs %s %s, %s: learnable now."):format(sk.name, need, who), 0.4, 1, 0.4, true)
-        else
-          GameTooltip:AddLine(("Needs %s %s, %s."):format(sk.name, need, who), 1, 0.82, 0, true)
-        end
-      end
-    elseif sk and sk.have == nil then
-      GameTooltip:AddLine("No character has this profession.", 1, 0.5, 0.25, true)
-    end
-    local acq = ns.RecipeAcquire(d.recipeID, d.recipe)
-    if acq.plain and acq.plain ~= "" then
-      GameTooltip:AddLine("Get it: " .. acq.plain:gsub("\n", ", "), 0.7, 0.9, 1, true)
-    end
-    if acq.cost then
-      GameTooltip:AddDoubleLine("Recipe cost", ns.Money(acq.cost) .. " (" .. ns.DescribeAcquire(acq.best) .. ")", 1, 0.82, 0, 1, 1, 1)
-      local n = ns.PaysOffAfter(acq.cost, d.profit)
-      if n then GameTooltip:AddLine(("Pays off after %d craft%s."):format(n, n == 1 and "" or "s"), 0.4, 1, 0.4) end
-    else
-      GameTooltip:AddLine("Recipe cost unknown (drop, quest or not sold for gold).", 0.7, 0.7, 0.7)
-    end
-  end
-  if #d.crafters > 0 then
-    GameTooltip:AddDoubleLine("Crafted by", table.concat(d.crafters, ", ") .. (d.mine and "" or " (alt)"),
-      1, 0.82, 0, 0.7, 0.9, 1)
-  end
-  GameTooltip:AddDoubleLine("Yield per craft", fmtCount(d.yield), 1, 1, 1, 1, 1, 1)
+  -- name (with the yield when it is not 1)
+  local name = ns.ItemName(d.recipe.output)
+  if d.yield ~= 1 then name = name .. " x" .. fmtCount(d.yield) end
+  GameTooltip:AddLine(("|c%s%s|r%s"):format(ns.ItemColor(d.recipe.output), name, d.learned and "" or " |cffff4040(not learned)|r"))
+  -- profession and who crafts it
+  local who = #d.crafters > 0 and (table.concat(d.crafters, ", ") .. (d.mine and "" or " (alt)")) or "not learned"
+  GameTooltip:AddDoubleLine(d.profession or "?", who, 0.8, 0.8, 0.8, 0.7, 0.9, 1)
   local state, left = ns.CooldownState(d.cd)
   if state == "ready" then
     GameTooltip:AddDoubleLine("Cooldown", "ready", 1, 0.82, 0, 0.25, 1, 0.25)
   elseif state == "wait" then
     GameTooltip:AddDoubleLine("Cooldown", "ready in " .. ns.FormatDuration(left), 1, 0.82, 0, 1, 0.5, 0.25)
   elseif state == "unknown" then
-    GameTooltip:AddDoubleLine("Cooldown", "craft has a cooldown (open the profession to read it)", 1, 0.82, 0, 0.7, 0.7, 0.7)
+    GameTooltip:AddDoubleLine("Cooldown", "open the profession to read it", 1, 0.82, 0, 0.7, 0.7, 0.7)
   end
-  GameTooltip:AddLine("Materials (cheapest source each):", 1, 0.82, 0)
-  addTree(d.cost.parts, 1, "  ")
-  GameTooltip:AddDoubleLine("Total cost", ns.Money(d.cost.total), 1, 0.82, 0, 1, 1, 1)
-  GameTooltip:AddDoubleLine(d.via == "AH" and "Sells for (after 5% AH cut)" or "Sells to vendor for",
-    ns.Money(d.net), 1, 0.82, 0, 1, 1, 1)
-  addSeenLine(d)
-  addMarketLines(d)
-  GameTooltip:AddDoubleLine("Profit per craft", ns.Money(d.profit), 1, 0.82, 0, 1, 1, 1)
-  GameTooltip:AddLine("Right-click: shopping list.", 0.4, 1, 0.4)
-  GameTooltip:AddLine("Shift-click to link the item.", 0.5, 0.5, 0.5)
+  if not d.learned then addLearnLines(d) end
+  -- cost, sells, profit
+  GameTooltip:AddDoubleLine("Cost", ns.Money(d.cost.total), 1, 0.82, 0, 1, 1, 1)
+  local sells = d.via == "AH" and "Sells (after cut)" or "Sells to vendor"
+  if d.via == "AH" and d.seen and d.seen < (ns.db.settings.minSeen or 5) then sells = sells .. " |cffff8040rarely seen|r" end
+  GameTooltip:AddDoubleLine(sells, ns.Money(d.net), 1, 0.82, 0, 1, 1, 1)
+  GameTooltip:AddDoubleLine("Profit", ns.SignedMoney(d.profit), 1, 0.82, 0, 1, 1, 1)
+  if d.risky then
+    GameTooltip:AddLine(("Risky price (?): about %dx the vendor price with few sales seen."):format(math.floor(d.risky + 0.5)), 1, 0.6, 0.2, true)
+  end
+  -- the three dearest materials, then how many more
+  local mats = {}
+  for i, p in ipairs(d.cost.parts) do mats[i] = p end
+  table.sort(mats, function(a, b) return a.unit * a.count > b.unit * b.count end)
+  for i, p in ipairs(mats) do
+    if i > TOP_MATS then
+      GameTooltip:AddLine(("  +%d more"):format(#mats - TOP_MATS), 0.6, 0.6, 0.6)
+      break
+    end
+    local color = p.source == "Craft" and "|cff66ccff" or (p.source == "Vendor" and "|cffffd100" or "|cffffffff")
+    GameTooltip:AddDoubleLine(("  %s%s x %s|r"):format(color, fmtCount(p.count), ns.ItemName(p.itemID)), ns.Money(p.unit * p.count), 1, 1, 1, 1, 1, 1)
+  end
+  addMarketLine(d)
+  GameTooltip:AddLine("Right-click: shopping list", 0.5, 0.5, 0.5)
   GameTooltip:Show()
 end
 

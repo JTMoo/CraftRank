@@ -55,9 +55,9 @@ ASSERT(cellFor(7).cells.seen:GetText():find("2") and cellFor(7).cells.seen:GetTe
 ASSERT(cellFor(3).cells.seen:GetText():find("-"), "unknown count shows a dash")
 cellFor(7)._scripts.OnEnter(cellFor(7))
 local tip = table.concat(TIPLINES, "\\n")
-ASSERT(tip:find("Seen on AH | 2x", 1, true) and tip:find("Rarely seen", 1, true), "tooltip shows seen count and warning")
+ASSERT(tip:find("rarely seen", 1, true), "tooltip flags a rarely seen price: " .. tip)
 cellFor(3)._scripts.OnEnter(cellFor(3))
-ASSERT(table.concat(TIPLINES, "\\n"):find("Seen on AH | unknown", 1, true), "tooltip says unknown without a count")
+ASSERT(not table.concat(TIPLINES, "\\n"):find("rarely seen", 1, true), "no warning without a count")
 -- hide rarely seen
 s.hideRare = true
 rows, skipped, hidden = NS.Rank()
@@ -471,7 +471,7 @@ for _, rf in ipairs(FindAll(function(f) return f.cells ~= nil and f._parent == f
 end
 ASSERT(#shown == 1 and shown[1].data.recipeID == 109 and shown[1].cells.prof:GetText() == "Alchemy (Alt)", "filtering by an alt profession works")
 shown[1]._scripts.OnEnter(shown[1])
-ASSERT(table.concat(TIPLINES, "\\n"):find("Crafted by | Bob (alt)", 1, true), "tooltip names the alt crafter")
+ASSERT(table.concat(TIPLINES, "\\n"):find("Alchemy | Bob (alt)", 1, true), "tooltip names the profession and the alt crafter")
 s.profFilter = ""; NS.RefreshUI()
 -- shopping list notes who crafts the sub-craft
 local steps = NS.ShoppingList(gadget, 2).steps
@@ -1838,8 +1838,8 @@ ASSERT(rf, "the unlearned craft is listed")
 ASSERT(rf.data.profit == rf.data.net - rf.data.cost.total, "recipe cost is not subtracted from the profit")
 rf._scripts.OnEnter(rf)
 local tip = table.concat(TIPLINES, "\n")
-ASSERT(tip:find("Get it: Vendor: Bob, Stormwind", 1, true), "tooltip says where to get it: " .. tip)
-ASSERT(tip:find("Recipe cost | 0g25s00c (trainer Trainer Tom)", 1, true), "tooltip shows the recipe cost")
+ASSERT(tip:find("Vendor: Bob, Stormwind", 1, true), "tooltip says where to get it: " .. tip)
+ASSERT(tip:find("Recipe 0g25s00c |", 1, true), "tooltip shows the recipe cost")
 local n = math.ceil(2500 / rf.data.profit)
 ASSERT(tip:find("Pays off after " .. n .. " craft", 1, true), "tooltip shows the payoff")
 local rf2
@@ -1847,7 +1847,7 @@ for _, f in ipairs(FindAll(function(x) return x.cells ~= nil and x.data ~= nil e
   if f.data.recipeID == 111 then rf2 = f end
 end
 rf2._scripts.OnEnter(rf2)
-ASSERT(table.concat(TIPLINES, "\n"):find("Recipe cost unknown", 1, true), "tooltip admits when the cost is unknown")
+ASSERT(table.concat(TIPLINES, "\n"):find("Recipe: ", 1, true) and not table.concat(TIPLINES, "\n"):find("Recipe 0g", 1, true), "tooltip admits when the cost is unknown")
 """)
 print("\n".join(L8.eval("PRINTS").values())[:0])
 
@@ -2170,8 +2170,8 @@ end
 ASSERT(rf, "listed")
 rf._scripts.OnEnter(rf)
 local tip = table.concat(TIPLINES, "\n")
-ASSERT(tip:find("Recipe: Feine Lederstiefel", 1, true) and tip:find("Get it: Vendor: Bob, Orgrimmar", 1, true), "tooltip: " .. tip)
-ASSERT(tip:find("Recipe cost | 0g05s00c (vendor)", 1, true) and tip:find("Pays off after", 1, true), "cost and payoff in the tooltip")
+ASSERT(tip:find("Feine Lederstiefel", 1, true) and tip:find("Vendor: Bob, Orgrimmar", 1, true), "tooltip: " .. tip)
+ASSERT(tip:find("Recipe 0g05s00c |", 1, true) and tip:find("Pays off after", 1, true), "cost and payoff in the tooltip")
 
 -- recipe item tooltip works without Include unlearned
 s.includeUnlearned = false
@@ -2471,7 +2471,7 @@ ASSERT(status():find("without listing data: Scan market at the AH", 1, true), "t
 ASSERT(FindByText(CraftRankFrame, "Gold/day") == nil and FindByText(CraftRankFrame, "Market") == nil, "no Gold/day or Market column")
 ASSERT(FindByText(CraftRankFrame, "Listed") ~= nil, "Listed header")
 cells(101)._scripts.OnEnter(cells(101))
-ASSERT(table.concat(TIPLINES, "\n"):find("No listing data yet", 1, true), "tooltip says to scan")
+ASSERT(table.concat(TIPLINES, "\n"):find("No listing data. Scan market", 1, true), "tooltip says to scan")
 -- scans: copper bar (101 makes 3) 30 listed, tin bar (102 makes 4) 250 listed, bronze (103 makes 5) unknown
 M.Ingest({ [3] = { n = 4, q = 40, ns = 3, low = 90, sellers = { A = 20, B = 10, C = 10 } }, [4] = { n = 1, q = 250, ns = 1, low = 190, sellers = { A = 250 } } }, { [3] = true, [4] = true }, 1000000)
 SERVERTIME = 1000000 + 24 * 3600
@@ -2563,8 +2563,28 @@ NS.RefreshUI()
 local c101 = cells(101)
 c101._scripts.OnEnter(c101)
 local tip = table.concat(TIPLINES, "\n")
-ASSERT(tip:find("Listed | 30 in 3 auctions by 3 sellers", 1, true) and tip:find("~10 from 2 scans", 1, true) == nil, "tooltip: listed: " .. tip)
-ASSERT(tip:find("Sold per day (guess) | ~7 from 2 scans", 1, true), "tooltip: estimate is an info line: " .. tip)
+ASSERT(tip:find("Listed 30 | ~7/day", 1, true), "tooltip: one listed line with the estimate: " .. tip)
+ASSERT(tip:find("Right-click: shopping list", 1, true) and not tip:find("Shift-click", 1, true) and not tip:find("Yield per craft", 1, true), "row tooltip: only the short right-click hint")
+do
+  -- a craft with five materials shows the three dearest and "+2 more"
+  local d = { kind = "craft", recipe = { output = 7 }, recipeID = 1, learned = true, mine = true, crafters = { "Jon" }, yield = 1, profession = "Testing",
+    via = "AH", net = 5000, profit = 1000, cost = { total = 4000, parts = {
+      { itemID = 1, count = 1, unit = 10, source = "AH" }, { itemID = 2, count = 1, unit = 20, source = "AH" },
+      { itemID = 3, count = 1, unit = 300, source = "AH" }, { itemID = 4, count = 1, unit = 400, source = "Vendor" },
+      { itemID = 5, count = 1, unit = 500, source = "AH" } } } }
+  local oldTip = TIPLINES
+  TIPLINES = {}
+  local orig = c101.data
+  c101.data = d
+  c101._scripts.OnEnter(c101)
+  c101.data = orig
+  local t = table.concat(TIPLINES, "\n")
+  ASSERT(t:find("+2 more", 1, true), "more materials: +N more")
+  ASSERT(t:find("Bronze Bar", 1, true) and t:find("Copper Ore", 1, true) == nil, "three dearest materials only: " .. t)
+  local n = select(2, t:gsub("\n", "")) + 1
+  ASSERT(n <= 12, "row tooltip stays short: " .. n .. " lines")
+  TIPLINES = oldTip
+end
 ASSERT(not tip:find("Gold/day", 1, true) and not tip:find("Flooded", 1, true), "no Gold/day or flooded text")
 -- own sell-through
 M.Data().sales[3] = { sold = 1, expired = 9, by = { Jon = { sold = 1, expired = 9 } } }
@@ -2573,7 +2593,7 @@ ASSERT(r101.poorSell, "under 30% of 5 or more: poor")
 NS.RefreshUI(); c101 = cells(101)
 ASSERT(c101.cells.listed:GetText():find("|cffff4040!|r", 1, true), "red marker in the Listed cell")
 c101._scripts.OnEnter(c101)
-ASSERT(table.concat(TIPLINES, "\n"):find("You sold 1 of 10 (9 expired)", 1, true), "tooltip: own sell-through")
+ASSERT(table.concat(TIPLINES, "\n"):find("Listed 30 | you sold 1/10", 1, true), "tooltip: own sell-through replaces the estimate")
 M.Data().sales[3] = { sold = 1, expired = 3, by = {} }
 ASSERT(not rowFor(101).poorSell, "under 5 attempts: no mark")
 M.Data().sales[3] = nil
