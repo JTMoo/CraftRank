@@ -3,14 +3,14 @@ local _, ns = ...
 -- Shopping list panel: attached to the right edge of the main window.
 -- Opened with a right-click on a craft row. Shows what to buy for N crafts, minus what you own.
 
-local LINES, LINE_H = 16, 18
+local LINES, LINE_H = 14, 18
+local QTY_W, COST_W = 40, 90
+local TOP_H, BOTTOM_H = 126, 44 -- summary block above the buy table, button row below it
+-- Panel width is 20 + the sum of these; the item column takes what the quantity and cost columns leave.
 local COLS = {
-  { key = "item",   title = "Material", w = 140, justify = "LEFT" },
-  { key = "need",   title = "Need",     w = 38,  justify = "RIGHT" },
-  { key = "have",   title = "Have",     w = 38,  justify = "RIGHT" },
-  { key = "buy",    title = "Buy",      w = 38,  justify = "RIGHT" },
-  { key = "source", title = "From",     w = 140, justify = "LEFT" },
-  { key = "cost",   title = "Cost",     w = 80,  justify = "RIGHT" },
+  { key = "qty",  w = QTY_W },
+  { key = "item", w = 250 },
+  { key = "cost", w = COST_W },
 }
 
 local panel, lineFrames = nil, {}
@@ -194,9 +194,15 @@ local function showLineTooltip(line)
   if st then
     GameTooltip:SetOwner(line, "ANCHOR_RIGHT")
     GameTooltip:SetItemByID(st.itemID)
-    GameTooltip:AddLine(" ")
     local who = st.crafters and #st.crafters > 0 and table.concat(st.crafters, ", ") or "?"
     GameTooltip:AddDoubleLine("Craft it with", who .. (st.mine and "" or " (alt)"), 1, 0.82, 0, 0.7, 0.9, 1)
+    GameTooltip:Show()
+    return
+  end
+  if line.haveNames then
+    GameTooltip:SetOwner(line, "ANCHOR_RIGHT")
+    GameTooltip:AddLine("Already in your bags", 1, 0.82, 0)
+    for _, n in ipairs(line.haveNames) do GameTooltip:AddLine(n, 0.8, 0.8, 0.8) end
     GameTooltip:Show()
     return
   end
@@ -205,49 +211,82 @@ local function showLineTooltip(line)
   GameTooltip:SetOwner(line, "ANCHOR_RIGHT")
   GameTooltip:SetItemByID(m.itemID)
   if line.pinTarget then
-    GameTooltip:AddLine(" ")
     GameTooltip:AddLine("Click: map pin to " .. (line.pinTarget.name or "the vendor"), 0.4, 1, 0.4)
   elseif line.searchItem and ns.AH.IsOpen() then
-    GameTooltip:AddLine(" ")
     GameTooltip:AddLine("Click: search the auction house", 0.4, 1, 0.4)
   end
   GameTooltip:Show()
 end
+
+local GREY = "|cff808080"
+
+-- The lines of the buy table, in order: Auction house (dearest first), the vendor stops, Learn first, one
+-- grey "Already have" line for what is fully covered, then the "Craft first" steps. Pure data, no frames.
+-- Each entry: { kind = "head"|"mat"|"learn"|"have"|"step", ... }
+local function buildEntries(l)
+  local ah, vendors, learn, owned, crafts = nil, {}, nil, nil, nil
+  for _, g in ipairs(l.groups) do
+    if g.kind == "ah" then ah = g
+    elseif g.kind == "vendor" then vendors[#vendors + 1] = g
+    elseif g.kind == "learn" then learn = g
+    elseif g.kind == "owned" then owned = g
+    elseif g.kind == "craft" then crafts = g end
+  end
+  local out = {}
+  if ah then
+    out[#out + 1] = { kind = "head", group = ah, text = "|cffffffffAuction house|r" .. (ns.AH.IsOpen() and "  |cff66ff66click a line to search|r" or ""), cost = ah.cost }
+    local items = {}
+    for i, m in ipairs(ah.items) do items[i] = m end
+    table.sort(items, function(a, b)
+      if (a.cost or 0) ~= (b.cost or 0) then return (a.cost or 0) > (b.cost or 0) end
+      return a.itemID < b.itemID
+    end)
+    for _, m in ipairs(items) do out[#out + 1] = { kind = "mat", mat = m, group = ah } end
+  end
+  for _, g in ipairs(vendors) do
+    local place = ns.VendorDB.Place(g.where, ", ")
+    out[#out + 1] = { kind = "head", group = g, text = "|cffffd100" .. g.title .. (place and (", " .. place) or "") .. "|r", cost = g.cost }
+    for _, m in ipairs(g.items) do out[#out + 1] = { kind = "mat", mat = m, group = g } end
+  end
+  if learn then
+    out[#out + 1] = { kind = "head", group = learn, text = "|cff66ccffLearn first|r" }
+    for _, m in ipairs(learn.items) do out[#out + 1] = { kind = "learn", mat = m, group = learn } end
+  end
+  if owned and #owned.items > 0 then
+    local names = {}
+    for _, m in ipairs(owned.items) do names[#names + 1] = ns.ItemName(m.itemID) end
+    out[#out + 1] = { kind = "have", names = names }
+  end
+  if crafts then
+    for _, st in ipairs(crafts.items) do out[#out + 1] = { kind = "step", step = st, group = crafts } end
+  end
+  return out
+end
+ns.ShopEntries = buildEntries
 
 local function render()
   if not panel or not state.row then return end
   list = ns.ShoppingList(state.row, state.crafts)
   applyPlan()
   state.lastUsed = ns.Clock()
-  panel.title:SetText(("Shopping list: %s"):format(ns.ItemName(state.row.itemID)))
-  panel.makes:SetText(("makes about %s"):format(ns.FormatCount(list.makes)))
+  local row = state.row
+  panel.head:SetText(("%sx |c%s%s|r"):format(ns.FormatCount(list.makes), ns.ItemColor(row.itemID), ns.ItemName(row.itemID)))
 
-  -- One line per group header, material or craft step.
-  local entries = {}
-  for _, g in ipairs(list.groups) do
-    entries[#entries + 1] = { group = g }
-    for _, item in ipairs(g.items) do
-      entries[#entries + 1] = g.kind == "craft" and { step = item, parent = g } or { mat = item, parent = g }
-    end
-  end
+  local entries = buildEntries(list)
   local shown = #entries > LINES and LINES - 1 or #entries
   for i = 1, LINES do
     local line, e = lineFrames[i], entries[i]
-    line.mat, line.step, line.group, line.pinTarget, line.searchItem, line.learn = nil, nil, nil, nil, nil, nil
+    line.mat, line.step, line.group, line.pinTarget, line.searchItem, line.learn, line.haveNames = nil, nil, nil, nil, nil, nil, nil
     local c = line.cells
+    line.icon:Hide()
     if i <= shown and e then
-      if e.group then
-        local g = e.group
-        line.group = g
-        line.pinTarget = g.where
-        local color = g.kind == "vendor" and "|cffffd100" or (g.kind == "craft" or g.kind == "learn") and "|cff66ccff" or "|cffffffff"
-        if g.kind == "owned" then color = "|cff808080" end
-        c.item:SetText(color .. g.title .. "|r")
-        c.need:SetText(""); c.have:SetText(""); c.buy:SetText("")
-        local place = ns.VendorDB.Place(g.where, " ")
-        c.source:SetText(place and ("|cffb0b0b0" .. place .. "|r") or "")
-        c.cost:SetText(g.cost and ns.Money(g.cost) or "")
-      elseif e.mat and e.mat.acq then
+      c.qty:SetText(""); c.cost:SetText("")
+      if e.kind == "head" then
+        line.group = e.group
+        line.pinTarget = e.group.where
+        c.item:SetText(e.text)
+        c.cost:SetText(e.cost and ns.Money(e.cost) or "")
+      elseif e.kind == "learn" then
         -- "Learn first": the recipe of an unlearned craft
         local m = e.mat
         line.mat, line.learn = m, m
@@ -255,45 +294,50 @@ local function render()
         if searchable then line.searchItem = m.itemID end
         local w = m.mat and m.mat.where and m.mat.where[1]
         line.pinTarget = w or nil
-        c.item:SetText(("   %s|cff66ccffLearn: %s|r"):format(m.done and CHECK or "", m.name))
-        c.need:SetText(m.need > 0 and "1" or "")
-        c.have:SetText(m.need > 0 and (m.have > 0 and ("|cff40ff40" .. m.have .. "|r") or "0") or "")
-        c.buy:SetText(m.need > 0 and (m.buy > 0 and "1" or "|cff808080-|r") or "")
-        local src
-        if m.done then src = "in your bags"
-        elseif m.kind == "ah" then src = searchable and ns.AH.IsOpen() and "|cff66ff66Search|r" or "Auction house"
-        elseif m.kind == "vendor" then src = w and w.name or "Vendor"
-        elseif m.kind == "trainer" then src = "Any " .. (m.profession or "") .. " trainer"
-        else src = ((m.plain or ""):match("^[^\n]+") or "see tooltip") end
-        c.source:SetText(src)
-        c.cost:SetText(m.cost and not m.done and ns.Money(m.cost) or "|cff808080-|r")
-      elseif e.mat then
+        c.qty:SetText(m.buy > 0 and "1" or "")
+        local how
+        if m.done then how = "in your bags"
+        elseif m.kind == "ah" then how = "auction house"
+        elseif m.kind == "vendor" then how = "vendor"
+        elseif m.kind == "trainer" then how = "any " .. (m.profession or "") .. " trainer"
+        else how = (m.plain or ""):match("^[^\n]+") or "see tooltip" end
+        c.item:SetText(("%s|cff66ccff%s|r %s(%s)|r"):format(m.done and CHECK or "", m.name, GREY, how))
+        c.cost:SetText(m.cost and not m.done and ns.Money(m.cost) or GREY .. "-|r")
+      elseif e.kind == "mat" then
         local m = e.mat
         line.mat = m
-        line.pinTarget = e.parent.where
-        local searchable = e.parent.kind == "ah" and not m.done
+        line.pinTarget = e.group.where
+        local searchable = e.group.kind == "ah" and not m.done
         if searchable then line.searchItem = m.itemID end
-        c.item:SetText(("   %s|c%s%s|r"):format(m.done and CHECK or "", ns.ItemColor(m.itemID), ns.ItemName(m.itemID)))
-        c.need:SetText(ns.FormatCount(m.need))
-        c.have:SetText(m.have > 0 and ("|cff40ff40" .. ns.FormatCount(m.have) .. "|r") or "0")
-        c.buy:SetText(m.buy > 0 and ns.FormatCount(m.buy) or "|cff808080-|r")
-        c.source:SetText(searchable and ns.AH.IsOpen() and "|cff66ff66Search|r" or "")
-        c.cost:SetText(m.buy > 0 and ns.Money(m.cost) or "|cff808080-|r")
+        local icon = C_Item.GetItemIconByID(m.itemID)
+        if icon then line.icon:SetTexture(icon); line.icon:Show() end
+        local have = m.have > 0 and (" " .. GREY .. "(have " .. ns.FormatCount(m.have) .. ")|r") or ""
+        c.qty:SetText(m.buy > 0 and ("|cffffffff" .. ns.FormatCount(m.buy) .. "|r") or GREY .. "-|r")
+        c.item:SetText(("%s|c%s%s|r%s"):format(m.done and CHECK or "", ns.ItemColor(m.itemID), ns.ItemName(m.itemID), have))
+        c.cost:SetText(m.buy > 0 and ns.Money(m.cost) or GREY .. "-|r")
+      elseif e.kind == "have" then
+        line.haveNames = e.names
+        local text = table.concat(e.names, ", ")
+        if #text > 60 then
+          local keep, len = {}, 0
+          for _, n in ipairs(e.names) do
+            if len + #n > 48 then break end
+            keep[#keep + 1] = n; len = len + #n + 2
+          end
+          text = table.concat(keep, ", ") .. (" +%d"):format(#e.names - #keep)
+        end
+        c.item:SetText(GREY .. "Already have: " .. text .. "|r")
       else
         local s = e.step
         local who = (not s.mine and s.crafters and s.crafters[1]) and (" (" .. s.crafters[1] .. ")") or ""
         line.step = s
-        c.item:SetText(("   |cff66ccffCraft: %s%s|r"):format(ns.ItemName(s.itemID), who))
-        c.need:SetText(ns.FormatCount(s.need))
-        c.have:SetText(s.have > 0 and ("|cff40ff40" .. ns.FormatCount(s.have) .. "|r") or "0")
-        c.buy:SetText(s.make > 0 and ns.FormatCount(s.output) or "|cff808080-|r")
-        c.source:SetText(s.batches > 0 and ("|cff66ccff" .. s.batches .. (s.batches == 1 and " batch|r" or " batches|r")) or "|cff808080-|r")
-        c.cost:SetText("|cff808080-|r")
+        local name = s.recipe and ns.RecipeName(s.recipe) or ns.ItemName(s.itemID)
+        c.item:SetText(("|cff66ccffCraft %sx %s%s|r"):format(ns.FormatCount(s.batches), name, who))
       end
       line:Show()
     elseif i == shown + 1 and #entries > shown then
-      c.item:SetText(("|cff808080and %d more (Print to chat)|r"):format(#entries - shown))
-      for _, k in ipairs({ "need", "have", "buy", "source", "cost" }) do c[k]:SetText("") end
+      c.qty:SetText(""); c.cost:SetText("")
+      c.item:SetText(("%sand %d more (Print to chat)|r"):format(GREY, #entries - shown))
       line:Show()
     else
       line:Hide()
@@ -302,27 +346,22 @@ local function render()
 
   local pending = #pendingAH()
   panel.searchNext:SetEnabled(pending > 0 and ns.AH.IsOpen())
-  panel.hint:SetText(ns.AH.IsOpen() and "Auction house open: click a line or Search next." or "Click a vendor for a map pin.")
   panel.tBuy:SetText(ns.Money(list.buyCost))
-  panel.tTotal:SetText(ns.Money(list.totalCost))
   panel.tSell:SetText(ns.Money(list.revenue))
-  panel.tProfit:SetText(ns.Money(list.profit))
+  local profit = list.profit
+  panel.tProfit:SetText((profit >= 0 and "|cff40ff40" or "|cffff4040") .. ns.SignedMoney(profit) .. "|r")
   -- The recipe is a one-time cost, kept out of the profit above.
   local L = list.learn
-  panel.tRecipeLabel:SetShown(L ~= nil)
   panel.tRecipe:SetShown(L ~= nil)
   if L then
     local text
-    if L.done then text = "in your bags"
+    if L.done then text = "+ recipe in your bags"
     elseif list.recipeCost then
-      text = ns.Money(list.recipeCost)
+      text = "+ recipe " .. ns.Money(list.recipeCost)
       if list.payoff then text = text .. (", pays off after %d craft%s"):format(list.payoff, list.payoff == 1 and "" or "s") end
-    else text = "price unknown, see Learn first" end
+    else text = "+ recipe: price unknown, see Learn first" end
     panel.tRecipe:SetText(text)
   end
-  local mi = list.marketInfo
-  panel.tMarketLabel:SetShown(true)
-  panel.tMarket:SetText(mi and ("%d listed"):format(mi.listed) or "no data (Scan market)")
   updateRouteButton()
 end
 
@@ -340,7 +379,7 @@ local function build(parent)
   local width = 20
   for _, c in ipairs(COLS) do width = width + c.w end
   panel = CreateFrame("Frame", "CraftRankShopFrame", parent, "BasicFrameTemplateWithInset")
-  panel:SetSize(width + 4, 150 + LINES * LINE_H + 84 + 14)
+  panel:SetSize(width, TOP_H + LINES * LINE_H + BOTTOM_H)
   panel:SetPoint("TOPLEFT", parent, "TOPRIGHT", 2, 0)
   panel:SetFrameStrata("HIGH")
   panel:EnableMouse(true)
@@ -348,21 +387,40 @@ local function build(parent)
   ns.OnScript(panel, "OnShow", function() ns.SyncEscape() end)
   ns.OnScript(panel, "OnHide", function() ns.SyncEscape() end)
 
-  panel.title = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-  panel.title:SetPoint("TOP", 0, -5)
+  local title = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+  title:SetPoint("TOP", 0, -5)
+  title:SetText("Shopping list")
+  panel.title = title
 
-  -- Quantity: number of crafts
-  local label = panel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-  label:SetPoint("TOPLEFT", 16, -34)
-  label:SetText("Crafts")
+  -- Summary: what it makes, then three figures, then the one-time recipe cost
+  panel.head = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+  panel.head:SetPoint("TOPLEFT", 16, -30)
+  panel.head:SetWidth(width - 32)
+  panel.head:SetJustifyH("LEFT")
+  panel.head:SetWordWrap(false)
+  local function figure(text, key, y)
+    local l = panel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    l:SetPoint("TOPLEFT", 16, y)
+    l:SetText(text)
+    local v = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    v:SetPoint("TOPRIGHT", -16, y)
+    v:SetJustifyH("RIGHT")
+    panel[key] = v
+  end
+  figure("To buy", "tBuy", -56)
+  figure("Sells for", "tSell", -73)
+  figure("Profit", "tProfit", -90)
+  panel.tRecipe = panel:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+  panel.tRecipe:SetPoint("TOPLEFT", 16, -108)
 
+  -- Bottom row: quantity, Search next, Pin route, Print to chat
   local minus = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
   minus:SetSize(24, 22)
-  minus:SetPoint("LEFT", label, "RIGHT", 10, 0)
+  minus:SetPoint("BOTTOMLEFT", 14, 10)
   minus:SetText("-")
 
   local box = CreateFrame("EditBox", nil, panel, "InputBoxTemplate")
-  box:SetSize(42, 22)
+  box:SetSize(38, 22)
   box:SetPoint("LEFT", minus, "RIGHT", 8, 0)
   box:SetAutoFocus(false)
   box:SetNumeric(true)
@@ -370,18 +428,27 @@ local function build(parent)
   box:SetJustifyH("CENTER")
   box:SetText("1")
   panel.box = box
+  ns.OnScript(box, "OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_TOP")
+    GameTooltip:AddLine("Number of crafts", 1, 1, 1)
+    GameTooltip:Show()
+  end)
+  ns.OnScript(box, "OnLeave", function() GameTooltip:Hide() end)
 
   local plus = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
   plus:SetSize(24, 22)
   plus:SetPoint("LEFT", box, "RIGHT", 4, 0)
   plus:SetText("+")
 
-  panel.makes = panel:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-  panel.makes:SetPoint("LEFT", plus, "RIGHT", 12, 0)
+  local printBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+  printBtn:SetSize(96, 22)
+  printBtn:SetPoint("BOTTOMRIGHT", -14, 10)
+  printBtn:SetText("Print to chat")
+  ns.OnScript(printBtn, "OnClick", function() if list then ns.PrintShoppingList(list) end end)
 
   local routeBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
-  routeBtn:SetSize(90, 22)
-  routeBtn:SetPoint("TOPRIGHT", -16, -32)
+  routeBtn:SetSize(84, 22)
+  routeBtn:SetPoint("RIGHT", printBtn, "LEFT", -4, 0)
   routeBtn:SetText("Pin route")
   ns.OnScript(routeBtn, "OnClick", function() ns.PinRoute() end)
   ns.OnScript(routeBtn, "OnEnter", function(self)
@@ -393,6 +460,13 @@ local function build(parent)
   ns.OnScript(routeBtn, "OnLeave", function() GameTooltip:Hide() end)
   panel.pinRoute = routeBtn
 
+  local nextBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+  nextBtn:SetSize(92, 22)
+  nextBtn:SetPoint("RIGHT", routeBtn, "LEFT", -4, 0)
+  nextBtn:SetText("Search next")
+  ns.OnScript(nextBtn, "OnClick", function() ns.ShopSearchNext() end)
+  panel.searchNext = nextBtn
+
   ns.OnScript(minus, "OnClick", function() setCrafts(state.crafts - 1); box:SetNumber(state.crafts) end)
   ns.OnScript(plus, "OnClick", function() setCrafts(state.crafts + 1); box:SetNumber(state.crafts) end)
   ns.OnScript(box, "OnTextChanged", function(self)
@@ -403,36 +477,31 @@ local function build(parent)
   ns.OnScript(box, "OnEnterPressed", function(self) self:ClearFocus() end)
   ns.OnScript(box, "OnEscapePressed", function(self) self:ClearFocus() end)
 
-  -- Column headers
-  local x = 12
-  for _, c in ipairs(COLS) do
-    local h = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    h:SetPoint("TOPLEFT", x, -64)
-    h:SetWidth(c.w - 6)
-    h:SetJustifyH(c.justify)
-    h:SetText(c.title)
-    x = x + c.w
-  end
-
+  -- The buy table: quantity (right, bold), icon and item, cost (right)
+  local lineW = width - 20
   for i = 1, LINES do
     local line = CreateFrame("Button", nil, panel)
     line.craftRankOwned = true
-    line:SetSize(width - 10, LINE_H)
-    line:SetPoint("TOPLEFT", 10, -78 - (i - 1) * LINE_H)
+    line:SetSize(lineW, LINE_H)
+    line:SetPoint("TOPLEFT", 10, -TOP_H - (i - 1) * LINE_H)
     local hl = line:CreateTexture(nil, "HIGHLIGHT")
     hl:SetAllPoints()
     hl:SetColorTexture(1, 1, 1, 0.08)
     line.cells = {}
-    local cx = 2
-    for _, c in ipairs(COLS) do
-      local fs = line:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-      fs:SetPoint("LEFT", cx, 0)
-      fs:SetWidth(c.w - 6)
-      fs:SetJustifyH(c.justify)
+    line.icon = line:CreateTexture(nil, "ARTWORK")
+    line.icon:SetSize(14, 14)
+    line.icon:SetPoint("LEFT", QTY_W + 4, 0)
+    local function cell(key, font, justify, w, x, anchor)
+      local fs = line:CreateFontString(nil, "OVERLAY", font)
+      fs:SetPoint(anchor or "LEFT", x, 0)
+      fs:SetWidth(w)
+      fs:SetJustifyH(justify)
       fs:SetWordWrap(false)
-      line.cells[c.key] = fs
-      cx = cx + c.w
+      line.cells[key] = fs
     end
+    cell("qty", "GameFontNormalSmall", "RIGHT", QTY_W - 4, 2)
+    cell("item", "GameFontHighlightSmall", "LEFT", lineW - QTY_W - COST_W - 24, QTY_W + 22)
+    cell("cost", "GameFontHighlightSmall", "RIGHT", COST_W - 4, lineW - COST_W - 2)
     ns.OnScript(line, "OnEnter", showLineTooltip)
     ns.OnScript(line, "OnLeave", function() GameTooltip:Hide() end)
     ns.OnScript(line, "OnClick", function(self)
@@ -448,42 +517,6 @@ local function build(parent)
     end)
     lineFrames[i] = line
   end
-
-  -- Totals
-  local y = -78 - LINES * LINE_H - 10
-  local function total(text, key)
-    local l = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    l:SetPoint("TOPLEFT", 16, y)
-    l:SetText(text)
-    panel[key .. "Label"] = l
-    local v = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    v:SetPoint("TOPRIGHT", -16, y)
-    v:SetJustifyH("RIGHT")
-    panel[key] = v
-    y = y - 14
-  end
-  total("Still to buy", "tBuy")
-  total("All materials at market price", "tTotal")
-  total("Sells for (after AH cut)", "tSell")
-  total("Expected profit", "tProfit")
-  total("Recipe (not in the profit)", "tRecipe")
-  total("Market", "tMarket")
-
-  local printBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
-  printBtn:SetSize(110, 22)
-  printBtn:SetPoint("BOTTOMRIGHT", -14, 10)
-  printBtn:SetText("Print to chat")
-  ns.OnScript(printBtn, "OnClick", function() if list then ns.PrintShoppingList(list) end end)
-
-  local nextBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
-  nextBtn:SetSize(100, 22)
-  nextBtn:SetPoint("RIGHT", printBtn, "LEFT", -6, 0)
-  nextBtn:SetText("Search next")
-  ns.OnScript(nextBtn, "OnClick", function() ns.ShopSearchNext() end)
-  panel.searchNext = nextBtn
-
-  panel.hint = panel:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-  panel.hint:SetPoint("BOTTOMLEFT", 16, 14)
 
   -- Bags change while you shop: lines fill in as the materials arrive.
   local refresh = ns.Debounce(0.5, function() if panel:IsShown() then render() end end, "shopping list refresh")

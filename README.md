@@ -43,7 +43,7 @@ The list shows **all professions and all crafts by default**: **Include unlearne
 - Names: the bundled names are English. The list and the shopping list use the client's own name of the item the craft makes, when it has it.
 
 - The craft's tooltip in the main list shows where to get the recipe (the same text the profession window shows: vendor, drop, trainer, quest), the recipe cost, and "Pays off after N crafts". The recipe cost is the cheapest of: the recipe item at a vendor (limited stock is flagged), on the auction house (marked when rarely seen) or from a trainer. Drops and quests have no price. The cost is never subtracted from the profit in the list.
-- The shopping list gets a **Learn first** group at the top. An auction house recipe has the same Search button as the other AH lines (and Search next starts with it). A vendor recipe joins that vendor's stop, so Pin route covers it. A trainer recipe shows the cost and "Any <profession> trainer". The totals show "Recipe (not in the profit)" with the payoff, and Print to chat includes it. If the recipe item is already in your bags the line is checked off.
+- The shopping list gets a **Learn first** block (after the vendor stops). An auction house recipe is searched like the other AH lines (and Search next starts with it). A vendor recipe joins that vendor's stop, so Pin route covers it. A trainer recipe shows the cost and "(any <profession> trainer)". The summary shows "+ recipe 1g, pays off after N" and Print to chat includes the recipe. If the recipe item is already in your bags the line is checked off.
 - Hover a recipe item (Pattern, Plans, Formula, Recipe...) to see "Teaches: <craft>, profit <x> per craft" and whether one of your characters already knows it.
 - The recipe item for each craft comes from `Data/Recipes.lua` (about 880 crafts; the rest of the recipes have no known item) and the trainer costs from what Forever players saw (about 250 crafts). Matching by craft name only works on an English client; the spell-ID matches work everywhere. This works for every bundled craft, with or without Include unlearned. A sub-craft in the tree is always one you know.
 
@@ -75,21 +75,19 @@ Esc > Options > AddOns > CraftRank, or `/crank options`: minimap button, vendor 
 
 Right-click a craft row. A panel opens next to the window:
 
-- Set the number of crafts (type it or use + and -).
-- It uses the same cheapest-source plan as the ranking, decided per sub-craft: an intermediate that is cheaper on the AH is listed as an AH purchase (its own materials are not), otherwise it is crafted and its materials are listed (rounded up to whole batches).
-- The list is grouped by where to go: **Auction house**, then one group per **vendor** (name, zone), then **Craft first** (deepest sub-craft first, so ingredients come before the things made from them), then **Already in your bags**.
-- Per material: needed, already owned (bags and bank, the bank only counts what the game has cached from your last visit), still to buy and the cost.
-- Totals: what is still to buy, all materials at market price, what the crafts sell for after the AH cut, and the expected profit (owned materials are not treated as free).
-- The quantity is remembered per recipe. Escape closes the list first, the window on the next press.
-- A vendor that sells several of the items you need gets one group, so you make one stop for them (the vendor covering the most items wins, then the nearest; the other faction's vendors are only used when nobody else sells it).
-- **Pin route** (top right of the panel) pins the nearest vendor stop and prints the planned order to chat once. Open that vendor, or click again (the button then reads "Next stop"), and the next stop is pinned.
-- Vendor groups are ordered by distance from you ("~350 yd"), your faction first, other continents last with the continent name. Distances need your map position, so they are missing inside instances.
+- **Summary** on top: "5x Bronze Bar", then **To buy**, **Sells for** (after the AH cut) and **Profit** (green or red, owned materials are not treated as free). A small grey line adds "+ recipe 1g, pays off after 4" when the craft is not learned (the recipe is never part of the profit).
+- **One buy table**: the **Auction house** lines first (dearest first), then one block per **vendor stop** with the header "Vendor name, zone, ~350 yd", then **Learn first** for an unlearned craft. Columns: how many to buy (right), the item with its icon, the cost (right). What you own shows only as a grey "(have 4)" after the name; lines you fully own collapse into one grey "Already have: Copper Bar, Thread" line.
+- **Craft first** steps sit at the bottom, one line each: "Craft 3x Smelt Bronze" (deepest first, so ingredients come before the things made from them; "(Bob)" when an alt makes it).
+- The plan is the same cheapest-source plan as the ranking, decided per sub-craft: an intermediate that is cheaper on the AH is an AH purchase, otherwise it is crafted (rounded up to whole batches).
+- One row of controls at the bottom: the number of crafts (type it or use - and +, remembered per recipe), **Search next**, **Pin route** and **Print to chat**. Escape closes the list first, the window on the next press.
+- A vendor that sells several of the items you need gets one stop (the vendor covering the most items wins, then the nearest; the other faction's vendors are only used when nobody else sells it). Stops are ordered by distance, other continents last with the continent name. Distances need your map position, so they are missing inside instances.
+- **Pin route** pins the nearest vendor stop and prints the planned order to chat once. Open that vendor, or click again (the button then reads "Next stop"), and the next stop is pinned.
 - Click a vendor header or any item under it to put a map pin on that vendor. Shift-click links the item.
-- "Print to chat" writes the same groups, in the same order, to your chat window.
+- **Print to chat** writes about five lines, with item links: "5x Bronze Bar: buy 3g 20s, sells 5g 10s, profit +1g 90s", "AH: 10 Copper Bar 1g, 10 Tin Bar 80s", one "Vendor Name (Zone): 5 Thread 20s" per stop (three at most, then "+2 more stops"), "Craft first: 3x Smelt Bronze" and, when needed, "Learn: Pattern X at vendor Y 1g".
 
 ### At the auction house
 
-While the auction house is open (Buy tab), each line in the Auction house group shows "Search". Click a line to put the item's name in the AH search box and run the search, or press **Search next** to step through the lines still to buy. A line turns into a green check once your bags (and bank) hold enough, and Search next skips it. CraftRank only searches when you click: it never buys or bids, and the AH search finds every item whose name contains the text (the browse query has no exact match). Opening the AH shortly after using a shopping list prints a one-line reminder. In the Vendor flips list, right-click a flip while the AH is open to search it and check the live price before you buy at the vendor.
+While the auction house is open (Buy tab), the Auction house header says "click a line to search". Click a line to put the item's name in the AH search box and run the search, or press **Search next** to step through the lines still to buy. A line turns into a green check once your bags (and bank) hold enough, and Search next skips it. CraftRank only searches when you click: it never buys or bids, and the AH search finds every item whose name contains the text (the browse query has no exact match). Opening the AH shortly after using a shopping list prints a one-line reminder. In the Vendor flips list, right-click a flip while the AH is open to search it and check the live price before you buy at the vendor.
 
 ## How reliable is the price?
 

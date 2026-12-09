@@ -103,8 +103,7 @@ local function lineTexts(panel)
   local out = {}
   for _, ln in ipairs(FindAll(function(f) return f.cells ~= nil end, panel)) do
     if ln:IsShown() then
-      out[#out + 1] = ln.cells.item:GetText() .. "|" .. ln.cells.need:GetText() .. "|" .. ln.cells.have:GetText()
-        .. "|" .. ln.cells.buy:GetText() .. "|" .. ln.cells.source:GetText()
+      out[#out + 1] = ln.cells.item:GetText() .. "|" .. ln.cells.qty:GetText() .. "|" .. ln.cells.cost:GetText()
     end
   end
   return (table.concat(out, "\\n"):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))
@@ -121,10 +120,12 @@ g._scripts.OnClick(g, "RightButton")
 local panel = CraftRankShopFrame
 ASSERT(panel and panel:IsShown() and panel:GetParent() == frame, "right click opens the panel attached to the main window")
 local txt = lineTexts(panel)
-ASSERT(txt:find("Copper Ore|1|0|1|", 1, true), "1 craft: copper ore from AH: " .. txt)
-ASSERT(txt:find("Tin Ore|1|0|1|", 1, true), "1 craft: tin ore from AH")
-ASSERT(txt:find("Thread|1|0|1|", 1, true) and txt:find("Jon", 1, true), "1 craft: thread from the vendor, named")
-ASSERT(txt:find("Craft: Bronze Bar|2|0|2|", 1, true), "bronze bar listed as a sub-craft")
+ASSERT(txt:find("Copper Ore|1|", 1, true), "1 craft: copper ore from AH: " .. txt)
+ASSERT(txt:find("Tin Ore|1|", 1, true), "1 craft: tin ore from AH")
+ASSERT(txt:find("Thread|1|", 1, true) and txt:find("Jon", 1, true), "1 craft: thread from the vendor, named")
+ASSERT(txt:find("Craft 1x Smelt Bronze", 1, true), "bronze bar listed as a craft step")
+ASSERT(txt:find("Auction house", 1, true) < txt:find("Jon", 1, true) and txt:find("Jon", 1, true) < txt:find("Craft 1x", 1, true), "order: auction house, vendor stops, craft steps: " .. txt)
+ASSERT(txt:find("Copper Ore", 1, true) < txt:find("Tin Ore", 1, true), "auction house lines by cost, dearest first")
 local list = NS.ShoppingList(g.data, 1)
 -- buy cost: ore 50 + 40 + thread 20 = 110; revenue 3800
 ASSERT(math.abs(list.buyCost - 110) < 0.01, "buy cost 110, got " .. list.buyCost)
@@ -132,7 +133,7 @@ ASSERT(math.abs(list.revenue - 3800) < 0.01 and math.abs(list.profit - (3800 - 1
 -- quantity via text box
 panel.box:SetText("3")
 txt = lineTexts(panel)
-ASSERT(txt:find("Copper Ore|3|0|3|", 1, true) and txt:find("Thread|3|0|3|", 1, true), "3 crafts scale the list")
+ASSERT(txt:find("Copper Ore|3|", 1, true) and txt:find("Thread|3|", 1, true), "3 crafts scale the list")
 -- +/- buttons
 local btns = FindAll(function(f) return f._kind == "Button" and (f._text == "+" or f._text == "-") end, panel)
 local plus, minus
@@ -147,7 +148,8 @@ ASSERT(panel.box:GetText() == "1", "quantity never drops below 1")
 BAGS[1] = 1; BANK[1] = 1; BAGS[6] = 1; BAGS[5] = 2
 panel.box:SetText("3")
 txt = lineTexts(panel)
-ASSERT(txt:find("Copper Ore|2|2|-|", 1, true) and txt:find("Craft: Bronze Bar|6|2|4|2 batches", 1, true), "bags and bank reduce what to buy: " .. txt)
+ASSERT(txt:find("Already have: Copper Ore", 1, true) and txt:find("Craft 2x Smelt Bronze", 1, true), "bags and bank reduce what to buy: " .. txt)
+ASSERT(txt:find("Thread (have 1)|2|", 1, true) and txt:find("Tin Ore|2|", 1, true) and not txt:find("\\nCopper Ore|", 1, true), "covered lines collapse, partial ones show (have n): " .. txt)
 list = NS.ShoppingList(g.data, 3)
 -- 3 crafts need 6 bronze, 2 owned -> 4 to make -> 2 batches -> 2 copper bar + 2 tin bar -> 2 ore each; copper ore owned 2 (bag+bank)
 local function mat(id) for _, m in ipairs(list.mats) do if m.itemID == id then return m end end end
@@ -162,7 +164,9 @@ local before = #PRINTS
 local pb = FindAll(function(f) return f._kind == "Button" and f._text == "Print to chat" end, panel)[1]
 pb:Click()
 local printed = table.concat(PRINTS, "\\n", before + 1)
-ASSERT(printed:find("Shopping list: 3 x Gadget", 1, true) and printed:find("Thread", 1, true) and printed:find("Profit", 1, true), "print to chat lists materials and profit")
+ASSERT(printed:find("3x link7: buy ", 1, true) and printed:find(", profit +", 1, true) and printed:find("link6", 1, true), "print to chat: summary, materials and profit: " .. printed)
+local nprinted = select(2, printed:gsub("\\n", "")) + 1
+ASSERT(nprinted <= 6, "the chat print is at most 6 lines: " .. nprinted .. "\\n" .. printed)
 -- vendor line pins the vendor
 local pinned
 local origPin = NS.VendorDB.Pin
@@ -477,10 +481,10 @@ ASSERT(threadStep and threadStep.crafters[1] == "Bob" and threadStep.mine == fal
 for _, rf in ipairs(FindAll(function(f) return f.cells ~= nil and f._parent == frame and f:IsShown() end, frame)) do
   if type(rf.data) == "table" and rf.data.recipeID == 104 then rf._scripts.OnClick(rf, "RightButton") end
 end
-ASSERT(FindByText(CraftRankShopFrame, "Craft: Thread (Bob)") ~= nil, "shopping list shows the crafting alt")
+ASSERT(FindByText(CraftRankShopFrame, "x Weave Thread (Bob)") ~= nil, "shopping list shows the crafting alt")
 local before = #PRINTS
 NS.PrintShoppingList(NS.ShoppingList(gadget, 2))
-ASSERT(table.concat(PRINTS, "\\n", before + 1):find("craft by Bob", 1, true), "printed list names the crafter")
+ASSERT(table.concat(PRINTS, "\\n", before + 1):find("Weave Thread (Bob)", 1, true), "printed list names the crafter")
 NS.HideShoppingList()
 -- /crank chars and forget
 before = #PRINTS
@@ -765,7 +769,7 @@ b._scripts.OnClick(b, "RightButton")
 ASSERT(panel.box:GetText() == "1", "another recipe has its own quantity")
 panel.box:SetText("3")
 g._scripts.OnClick(g, "RightButton")
-ASSERT(panel.box:GetText() == "7" and FindByText(panel, "Shopping list: ") ~= nil, "gadget remembers 7 crafts")
+ASSERT(panel.box:GetText() == "7" and panel.head:GetText():find("Gadget", 1, true), "gadget remembers 7 crafts")
 b._scripts.OnClick(b, "RightButton")
 ASSERT(panel.box:GetText() == "3", "bronze bar remembers 3 crafts")
 panel.box:SetText("1")
@@ -1093,8 +1097,10 @@ local function lineTexts()
 end
 local lines = lineTexts()
 local function at(text) for i, l in ipairs(lines) do if l:find(text, 1, true) then return i end end end
-ASSERT(at("Auction house") < at("Ann") and at("Ann") < at("Jon") and at("Jon") < at("Craft first"), "panel order: AH, vendors, craft first")
-ASSERT(at("Flour") == at("Ann") + 1 and at("Craft: Essence B") < at("Craft: Copper Bar"), "items sit under their group, deepest craft first")
+ASSERT(at("Auction house") < at("Ann") and at("Ann") < at("Jon") and at("Jon") < at("Craft 1x"), "panel order: AH, vendors, craft steps")
+ASSERT(at("Flour") == at("Ann") + 1 and at("Craft 1x Essence B") < at("Craft 2x Copper Bar"), "items sit under their group, deepest craft first")
+ASSERT(at("Already have: Copper Ore") > at("Jon") and at("Already have: Copper Ore") < at("Craft 1x"), "covered lines collapse into one grey line before the craft steps")
+ASSERT(at("Craft first") == nil and at("Already in your bags") == nil, "no extra group headers for crafts or owned items")
 
 -- vendor headers and their items pin the vendor
 local pinned
@@ -1118,10 +1124,11 @@ local before = #PRINTS
 NS.PrintShoppingList(list)
 local out = table.concat(PRINTS, "\\n", before + 1)
 local function pos(text) return out:find(text, 1, true) end
-ASSERT(pos("Auction house") < pos("Ann (Darnassus)") and pos("Ann (Darnassus)") < pos("Jon (Ironforge)")
-  and pos("Jon (Ironforge)") < pos("Craft first") and pos("Craft first") < pos("Already in your bags"), "print order matches the panel")
-ASSERT(pos("Bronze Bar") < pos("Ann (Darnassus)"), "the AH-bought Bronze Bar is printed under the auction house")
-ASSERT(pos("craft 1 x Essence B") < pos("craft 2 x Copper Bar"), "print lists the craft steps deepest first")
+ASSERT(pos("AH: ") < pos("Vendor Ann (Darnassus)") and pos("Vendor Ann (Darnassus)") < pos("Vendor Jon (Ironforge)")
+  and pos("Vendor Jon (Ironforge)") < pos("Craft first: "), "print order matches the panel: " .. out)
+ASSERT(pos("link5") < pos("Vendor Ann"), "the AH-bought Bronze Bar is printed on the AH line")
+ASSERT(pos("1x Essence B") < pos("2x Copper Bar"), "print lists the craft steps deepest first")
+ASSERT(not out:find("Already in your bags", 1, true) and select(2, out:gsub("\\n", "")) + 1 <= 6, "at most 6 lines, nothing about owned items: " .. out)
 
 -- fully covered list: no buy groups
 BAGS[5] = 2; BAGS[6] = 1; BAGS[13] = 3; BAGS[2] = 9; BAGS[3] = 2; BAGS[4] = 1
@@ -1271,8 +1278,8 @@ ASSERT(printed(function() click(ln("Bronze Bar")) end):find("Open the auction ho
 -- open
 Fire("AUCTION_HOUSE_SHOW"); AuctionHouseFrame:Show(); RunTimers()
 ASSERT(NS.AH.IsOpen(), "AUCTION_HOUSE_SHOW plus a visible frame means open")
-ASSERT(ln("Bronze Bar").cells.source:GetText():find("Search", 1, true), "AH lines offer Search while the AH is open")
-ASSERT(not ln("Thread").cells.source:GetText():find("Search", 1, true), "vendor lines do not")
+ASSERT(ln("Auction house").cells.item:GetText():find("click a line to search", 1, true), "the AH header offers search while the AH is open")
+ASSERT(ln("Bronze Bar").searchItem and not ln("Thread").searchItem, "AH lines can be searched, vendor lines not")
 click(ln("Bronze Bar"))
 ASSERT(#SEARCHES == 1 and SEARCHES[1] == "Bronze Bar", "clicking an AH line searches by item name")
 btn("Search next"):Click()
@@ -1298,7 +1305,7 @@ BAGS[5] = 2
 Fire("BAG_UPDATE_DELAYED"); RunTimers()
 local done = ln("Bronze Bar")
 ASSERT(done.cells.item:GetText():find("common-icon-checkmark", 1, true), "a filled line shows a check")
-ASSERT(not done.cells.source:GetText():find("Search", 1, true), "a filled line offers no search")
+ASSERT(not done.searchItem, "a filled line offers no search")
 local texts = {}
 for _, l in ipairs(FindAll(function(f) return f.cells ~= nil end, panel)) do
   if l:IsShown() then texts[#texts + 1] = (l.cells.item:GetText():gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|A[^|]*|a", "[x]")) end
@@ -1312,7 +1319,7 @@ BAGS[2] = 4
 Fire("BAG_UPDATE_DELAYED"); RunTimers()
 ASSERT(printed(function() btn("Search next"):Click() end):find("Nothing left to buy", 1, true) and #SEARCHES == 1, "nothing left: Search next says so")
 local out = printed(function() btn("Print to chat"):Click() end)
-ASSERT(out:find("(have it)", 1, true) or out:find("have 2", 1, true), "print to chat shows filled lines too")
+ASSERT(not out:find("link5", 1, true) and out:find("buy ", 1, true), "print to chat leaves out the filled lines: " .. out)
 
 -- closing the AH refreshes, reopening hints when the list was used recently
 Fire("AUCTION_HOUSE_CLOSED"); AuctionHouseFrame:Hide(); RunTimers()
@@ -1511,15 +1518,15 @@ NS.ShowShoppingList(row, CraftRankFrame)
 local panel = CraftRankShopFrame
 local function header(title)
   for _, l in ipairs(FindAll(function(f) return f.cells ~= nil end, panel)) do
-    if l:IsShown() and l.cells.item:GetText():find(title, 1, true) then return (l.cells.source:GetText():gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
+    if l:IsShown() and l.cells.item:GetText():find(title, 1, true) then return (l.cells.item:GetText():gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
   end
 end
-ASSERT(header("Close") == "ZClose ~100 yd" and header("Far") == "ZFar ~5.0k yd", "panel shows zone and distance: " .. tostring(header("Close")))
-ASSERT(header("Overseas") == "ZOverseas Kalimdor Test", "panel shows the continent for other continents")
+ASSERT(header("Close") == "Close, ZClose, ~100 yd" and header("Far") == "Far, ZFar, ~5.0k yd", "panel shows zone and distance: " .. tostring(header("Close")))
+ASSERT(header("Overseas") == "Overseas, ZOverseas, Kalimdor Test", "panel shows the continent for other continents")
 local before = #PRINTS
 NS.PrintShoppingList(gl)
 local out = table.concat(PRINTS, "\\n", before + 1)
-ASSERT(out:find("Close (ZClose, ~100 yd)", 1, true) and out:find("Overseas (ZOverseas, Kalimdor Test)", 1, true), "print shows distances too")
+ASSERT(out:find("Vendor Close (ZClose): ", 1, true) and out:find("Vendor Overseas (ZOverseas): ", 1, true) and out:find("+1 more stop", 1, true), "print: one line per vendor stop, three at most: " .. out)
 NS.HideShoppingList()
 NS.VendorDB.Where, NS.VendorDB.Get = origWhere, origGet
 -- flip tooltip lists the distance
@@ -1865,6 +1872,7 @@ UiMapPoint = { CreateFromCoordinates = function(m, x, y) return { map = m, x = x
 local function rowFor(id) for _, r in ipairs((NS.Rank())) do if r.recipeID == id then return r end end end
 local function lines() return FindAll(function(f) return f.cells ~= nil and f:IsShown() end, CraftRankShopFrame) end
 local function find(text) for _, l in ipairs(lines()) do if l.cells.item:GetText():find(text, 1, true) then return l end end end
+local function findLearn() for _, l in ipairs(lines()) do if l.learn then return l end end end
 local function plain(t) return (t:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|A:[^|]*|a", "[x]")) end
 
 -- a vendor recipe joins the vendor stop
@@ -1880,14 +1888,14 @@ ASSERT(list.payoff == math.ceil(3000 / row.profit), "pays off after " .. tostrin
 local before = #PRINTS
 NS.PrintShoppingList(list)
 local out = table.concat(PRINTS, "\n", before + 1)
-ASSERT(out:find("Learn first", 1, true) and out:find("learn Fancy Potion: vendor, limited stock, 0g30s00c", 1, true), "chat names the recipe: " .. out)
-ASSERT(out:find("Vendor: Bob, Stormwind", 1, true) and out:find("Plus the recipe 0g30s00c (not in the profit above), pays off after", 1, true), "chat has the source and the recipe total")
+ASSERT(out:find("Learn: Fancy Potion at vendor Bob 0g30s00c", 1, true), "chat names the recipe and where to get it: " .. out)
+ASSERT(not out:find("link11", 1, true) and select(2, out:gsub("\n", "")) + 1 <= 6, "the recipe is not listed twice and the print stays short: " .. out)
 
 NS.ShowShoppingList(row, CraftRankFrame)
 local panel = CraftRankShopFrame
-local l = find("Learn: Fancy Potion")
-ASSERT(l and plain(l.cells.source:GetText()) == "Bob" and plain(l.cells.cost:GetText()) == "0g30s00c", "panel line shows the vendor and the cost")
-ASSERT(panel.tRecipe:IsShown() and panel.tRecipe:GetText():find("0g30s00c, pays off after", 1, true), "the totals show the recipe separately: " .. panel.tRecipe:GetText())
+local l = findLearn()
+ASSERT(l and plain(l.cells.item:GetText()) == "Fancy Potion (vendor)" and plain(l.cells.cost:GetText()) == "0g30s00c", "panel line shows how to get it and the cost: " .. plain(l.cells.item:GetText()))
+ASSERT(panel.tRecipe:IsShown() and panel.tRecipe:GetText():find("+ recipe 0g30s00c, pays off after", 1, true), "the totals show the recipe separately: " .. panel.tRecipe:GetText())
 l._scripts.OnEnter(l)
 local tip = table.concat(TIPLINES, "\n")
 ASSERT(tip:find("Learn: Fancy Potion", 1, true) and tip:find("Vendor: Bob, Stormwind", 1, true) and tip:find("Recipe cost | 0g30s00c (vendor, limited stock)", 1, true), "line tooltip: " .. tip)
@@ -1909,8 +1917,8 @@ AuctionHouseFrame.SearchBar.SearchButton:SetScript("OnClick", function() SEARCHE
 Fire("AUCTION_HOUSE_SHOW"); AuctionHouseFrame:Show(); RunTimers()
 row = rowFor(110)
 NS.ShowShoppingList(row, CraftRankFrame)
-l = find("Learn: Fancy Potion")
-ASSERT(NS.db.vendorItems[11] == nil and plain(l.cells.source:GetText()) == "Search", "AH recipe line has Search")
+l = findLearn()
+ASSERT(NS.db.vendorItems[11] == nil and l.searchItem ~= nil, "AH recipe line has Search")
 ASSERT(panel.searchNext:IsEnabled(), "Search next is on")
 panel.searchNext:Click()
 ASSERT(SEARCHES[#SEARCHES] == "Recipe: Cool", "Search next goes to the recipe first: " .. tostring(SEARCHES[#SEARCHES]))
@@ -1920,8 +1928,8 @@ ASSERT(#SEARCHES == 2, "clicking the line searches too")
 BAGS[11] = 1
 NS.RefreshUI()
 NS.ShowShoppingList(rowFor(110), CraftRankFrame)
-l = find("Learn: Fancy Potion")
-ASSERT(plain(l.cells.item:GetText()):find("[x]", 1, true) and panel.tRecipe:GetText() == "in your bags", "the recipe in your bags is checked off")
+l = findLearn()
+ASSERT(plain(l.cells.item:GetText()):find("[x]", 1, true) and panel.tRecipe:GetText() == "+ recipe in your bags", "the recipe in your bags is checked off")
 ASSERT(NS.ShoppingList(rowFor(110), 1).recipeCost == nil, "and costs nothing more")
 BAGS[11] = nil
 
@@ -1929,15 +1937,15 @@ BAGS[11] = nil
 NS.recipeDB.trainer[110] = { 2500, 0, 77, "Trainer Tom" }
 AH[11] = nil; NS.Prices.ClearCache()
 NS.ShowShoppingList(rowFor(110), CraftRankFrame)
-l = find("Learn: Fancy Potion")
-ASSERT(plain(l.cells.source:GetText()) == "Any Testing trainer" and plain(l.cells.cost:GetText()) == "0g25s00c", "trainer line: any <profession> trainer and the cost")
+l = findLearn()
+ASSERT(plain(l.cells.item:GetText()):find("(any Testing trainer)", 1, true) and plain(l.cells.cost:GetText()) == "0g25s00c", "trainer line: any <profession> trainer and the cost")
 l._scripts.OnEnter(l)
 ASSERT(table.concat(TIPLINES, "\n"):find("Any Testing trainer teaches it.", 1, true), "trainer tooltip")
 -- nothing known
 NS.recipeDB.trainer[110] = nil
 NS.ShowShoppingList(rowFor(110), CraftRankFrame)
-l = find("Learn: Fancy Potion")
-ASSERT(plain(l.cells.source:GetText()) == "Vendor: Bob" and plain(l.cells.cost:GetText()) == "-", "drop or quest: the source text is shown, no price")
+l = findLearn()
+ASSERT(plain(l.cells.item:GetText()):find("(Vendor: Bob)", 1, true) and plain(l.cells.cost:GetText()) == "-", "drop or quest: the source text is shown, no price")
 ASSERT(panel.tRecipe:GetText():find("price unknown", 1, true), "totals say the price is unknown")
 -- learned craft: no group
 local known = rowFor(101)
@@ -2574,10 +2582,21 @@ local row = rowFor(101)
 local list = NS.ShoppingList(row, 20)
 ASSERT(list.market == nil and list.marketInfo and list.marketInfo.listed == 30, "shopping list keeps the listed quantity only")
 NS.ShowShoppingList(row, CraftRankFrame)
-ASSERT(CraftRankShopFrame.tMarket:GetText() == "30 listed", "panel: " .. tostring(CraftRankShopFrame.tMarket:GetText()))
+ASSERT(CraftRankShopFrame.tMarket == nil and CraftRankShopFrame:IsShown(), "the panel has no market line any more")
+do
+  local P = CraftRankShopFrame
+  local function pl(t) return (t:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
+  ASSERT(pl(P.head:GetText()):find("^%d+x ") and pl(P.head:GetText()):find(NAMES[row.itemID], 1, true), "summary head: count and item: " .. pl(P.head:GetText()))
+  ASSERT(P.tBuy:GetText() ~= "" and P.tSell:GetText() ~= "", "summary: to buy and sells for")
+  ASSERT(P.tProfit:GetText():find("^|cff40ff40%+") or P.tProfit:GetText():find("^|cffff4040"), "profit is coloured: " .. P.tProfit:GetText())
+  ASSERT(not P.tRecipe:IsShown(), "no recipe line for a learned craft")
+  local n = 0
+  for _, l in ipairs(FindAll(function(f) return f.cells ~= nil end, P)) do if l:IsShown() then n = n + 1 end end
+  ASSERT(n > 0 and n <= 14, "the buy table has at most 14 lines: " .. n)
+end
 local before = #PRINTS
 NS.PrintShoppingList(list)
-ASSERT(table.concat(PRINTS, "\n", before + 1):find("Market: 30 listed.", 1, true), "chat list has the listed line")
+ASSERT(not table.concat(PRINTS, "\n", before + 1):find("Market", 1, true), "the chat print has no market line")
 -- item tooltip
 NS.db.settings.tooltipLines = true
 TIPOWNER = nil; TIPLINES = {}; NS.InvalidateTipCache(); POSTCALLS[0](GameTooltip, { id = 3 })
