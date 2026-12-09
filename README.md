@@ -51,18 +51,12 @@ Tick **Include unlearned** to rank crafts you could learn (marked `*`). No profe
 
 A high profit means little if nobody buys. Open the auction house and click **Scan market** (bottom of the main window) or type `/crank scanmarket`. CraftRank asks the game for the whole auction list once (only when you click; it never buys or bids) and keeps, for the materials and crafts you use and your profitable vendor flips: how many are listed, by how many sellers, and the lowest buyout. A full scan that another addon (Auctioneer) starts while the house is open is read too. Searching an item also records how many are listed. The game may allow a full scan only once in a while; if it does not answer within 30 seconds, CraftRank says so.
 
-**How "sales per day" is estimated, and its limits.** The auction house shows no sales history, so CraftRank compares two scans: for each seller, the quantity that disappeared between them counts as sold (new listings are ignored). That is only a guess: auctions also leave by expiring or being cancelled. So:
-- only 70% of the disappeared quantity counts, and one seller counts at most 100 items per pair of scans;
-- two scans count only when they are 1 to 48 hours apart (closer is noise, further apart hides too much expiry);
-- the estimate is the total over the last 14 scans (per realm) divided by the hours they cover.
+- **Listed** column: how many of the item are listed on the auction house, from the latest market scan (or a newer search of that item). `?` without data. Click the header to sort by it (rows without data stay last). More listed usually means more people want it.
+- **Min listed** box (main window, options page, or `/crank minlisted <n>`; default 100, 0 turns it off): crafts with fewer than that many listed are hidden. Crafts without listing data are never hidden, so the list is not empty before your first scan; the status line says how many have no data ("12 without listing data: Scan market at the AH"). Only the Crafts list is filtered, not vendor flips. The Seen column stays: it comes from the price addon and works without a scan.
+- **Your own sell-through**: when you open your mailbox, CraftRank reads auction invoices (sold) and expired auction mails, once each, and keeps the counts per item for your characters on the realm. The tooltip says "You sold 3 of 8 (5 expired)". With at least 5 items sold or expired and under 30% sold, a red `!` marks the Listed cell. Sold items are recognised by name among the items CraftRank tracks; expired ones by the item in the mail. This needs the game's own mail subject texts; `/crank selftest` says if they are missing.
 
-You need at least two scans before an item has a number. It shows as "~4/day (3 scans)": more scans over more hours make it better, and a dash or "?" means no data. It is a rough guide, not a sales record.
+**Sales per day is only an info line.** The row tooltip and the item tooltip add "~4 sold/day from 3 scans". It is a guess: the auction house shows no sales history, so CraftRank compares two scans and counts what each seller lost (new listings are ignored). Auctions also leave by expiring or being cancelled, so only 70% counts, one seller counts at most 100 items per pair of scans, and only scans 1 to 48 hours apart are used. It is the total over the last 14 scans per realm divided by the hours they cover; with fewer than two scans there is no number. It does not affect the ranking or any filter.
 
-- **Market** column: listed quantity and sales per day, e.g. `40 · 4/d`. Orange when under 1 a day or when the listing is "flooded" (more than 7 days of sales are listed). `?` without a scan.
-- **Gold/day** column: profit per item x sales per day x your share. Your share is 1 / (number of sellers + 1), the part of the market a new seller can expect. The default sort is Gold/day; rows without data come after the rows with data (by profit) and show `?`. The Seen column stays: it comes from the price addon and works without a scan.
-- **Hide low volume** (main window and options, default limit 1 a day): hides items whose estimate is under the limit. Items without an estimate are never hidden.
-- **Your own sell-through**: when you open your mailbox, CraftRank reads auction invoices (sold) and expired auction mails, once each, and keeps the counts per item for your characters on the realm. The tooltip says "You sold 3 of 8 (5 expired)". With at least 5 items sold or expired and under 30% sold, the Gold/day estimate is lowered in proportion and a red `!` marks the row. Sold items are recognised by name among the items CraftRank tracks; expired ones by the item in the mail. This needs the game's own mail subject texts; `/crank selftest` says if they are missing.
-- The shopping list warns when you plan more than 2 days of your share of the market ("Market takes about 3 per day for you, you plan 20"). The item tooltip has one line: "Market: 40 listed, ~4/day (3 scans), you sold 3/8".
 - `/crank market` shows what is stored, `/crank scanmarket clear` forgets this realm's market data. The saved data is small: 14 scans of only the items you use, about 5 numbers per item and scan.
 
 ## Alts
@@ -75,7 +69,7 @@ Crafts with a cooldown (transmutes, Mooncloth, ...) get a clock in the list. The
 
 ## Options
 
-Esc > Options > AddOns > CraftRank, or `/crank options`: minimap button, vendor chat note, login cooldown note, tooltip lines, alts, hide rarely seen with its count, hide low volume with its limit, Mats in bags, sub-craft depth. The checkboxes in the main window stay in sync. The window remembers its position.
+Esc > Options > AddOns > CraftRank, or `/crank options`: minimap button, vendor chat note, login cooldown note, tooltip lines, alts, hide rarely seen with its count, Min listed, Mats in bags, sub-craft depth. The checkboxes in the main window stay in sync. The window remembers its position.
 
 ## Shopping list
 
@@ -113,6 +107,7 @@ Auctioneer's market value says little about items it rarely saw. The Seen column
 - `/crank selftest` check the addon against this client, `/crank errors` show the last errors CraftRank caught, `/crank errors clear` wipes them
 - `/crank tooltip` and `/crank cooldown` turn the item tooltip lines and the login cooldown note on or off
 - `/crank minseen 10` what counts as rarely seen (fewer sightings than this)
+- `/crank minlisted 100` hide crafts with fewer than 100 listed (0 = off)
 - `/crank scanmarket` read the whole auction house list (auction house open), `/crank market` what is stored, `/crank scanmarket clear` forget it
 - `/crank announce` turn the vendor chat note on or off
 - `/crank debug` check client version, APIs, price source and the raw Auctioneer values

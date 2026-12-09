@@ -320,17 +320,9 @@ local function render()
     else text = "price unknown, see Learn first" end
     panel.tRecipe:SetText(text)
   end
-  -- Market: what is listed and how it sells; a warning when the plan is more than the market takes from you.
-  local mk = list.market
+  local mi = list.marketInfo
   panel.tMarketLabel:SetShown(true)
-  if mk then
-    panel.tMarket:SetText(("%d listed, ~%s/day"):format(mk.info.listed, ns.Market.Rate(mk.info.perDay)))
-    panel.tMarketNote:SetText(mk.warn and ("|cffff8040" .. mk.text .. " Make fewer or expect to wait.|r") or ("|cffb0b0b0" .. mk.text .. "|r"))
-  else
-    local mi = list.marketInfo
-    panel.tMarket:SetText(mi and ("%d listed, no sales estimate yet"):format(mi.listed) or "no data (Scan market)")
-    panel.tMarketNote:SetText("")
-  end
+  panel.tMarket:SetText(mi and ("%d listed"):format(mi.listed) or "no data (Scan market)")
   updateRouteButton()
 end
 
@@ -348,7 +340,7 @@ local function build(parent)
   local width = 20
   for _, c in ipairs(COLS) do width = width + c.w end
   panel = CreateFrame("Frame", "CraftRankShopFrame", parent, "BasicFrameTemplateWithInset")
-  panel:SetSize(width + 4, 150 + LINES * LINE_H + 84 + 44)
+  panel:SetSize(width + 4, 150 + LINES * LINE_H + 84 + 14)
   panel:SetPoint("TOPLEFT", parent, "TOPRIGHT", 2, 0)
   panel:SetFrameStrata("HIGH")
   panel:EnableMouse(true)
@@ -476,12 +468,6 @@ local function build(parent)
   total("Expected profit", "tProfit")
   total("Recipe (not in the profit)", "tRecipe")
   total("Market", "tMarket")
-  local note = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  note:SetPoint("TOPLEFT", 16, y)
-  note:SetWidth(width - 28)
-  note:SetJustifyH("LEFT")
-  note:SetWordWrap(true)
-  panel.tMarketNote = note
 
   local printBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
   printBtn:SetSize(110, 22)

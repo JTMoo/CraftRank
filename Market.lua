@@ -21,9 +21,8 @@ M.MAX_GAP_H = 48       -- drops between snapshots further apart than this are no
 M.MIN_GAP_H = 1        -- and scans closer than this are too noisy to tell sales
 M.DISCOUNT = 0.7       -- share of a seller's drop that counts as sold (the rest: expired or cancelled)
 M.SELLER_CAP = 100     -- one seller counts at most this many units per interval
-M.FLOODED_DAYS = 7     -- listed quantity above this many days of sales is flooded
 M.MIN_ATTEMPTS = 5     -- sell-through needs this many sold or expired units to count
-M.POOR_RATE = 0.3      -- below this sell-through the estimate is lowered
+M.POOR_RATE = 0.3      -- below this share sold (of sold plus expired) the row gets a red mark
 M.CHUNK = 2500         -- replicate entries read per frame (when no timer is available)
 M.BUDGET_MS = 20       -- per-frame time budget where debugprofilestop exists
 M.PASSIVE_GAP = 600    -- a scan started by another addon is skipped when ours is this recent (seconds)
@@ -352,28 +351,19 @@ function M.Sold(itemID)
            mine = type(mine) == "table" and { sold = mine.sold or 0, expired = mine.expired or 0 } or nil }
 end
 
--- Your share of the market's sales: one of the sellers plus you.
-function M.Share(info) return 1 / ((info and info.sellers or 0) + 1) end
+-- Drops cached answers (after the saved data was changed from outside).
+function M.Invalidate() changed() end
 
--- Adds the market fields to a ranking row (craft or flip), using profit per item:
---   market, sales, perDay, share, goldDay, flooded, lowVolume, poorSell
+-- Adds the market fields to a ranking row (craft or flip):
+--   market (the Info table), sales (own sell-through), listed (quantity listed, nil without data),
+--   poorSell (under POOR_RATE sold with at least MIN_ATTEMPTS sold or expired)
 function M.Annotate(row)
   local info = M.Info(row.itemID)
   row.market = info
-  row.sales = M.Sold(row.itemID)
-  if not (info and info.perDay) then return end
-  local perDay = info.perDay
-  row.perDay = perDay
-  row.share = M.Share(info)
-  local factor = 1
-  local sales = row.sales
-  if sales and sales.attempts >= M.MIN_ATTEMPTS and sales.rate < M.POOR_RATE then
-    factor = sales.rate / M.POOR_RATE
-    row.poorSell = true
-  end
-  row.goldDay = (row.profit / (row.yield or 1)) * perDay * row.share * factor
-  row.flooded = info.listed > M.FLOODED_DAYS * perDay
-  row.lowVolume = perDay < (ns.db.settings.minPerDay or 1)
+  row.listed = info and info.listed or nil
+  local sales = M.Sold(row.itemID)
+  row.sales = sales
+  row.poorSell = sales ~= nil and sales.attempts >= M.MIN_ATTEMPTS and sales.rate < M.POOR_RATE or nil
 end
 
 -- ---- Text shared by the tooltips and the shopping list
@@ -395,31 +385,17 @@ function M.SoldText(sales)
   return ("You sold %d of %d (%d expired)"):format(sales.sold, sales.attempts, sales.expired)
 end
 
--- One short line: "40 listed, ~4/day (3 scans), you sold 3/8". nil without data.
+-- One short line: "Listed 240, ~4 sold/day from 3 scans, you sold 3/8". nil without data.
 function M.Summary(itemID)
   local info = M.Info(itemID)
   if not info then return end
-  local parts = { ("%d listed"):format(info.listed) }
+  local parts = { ("Listed %d"):format(info.listed) }
   if info.perDay then
-    parts[#parts + 1] = ("~%s/day (%d scans)"):format(rate(info.perDay), info.scans)
-  elseif info.scans > 0 then
-    parts[#parts + 1] = "sales unknown (needs two scans 1 to 48 h apart)"
+    parts[#parts + 1] = ("~%s sold/day from %d scans"):format(rate(info.perDay), info.scans)
   end
   local sales = M.Sold(itemID)
   if sales then parts[#parts + 1] = ("you sold %d/%d"):format(sales.sold, sales.attempts) end
   return table.concat(parts, ", "), info
-end
-
--- Shopping list: how many items the market takes for you per day against what you plan to make.
--- { perDay (your share), planned, warn, text }
-function M.PlanNote(itemID, planned)
-  local info = M.Info(itemID)
-  if not (info and info.perDay) then return end
-  local mine = info.perDay * M.Share(info)
-  local note = { perDay = mine, planned = planned, info = info }
-  note.warn = planned > 2 * mine
-  note.text = ("Market takes about %s per day for you, you plan %d."):format(rate(mine), floor(planned + 0.5))
-  return note
 end
 
 -- ---- Mail: your own sold and expired auctions

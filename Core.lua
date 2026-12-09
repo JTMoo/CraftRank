@@ -12,9 +12,8 @@ local defaults = {
     useAlts = true,    -- also use recipes of other characters on this realm
     includeUnlearned = false,
     unlearnedAll = false, -- with includeUnlearned: recipes of every profession, not only those of your characters
-    sortKey = "gold", -- column to sort by: item, prof, cost, sell, market, gold, profit, margin
-    hideLowVolume = false, -- hide items whose estimated sales per day are under minPerDay (unknown volume stays)
-    minPerDay = 1,
+    sortKey = "profit", -- column to sort by: item, prof, cost, sell, seen, listed, profit, margin
+    minListed = 100, -- Crafts mode: hide crafts with fewer than this many listed on the AH (0 = off; no data = shown)
     sortDesc = true,
     profFilter = "",    -- profession shown in Crafts mode, "" = all
     mode = "crafts",   -- "crafts" | "flips"
@@ -181,13 +180,9 @@ ns.OnScript(f, "OnEvent", function(self, event, name)
   -- Older versions had a Sort button (profit or margin).
   local st = CraftRankDB.settings
   if st.sortBy then st.sortKey = st.sortBy; st.sortBy = nil end
-  -- 0.12.0: the Seen column became Market, and "profit" stopped being the default sort. Someone still on the
-  -- old default moves to Gold/day once; a later explicit choice of profit stays.
-  if st.sortKey == "seen" then st.sortKey = "gold" end
-  if not CraftRankDB.marketSortDone then
-    CraftRankDB.marketSortDone = true
-    if st.sortKey == "profit" and st.sortDesc ~= false then st.sortKey = "gold" end
-  end
+  -- 0.13.0: Gold/day and Hide low volume (0.12.0) are gone; the Market column became Listed.
+  if st.sortKey == "gold" then st.sortKey = "profit" elseif st.sortKey == "market" then st.sortKey = "listed" end
+  st.hideLowVolume, st.minPerDay, CraftRankDB.marketSortDone = nil, nil, nil
   ns.db = CraftRankDB
   self:UnregisterEvent("ADDON_LOADED")
   -- Each part starts on its own, so one failing part does not stop the others.
@@ -303,6 +298,15 @@ SlashCmdList.CRAFTRANK = ns.Safe(function(msg)
       if ns.SettingsChanged then ns.SettingsChanged() end
     end
     ns.Print(("Rarely seen means fewer than %d sightings. Set it with /crank minseen <n>."):format(ns.db.settings.minSeen))
+  elseif msg:match("^minlisted") then
+    local n = tonumber(msg:match("minlisted%s+(%d+)"))
+    if n then
+      ns.db.settings.minListed = math.min(n, 999999)
+      if ns.SettingsChanged then ns.SettingsChanged() end
+    end
+    local v = ns.db.settings.minListed
+    ns.Print(v > 0 and ("Crafts with fewer than %d listed on the AH are hidden (crafts without listing data stay). /crank minlisted 0 turns it off."):format(v)
+      or "Min listed is off. /crank minlisted <n> hides crafts with fewer than n listed.")
   elseif msg == "scanmarket" then
     if ns.Market then ns.Market.RequestScan() end
   elseif msg == "scanmarket clear" then
@@ -396,6 +400,7 @@ SlashCmdList.CRAFTRANK = ns.Safe(function(msg)
     ns.Print("/crank flips [n] - print top n vendor flips to chat")
     ns.Print("/crank pin <n> - map pin on the vendor of flip n")
     ns.Print("/crank minseen <n> - what counts as rarely seen on the AH")
+    ns.Print("/crank minlisted <n> - hide crafts with fewer than n listed on the AH (0 = off)")
     ns.Print("/crank scanmarket - read the whole auction house list (auction house open) for volume and sales estimates")
     ns.Print("/crank market - what the market data holds (scanmarket clear forgets it)")
     ns.Print("/crank unlearned [mine|all] - show recipes you have not learned, from your professions or all")

@@ -8,8 +8,7 @@ local COLS = {
   { key = "cost",   title = "Cost",       w = 84,  justify = "RIGHT" },
   { key = "sell",   title = "Sells for",  w = 84,  justify = "RIGHT" },
   { key = "seen",   title = "Seen",       w = 40,  justify = "RIGHT" },
-  { key = "market", title = "Market",     w = 84,  justify = "RIGHT" },
-  { key = "gold",   title = "Gold/day",   w = 88,  justify = "RIGHT" },
+  { key = "listed", title = "Listed",     w = 70,  justify = "RIGHT" },
   { key = "profit", title = "Profit",     w = 88,  justify = "RIGHT" },
   { key = "margin", title = "Margin",     w = 50,  justify = "RIGHT" },
 }
@@ -32,55 +31,30 @@ local function seenText(d)
   return color .. fmtCount(d.seen) .. "|r" .. (d.risky and " |cffff9933?|r" or "")
 end
 
--- "Market" cell: listed quantity and estimated sales per day ("40 · 4/d"). Orange when under 1 a day or flooded
--- (more listed than a week of sales). "?" without any data.
-local function marketText(d)
-  local mi = d.market
-  if not mi then return "|cff808080?|r" end
-  local listed = fmtCount(mi.listed)
-  if not d.perDay then return "|cffb0b0b0" .. listed .. " \194\183 ?/d|r" end
-  local color = (d.perDay < 1 or d.flooded) and "|cffff8040" or "|cffffffff"
-  return ("%s%s \194\183 %s/d|r"):format(color, listed, ns.Market.Rate(d.perDay))
+-- "Listed" cell: quantity on the AH from the latest scan (or a newer search). "?" without data.
+-- A red ! marks a poor own sell-through (under 30% sold of at least 5 sold or expired).
+local function listedText(d)
+  if not d.listed then return "|cff808080?|r" end
+  return fmtCount(d.listed) .. (d.poorSell and " |cffff4040!|r" or "")
 end
 
--- "Gold/day" cell: estimated gold a day. A red ! marks a poor own sell-through (the estimate is lowered).
-local function goldText(d)
-  if not d.goldDay then return "|cff808080?|r" end
-  return ns.Money(d.goldDay) .. (d.poorSell and " |cffff4040!|r" or "")
-end
-
--- Market lines of the row tooltip: what is listed, the sales estimate and how it was made, your sell-through.
+-- Market lines of the row tooltip: what is listed, the sales estimate (a guess), your sell-through.
 local function addMarketLines(d)
   local mi = d.market
   if not mi then
-    GameTooltip:AddLine("No market data yet. Open the auction house and click Scan market.", 0.7, 0.7, 0.7, true)
-    if d.seen ~= nil then GameTooltip:AddLine("Until then only the Seen count tells how common the item is.", 0.7, 0.7, 0.7, true) end
+    GameTooltip:AddLine("No listing data yet. Open the auction house and click Scan market.", 0.7, 0.7, 0.7, true)
     return
   end
-  local head = ("%d listed"):format(mi.listed)
+  local head = ("%d"):format(mi.listed)
   if mi.auctions then head = head .. (" in %d auctions by %d sellers"):format(mi.auctions, mi.sellers or 0) end
-  GameTooltip:AddDoubleLine("Market", head, 1, 0.82, 0, 1, 1, 1)
-  if mi.low then GameTooltip:AddDoubleLine("Lowest buyout (each)", ns.Money(mi.low), 1, 0.82, 0, 1, 1, 1) end
-  if d.perDay then
-    GameTooltip:AddDoubleLine("Estimated sales", ("~%s/day (%d scans, %d h)"):format(ns.Market.Rate(d.perDay), mi.scans, math.floor(mi.hours + 0.5)),
-      1, 0.82, 0, 1, 1, 1)
-    if d.flooded then
-      GameTooltip:AddLine(("Flooded: %d listed is about %d days of sales."):format(mi.listed, math.floor(mi.listed / math.max(d.perDay, 0.01) + 0.5)), 1, 0.5, 0.25, true)
-    elseif d.perDay < 1 then
-      GameTooltip:AddLine("Slow seller: under 1 a day.", 1, 0.5, 0.25, true)
-    end
-    GameTooltip:AddLine(("Gold/day = profit per item x sales per day x your share (1 of %d sellers plus you = %d%%)."):format(
-      mi.sellers or 0, math.floor(d.share * 100 + 0.5)), 0.7, 0.7, 0.7, true)
-  elseif mi.scans > 0 then
-    GameTooltip:AddLine("No sales estimate yet: needs a second scan 1 to 48 hours after the first.", 0.7, 0.7, 0.7, true)
-  else
-    GameTooltip:AddLine("Quantity from a search you made; no scan yet, so no sales estimate.", 0.7, 0.7, 0.7, true)
+  GameTooltip:AddDoubleLine("Listed", head, 1, 0.82, 0, 1, 1, 1)
+  if mi.perDay then
+    GameTooltip:AddDoubleLine("Sold per day (guess)", ("~%s from %d scans"):format(ns.Market.Rate(mi.perDay), mi.scans), 1, 0.82, 0, 0.7, 0.7, 0.7)
   end
-  GameTooltip:AddDoubleLine("Last seen", ns.Market.Age(mi), 1, 0.82, 0, 0.7, 0.7, 0.7)
   if d.sales then
     local text = ns.Market.SoldText(d.sales)
     if d.poorSell then
-      GameTooltip:AddLine(text .. ": under 30%, so the gold estimate is lowered.", 1, 0.25, 0.25, true)
+      GameTooltip:AddLine(text .. ": under 30% sold.", 1, 0.25, 0.25, true)
     else
       GameTooltip:AddLine(text .. ".", 0.7, 0.9, 1, true)
     end
@@ -245,8 +219,7 @@ local function render()
       row.cells.cost:SetText(ns.Money(d.costTotal))
       row.cells.sell:SetText(ns.Money(d.net) .. (d.via == "Vendor" and " |cffffd100V|r" or ""))
       row.cells.seen:SetText(seenText(d))
-      row.cells.market:SetText(marketText(d))
-      row.cells.gold:SetText(goldText(d))
+      row.cells.listed:SetText(listedText(d))
       row.cells.profit:SetText(ns.Money(d.profit))
       local m = math.floor(d.margin * 100 + 0.5)
       row.cells.margin:SetText((m >= 0 and "|cff40ff40" or "|cffff4040") .. m .. "%|r")
@@ -401,7 +374,7 @@ local function onboardingText(flips, raw, skipped, hidden, missing, quiet)
     elseif (missing or 0) > 0 then
       why = ("No craft can be made from your bags and bank (%d need more materials). Untick Mats in bags to see them."):format(missing)
     elseif hidden > 0 then why = ("%d hidden as rarely seen. Untick Hide rarely seen to show them."):format(hidden)
-    elseif (quiet or 0) > 0 then why = ("%d hidden for low volume. Untick Hide low volume to show them."):format(quiet)
+    elseif (quiet or 0) > 0 then why = ("%d hidden by Min listed (%d). Set it to 0 to show them."):format(quiet, ns.db.settings.minListed or 0)
     elseif ns.db.settings.onlyProfitable then why = "Nothing profitable right now. Untick Only profitable to see everything."
     else why = "Nothing to show yet." end
     lines[#lines + 1] = ""
@@ -480,7 +453,7 @@ function ns.RefreshUI(keepPrices)
   keepPrices = keepPrices and ns.Prices.CacheAge() < 60
   local flips = ns.db.settings.mode == "flips"
   local rows, skipped, hidden, missing, quiet
-  if flips then rows, skipped, hidden, quiet = ns.RankFlips(nil, keepPrices) else rows, skipped, hidden, missing, quiet = ns.Rank(keepPrices) end
+  if flips then rows, skipped, hidden = ns.RankFlips(nil, keepPrices) else rows, skipped, hidden, missing, quiet = ns.Rank(keepPrices) end
   ns.MarketChanged()
   cache = { flips = flips, rows = rows, skipped = skipped, hidden = hidden, missing = missing or 0, quiet = quiet or 0,
             sortSig = sortSig() }
@@ -516,9 +489,7 @@ function refilter()
   if frame.rareLabel then
     frame.rareLabel:SetText(("Hide rarely seen (under %d)"):format(s.minSeen or 5))
   end
-  if frame.volumeLabel then
-    frame.volumeLabel:SetText(("Hide low volume (under %s/day)"):format(ns.Market.Rate(s.minPerDay or 1)))
-  end
+  if frame.minListedBox then frame.minListedBox:SetText(tostring(s.minListed or 0)) end
   offset = math.max(0, math.min(offset, #data - ROWS))
   if scroll and FauxScrollFrame_Update then
     FauxScrollFrame_Update(scroll, #data, ROWS, ROW_H)
@@ -547,7 +518,12 @@ function refilter()
   end
   if skipped > 0 then parts[#parts + 1] = ("%d skipped (no price)"):format(skipped) end
   if hidden > 0 then parts[#parts + 1] = ("%d hidden (rarely seen)"):format(hidden) end
-  if quiet > 0 then parts[#parts + 1] = ("%d hidden (low volume)"):format(quiet) end
+  if quiet > 0 then parts[#parts + 1] = ("%d hidden (under %d listed)"):format(quiet, s.minListed or 0) end
+  if not flips and (s.minListed or 0) > 0 then
+    local unknown = 0
+    for _, r in ipairs(data) do if r.listed == nil then unknown = unknown + 1 end end
+    if unknown > 0 then parts[#parts + 1] = ("%d without listing data: Scan market at the AH"):format(unknown) end
+  end
   do
     local st = ns.Market.Stats()
     parts[#parts + 1] = st.last and ("market scan " .. ns.FormatAge(ns.Now() - st.last)) or "no market scan"
@@ -719,7 +695,41 @@ function build()
   frame.rareLabel = makeCheck(frame, "", "hideRare", 380).label
   craftOnly[#craftOnly + 1] = makeCheck(frame, "Use alts' recipes", "useAlts", 385, -54)
   craftOnly[#craftOnly + 1] = makeCheck(frame, "Mats in bags", "matsInBags", 520, -54)
-  frame.volumeLabel = makeCheck(frame, "", "hideLowVolume", 640, -54).label
+  -- Min listed: crafts with fewer than this many listed on the AH are hidden (0 = off). Crafts mode only.
+  local mlLabel = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  mlLabel:SetPoint("TOPLEFT", frame, "TOPLEFT", 640, -59)
+  mlLabel:SetText("Min listed")
+  local mlBox = CreateFrame("EditBox", nil, frame, "InputBoxTemplate")
+  mlBox:SetSize(52, 20)
+  mlBox:SetPoint("LEFT", mlLabel, "RIGHT", 10, 0)
+  mlBox:SetAutoFocus(false)
+  mlBox:SetNumeric(true)
+  mlBox:SetMaxLetters(6)
+  mlBox:SetText(tostring(ns.db.settings.minListed or 0))
+  local function commitMinListed(self)
+    local n = tonumber(self:GetText())
+    if n and n >= 0 then
+      n = math.min(math.floor(n), 999999)
+      if n ~= ns.db.settings.minListed then
+        ns.db.settings.minListed = n
+        ns.SettingsChanged()
+      end
+    end
+    self:SetText(tostring(ns.db.settings.minListed or 0)) -- invalid input goes back to the saved value
+    self:ClearFocus()
+  end
+  ns.OnScript(mlBox, "OnEnterPressed", commitMinListed)
+  ns.OnScript(mlBox, "OnEditFocusLost", commitMinListed)
+  ns.OnScript(mlBox, "OnEscapePressed", function(self) self:SetText(tostring(ns.db.settings.minListed or 0)); self:ClearFocus() end)
+  local function mlTip(self)
+    GameTooltip:SetOwner(self, "ANCHOR_TOP")
+    GameTooltip:AddLine("Min listed", 1, 1, 1)
+    GameTooltip:AddLine("Crafts mode: hide crafts with fewer than this many listed on the AH (latest market scan). 0 turns it off. Crafts without listing data stay. Not applied to vendor flips.", 0.8, 0.8, 0.8, true)
+    GameTooltip:Show()
+  end
+  ns.OnScript(mlBox, "OnEnter", mlTip)
+  ns.OnScript(mlBox, "OnLeave", function() GameTooltip:Hide() end)
+  frame.minListedBox = mlBox
 
   local modeBtn = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
   modeBtn:SetSize(140, 22)

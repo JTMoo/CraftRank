@@ -17,10 +17,9 @@ local OPTIONS = {
   { type = "check", key = "includeUnlearned", label = "Include recipes you have not learned" },
   { type = "check", key = "unlearnedAll", label = "Unlearned: all professions (off: only your characters' professions)" },
   { type = "check", key = "hideRare", label = "Hide rarely seen items" },
-  { type = "check", key = "hideLowVolume", label = "Hide low volume items (unknown volume stays)" },
   { type = "check", key = "matsInBags", label = "Only crafts I can make from my bags and bank" },
   { type = "number", key = "minSeen", label = "Rarely seen means fewer sightings than", min = 1, max = 999 },
-  { type = "number", key = "minPerDay", label = "Low volume means fewer sales a day than", min = 1, max = 999 },
+  { type = "number", key = "minListed", label = "Min listed: hide crafts with fewer listed on the AH (0 = off)", min = 0, max = 999999, letters = 6 },
   { type = "number", key = "maxDepth", label = "Sub-craft depth (how many crafts deep)", min = 1, max = 6 },
 }
 
@@ -92,7 +91,7 @@ local function build()
       box:SetPoint("LEFT", fs, "RIGHT", 12, 0)
       box:SetAutoFocus(false)
       box:SetNumeric(true)
-      box:SetMaxLetters(3)
+      box:SetMaxLetters(o.letters or 3)
       box.key = o.key
       local function commit(self)
         local n = tonumber(self:GetText())

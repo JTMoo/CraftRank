@@ -220,8 +220,7 @@ ASSERT(FindByText(frame, "Sort:") == nil, "old Sort button is gone")
 -- default: profit descending
 NS.RefreshUI()
 local p = visibleRows()
-ASSERT(s.sortKey == "gold" and s.sortDesc == true, "default sort is Gold/day, high to low")
--- without market data every row has no Gold/day: the order falls back to profit
+ASSERT(s.sortKey == "profit" and s.sortDesc == true, "default sort is profit, high to low")
 for i = 2, #p do ASSERT(p[i - 1].data.profit >= p[i].data.profit, "profit order row " .. i) end
 -- click the Item header: A to Z first
 header("Item"):Click()
@@ -2301,7 +2300,6 @@ ASSERT(i3.scans == 2 and math.abs(i3.hours - 10) < 1e-9, "two scans, 10 hours")
 ASSERT(math.abs(i3.perDay - (10 * 0.7 / 10 * 24)) < 1e-9, "sold = (5 + 5) x 0.7 over 10 h = 16.8/day: " .. tostring(i3.perDay))
 ASSERT(i3.listed == 28 and i3.sellers == 4, "listed 28 by 4 sellers")
 ASSERT(M.Info(4).perDay == 0, "nothing disappeared: 0 a day")
-ASSERT(M.Share(i3) == 0.2, "share is 1 / (sellers + 1)")
 
 -- scan 3 two hours later where one seller lists 500 and removes 450 at once: capped at 100
 M.Ingest({ [3] = { n = 1, q = 500, ns = 1, sellers = { Z = 500 } } }, { [3] = true }, SERVERTIME + 7200)
@@ -2434,20 +2432,22 @@ ASSERT(true, "missing mail API: nothing happens")
 """)
 print("ok: market mail")
 
-# ---- R8.3 ranking, Gold/day, filter, tooltips, shopping list, selftest, migration
+# ---- R9.1 Listed column, Min listed filter, sell-through marker, shopping list and tooltip info
 L15 = mockenv.load()
 L15.execute(r"""
-print("=== round 8: ranking")
+print("=== round 9: listed")
 Fire("ADDON_LOADED", "CraftRank")
 CRAFTRANK_RAISE = true
 local s = NS.db.settings
 s.mode = "crafts"; s.hideRare = false; s.onlyProfitable = false; s.includeUnlearned = false; s.profFilter = ""
+ASSERT(s.minListed == 100 and s.sortKey == "profit", "defaults: Min listed 100, sort by profit")
+ASSERT(s.hideLowVolume == nil and s.minPerDay == nil, "the volume settings are gone")
 Fire("TRADE_SKILL_SHOW"); RunTimers()
 local M = NS.Market
 local function rowFor(id) for _, r in ipairs((NS.Rank())) do if r.recipeID == id then return r end end end
--- no data: everything is "?", ordered by profit
-local r101 = rowFor(101)
-ASSERT(r101.market == nil and r101.goldDay == nil and not r101.flooded, "no data: no market fields")
+ASSERT(rowFor(101).listed == nil and rowFor(101).market == nil, "no data: no listed quantity")
+local r, skipped, hidden, missing, quiet = NS.Rank()
+ASSERT(quiet == 0, "nothing hidden without data")
 SlashCmdList.CRAFTRANK(""); NS.RefreshUI()
 local function cells(id)
   for _, f in ipairs(FindAll(function(x) return x.cells ~= nil and x.data ~= nil end, CraftRankFrame)) do
@@ -2455,137 +2455,179 @@ local function cells(id)
   end
 end
 local function plain(t) return (t:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
-ASSERT(plain(cells(101).cells.market:GetText()) == "?" and plain(cells(101).cells.gold:GetText()) == "?", "? without data")
+local function status() local f = FindByText(CraftRankFrame, "prices: "); return f and f._text or "" end
+ASSERT(plain(cells(101).cells.listed:GetText()) == "?", "? without data")
+ASSERT(status():find("without listing data: Scan market at the AH", 1, true), "the status line says how many have no data: " .. status())
+ASSERT(FindByText(CraftRankFrame, "Gold/day") == nil and FindByText(CraftRankFrame, "Market") == nil, "no Gold/day or Market column")
+ASSERT(FindByText(CraftRankFrame, "Listed") ~= nil, "Listed header")
 cells(101)._scripts.OnEnter(cells(101))
-ASSERT(table.concat(TIPLINES, "\n"):find("No market data yet", 1, true), "tooltip says to scan")
--- two scans: copper bar (101 makes 3) sells well, tin bar (102 makes 4) never sells, bronze (103 makes 5) unknown
-SERVERTIME = 1000000
-M.Ingest({ [3] = { n = 4, q = 40, ns = 3, low = 90, sellers = { A = 20, B = 10, C = 10 } }, [4] = { n = 1, q = 30, ns = 1, low = 190, sellers = { A = 30 } } }, { [3] = true, [4] = true }, 1000000)
-M.Ingest({ [3] = { n = 3, q = 30, ns = 3, low = 95, sellers = { A = 10, B = 10, C = 10 } }, [4] = { n = 1, q = 30, ns = 1, low = 190, sellers = { A = 30 } } }, { [3] = true, [4] = true }, 1000000 + 24 * 3600)
-local i3 = M.Info(3)
-ASSERT(math.abs(i3.perDay - 10 * 0.7) < 1e-9, "10 sold in a day, x0.7: " .. i3.perDay)
-r101 = rowFor(101)
-local per = r101.profit / r101.yield
-ASSERT(math.abs(r101.goldDay - per * 7 * 0.25) < 1e-6, "gold/day = profit x sales/day x share (1 of 3 sellers + you): " .. tostring(r101.goldDay))
-local r102 = rowFor(102)
-ASSERT(r102.perDay == 0 and r102.goldDay == 0 and r102.flooded and r102.lowVolume, "never sells: flooded and low volume")
-ASSERT(rowFor(103).goldDay == nil, "no data for bronze bars")
+ASSERT(table.concat(TIPLINES, "\n"):find("No listing data yet", 1, true), "tooltip says to scan")
+-- scans: copper bar (101 makes 3) 30 listed, tin bar (102 makes 4) 250 listed, bronze (103 makes 5) unknown
+M.Ingest({ [3] = { n = 4, q = 40, ns = 3, low = 90, sellers = { A = 20, B = 10, C = 10 } }, [4] = { n = 1, q = 250, ns = 1, low = 190, sellers = { A = 250 } } }, { [3] = true, [4] = true }, 1000000)
+SERVERTIME = 1000000 + 24 * 3600
+M.Ingest({ [3] = { n = 3, q = 30, ns = 3, low = 95, sellers = { A = 10, B = 10, C = 10 } }, [4] = { n = 1, q = 250, ns = 1, low = 190, sellers = { A = 250 } } }, { [3] = true, [4] = true }, 1000000 + 24 * 3600)
+s.minListed = 0
+ASSERT(rowFor(101).listed == 30 and rowFor(102).listed == 250 and rowFor(103).listed == nil, "listed quantities from the scan")
 NS.RefreshUI()
-local c101, c102, c103 = cells(101), cells(102), cells(103)
-ASSERT(plain(c101.cells.market:GetText()) == "30 \194\183 7/d" and c101.cells.market:GetText():find("ffffff", 1, true), "market cell: listed and sales per day: " .. c101.cells.market:GetText())
-ASSERT(c102.cells.market:GetText():find("ff8040", 1, true), "orange when flooded or under 1 a day")
-ASSERT(plain(c103.cells.market:GetText()) == "?", "unknown stays ?")
-ASSERT(plain(c101.cells.gold:GetText()) ~= "?", "gold cell filled")
--- order: rows with data first (by gold/day), rows without after (by profit)
-local rows = NS.Rank()
-local lastData = 0
-for i, r in ipairs(rows) do if r.goldDay then lastData = i end end
-ASSERT(lastData >= 2, "rows with data exist")
-for i = 1, lastData do ASSERT(rows[i].goldDay ~= nil, "row " .. i .. " has data") end
-for i = 2, lastData do ASSERT(rows[i - 1].goldDay >= rows[i].goldDay, "gold/day order") end
-for i = lastData + 2, #rows do ASSERT(rows[i - 1].profit >= rows[i].profit, "profit order for rows without data") end
--- ascending: unknown still last
-s.sortKey, s.sortDesc = "gold", false
-rows = NS.Rank()
-ASSERT(rows[#rows].goldDay == nil and rows[1].goldDay ~= nil, "unknown last when ascending")
-s.sortKey, s.sortDesc = "market", true
-rows = NS.Rank()
-ASSERT(rows[1].perDay ~= nil and rows[#rows].perDay == nil, "sort by Market uses sales per day")
-s.sortKey, s.sortDesc = "gold", true
--- tooltip
+ASSERT(plain(cells(101).cells.listed:GetText()) == "30" and plain(cells(102).cells.listed:GetText()) == "250", "Listed cell")
+ASSERT(plain(cells(103).cells.listed:GetText()) == "?", "unknown stays ?")
+s.minListed = 100
+-- Min listed 100: 101 (30 listed) is hidden, 102 (250) stays, 103 (no data) stays
+r, skipped, hidden, missing, quiet = NS.Rank()
+local found = {}
+for _, row in ipairs(r) do found[row.recipeID] = true end
+ASSERT(not found[101] and found[102] and found[103] and quiet >= 1, "below the minimum is hidden, above and unknown stay: quiet=" .. quiet)
+NS.RefreshUI()
+ASSERT(status():find("hidden (under 100 listed)", 1, true), "status line counts the hidden ones: " .. status())
+ASSERT(status():find("without listing data", 1, true), "and the ones without data")
+-- 0 turns it off; a higher value hides more; flips are never filtered
+s.minListed = 0
+r, _, _, _, quiet = NS.Rank()
+found = {}
+for _, row in ipairs(r) do found[row.recipeID] = true end
+ASSERT(found[101] and found[102] and quiet == 0, "0 disables the filter")
+NS.RefreshUI()
+ASSERT(not status():find("without listing data", 1, true), "no data note when the filter is off")
+s.minListed = 1000
+r, _, _, _, quiet = NS.Rank()
+found = {}
+for _, row in ipairs(r) do found[row.recipeID] = true end
+ASSERT(not found[101] and not found[102] and found[103], "a higher limit hides both, unknown stays")
+s.minListed = 100
+s.mode = "flips"
+local flips = NS.RankFlips()
+s.minListed = 100000
+ASSERT(#NS.RankFlips() == #flips, "Min listed is not applied in Flips mode")
+s.mode = "crafts"; s.minListed = 100
+-- the input box
+NS.RefreshUI()
+local box = CraftRankFrame.minListedBox
+ASSERT(box and box:GetText() == "100", "the box shows the setting")
+box:SetText("250"); box._scripts.OnEnterPressed(box)
+ASSERT(s.minListed == 250 and box:GetText() == "250", "Enter applies")
+box:SetText("40"); box._scripts.OnEditFocusLost(box)
+ASSERT(s.minListed == 40, "focus lost applies")
+box:SetText("abc"); box._scripts.OnEnterPressed(box)
+ASSERT(s.minListed == 40 and box:GetText() == "40", "invalid input reverts")
+box:SetText(""); box._scripts.OnEnterPressed(box)
+ASSERT(s.minListed == 40 and box:GetText() == "40", "empty input reverts")
+box:SetText("0"); box._scripts.OnEnterPressed(box)
+ASSERT(s.minListed == 0, "0 is accepted")
+box:SetText("999999999"); box._scripts.OnEnterPressed(box)
+ASSERT(s.minListed == 999999, "capped")
+box._scripts.OnEnter(box)
+ASSERT(table.concat(TIPLINES, "\n"):find("Not applied to vendor flips", 1, true), "tooltip of the box mentions flips")
+s.minListed = 100
+-- slash command and options page
+SlashCmdList.CRAFTRANK("minlisted 30")
+ASSERT(s.minListed == 30, "/crank minlisted 30")
+local b = #PRINTS
+SlashCmdList.CRAFTRANK("minlisted")
+ASSERT(table.concat(PRINTS, "\n", b + 1):find("fewer than 30 listed", 1, true), "/crank minlisted shows the value")
+SlashCmdList.CRAFTRANK("minlisted 0")
+ASSERT(s.minListed == 0, "0 from the command")
+s.minListed = 100
+ASSERT(FindByText(CraftRankOptionsFrame, "Min listed") ~= nil, "options page has Min listed")
+ASSERT(FindByText(CraftRankOptionsFrame, "low volume") == nil and FindByText(CraftRankOptionsFrame, "Hide low") == nil, "no volume option")
+-- sorting by Listed: unknown last in both directions
+s.minListed = 0
+s.sortKey, s.sortDesc = "listed", true
+r = NS.Rank()
+ASSERT(r[1].listed == 250 and r[2].listed == 30 and r[#r].listed == nil, "Listed sorts high to low, unknown last")
+s.sortDesc = false
+r = NS.Rank()
+ASSERT(r[1].listed == 30 and r[2].listed == 250 and r[#r].listed == nil, "ascending: unknown still last")
+local hdr
+for _, bt in ipairs(FindAll(function(f) return f._kind == "Button" and f.text and f.arrow end, CraftRankFrame)) do if bt.text:GetText() == "Listed" then hdr = bt end end
+hdr:Click()
+ASSERT(s.sortKey == "listed", "clicking the header sorts by it")
+s.sortKey, s.sortDesc = "profit", true
+-- the browse quantity counts when newer
+SERVERTIME = 1000000 + 26 * 3600
+C_AuctionHouse = { GetBrowseResults = function() return { { itemKey = { itemID = 3 }, totalQuantity = 500, minPrice = 1 } } end }
+Fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED"); RunTimers()
+ASSERT(rowFor(101).listed == 500, "a newer search quantity is used")
+M.Data().browse[3] = nil; M.Invalidate()
+-- row tooltip: listed, guess, no Gold/day
+NS.RefreshUI()
+local c101 = cells(101)
 c101._scripts.OnEnter(c101)
 local tip = table.concat(TIPLINES, "\n")
-ASSERT(tip:find("Market | 30 listed in 3 auctions by 3 sellers", 1, true), "tooltip: listed: " .. tip)
-ASSERT(tip:find("~7/day (2 scans, 24 h)", 1, true), "tooltip: estimate with scans and hours")
-ASSERT(tip:find("Gold/day = profit per item x sales per day x your share", 1, true) and tip:find("25%", 1, true), "tooltip documents the formula")
-c102._scripts.OnEnter(c102)
-tip = table.concat(TIPLINES, "\n")
-ASSERT(tip:find("Flooded", 1, true), "flooded note")
+ASSERT(tip:find("Listed | 30 in 3 auctions by 3 sellers", 1, true) and tip:find("~10 from 2 scans", 1, true) == nil, "tooltip: listed: " .. tip)
+ASSERT(tip:find("Sold per day (guess) | ~7 from 2 scans", 1, true), "tooltip: estimate is an info line: " .. tip)
+ASSERT(not tip:find("Gold/day", 1, true) and not tip:find("Flooded", 1, true), "no Gold/day or flooded text")
 -- own sell-through
 M.Data().sales[3] = { sold = 1, expired = 9, by = { Jon = { sold = 1, expired = 9 } } }
-M.Ingest({ [3] = { n = 3, q = 30, ns = 3, low = 95, sellers = { A = 10, B = 10, C = 10 } }, [4] = { n = 1, q = 30, ns = 1, low = 190, sellers = { A = 30 } } }, { [3] = true, [4] = true }, 1000000 + 48 * 3600)
 r101 = rowFor(101)
-ASSERT(r101.poorSell and math.abs(r101.goldDay - (r101.profit / r101.yield) * r101.perDay * 0.25 * (0.1 / 0.3)) < 1e-6, "sell-through under 30% lowers the estimate")
+ASSERT(r101.poorSell, "under 30% of 5 or more: poor")
 NS.RefreshUI(); c101 = cells(101)
-ASSERT(c101.cells.gold:GetText():find("|cffff4040!|r", 1, true), "red marker")
+ASSERT(c101.cells.listed:GetText():find("|cffff4040!|r", 1, true), "red marker in the Listed cell")
 c101._scripts.OnEnter(c101)
 ASSERT(table.concat(TIPLINES, "\n"):find("You sold 1 of 10 (9 expired)", 1, true), "tooltip: own sell-through")
 M.Data().sales[3] = { sold = 1, expired = 3, by = {} }
-ASSERT(not rowFor(101).poorSell, "under 5 attempts: no penalty")
+ASSERT(not rowFor(101).poorSell, "under 5 attempts: no mark")
 M.Data().sales[3] = nil
--- Hide low volume
-local base = #NS.Rank()
-s.hideLowVolume = true; s.minPerDay = 1
-local r, skipped, hidden, missing, quiet = NS.Rank()
-ASSERT(quiet >= 1 and #r == base - quiet, "low volume hidden: " .. quiet)
-for _, row in ipairs(r) do ASSERT(row.perDay == nil or row.perDay >= 1, "only volumes at or above the limit remain") end
-ASSERT(rowFor(103) ~= nil, "unknown volume is not hidden")
-NS.RefreshUI()
-ASSERT(FindByText(CraftRankFrame, "low volume") ~= nil, "status or label mentions low volume")
-ASSERT(FindByText(CraftRankFrame, "Hide low volume (under 1/day)") ~= nil, "checkbox label shows the limit")
-s.minPerDay = 100
-r, skipped, hidden, missing, quiet = NS.Rank()
-ASSERT(rowFor(101) == nil, "a higher limit hides copper bars too")
-s.hideLowVolume = false; s.minPerDay = 1
--- shopping list
+-- shopping list: no sales-per-day warning, the listed quantity is shown
 local row = rowFor(101)
 local list = NS.ShoppingList(row, 20)
-ASSERT(list.market and list.market.warn and list.market.text:find("Market takes about 0.9 per day for you, you plan 20", 1, true), "plan above two days of your share warns: " .. tostring(list.market and list.market.text))
-local list1 = NS.ShoppingList(row, 1)
-ASSERT(list1.market and not list1.market.warn, "a small plan does not")
+ASSERT(list.market == nil and list.marketInfo and list.marketInfo.listed == 30, "shopping list keeps the listed quantity only")
 NS.ShowShoppingList(row, CraftRankFrame)
-ASSERT(CraftRankShopFrame.tMarketNote:GetText() ~= "" and CraftRankShopFrame.tMarket:GetText():find("listed", 1, true), "panel shows it")
+ASSERT(CraftRankShopFrame.tMarket:GetText() == "30 listed", "panel: " .. tostring(CraftRankShopFrame.tMarket:GetText()))
 local before = #PRINTS
 NS.PrintShoppingList(list)
-ASSERT(table.concat(PRINTS, "\n", before + 1):find("Market: 30 listed", 1, true), "chat list has the market line")
+ASSERT(table.concat(PRINTS, "\n", before + 1):find("Market: 30 listed.", 1, true), "chat list has the listed line")
 -- item tooltip
 NS.db.settings.tooltipLines = true
 TIPOWNER = nil; TIPLINES = {}; NS.InvalidateTipCache(); POSTCALLS[0](GameTooltip, { id = 3 })
-ASSERT(table.concat(TIPLINES, "\n"):find("Market: 30 listed, ~3.5/day (3 scans)", 1, true), "item tooltip market line: " .. table.concat(TIPLINES, "|"))
+ASSERT(table.concat(TIPLINES, "\n"):find("Listed 30, ~7 sold/day from 2 scans", 1, true), "item tooltip market line: " .. table.concat(TIPLINES, "|"))
 -- selftest and debug
 AUCTION_SOLD_MAIL_SUBJECT = "x %s"; AUCTION_EXPIRED_MAIL_SUBJECT = "y %s"
 C_AuctionHouse = { ReplicateItems = function() end, GetNumReplicateItems = function() return 0 end, GetReplicateItemInfo = function() end }
-local found = {}
-for _, l in ipairs(NS.SelfTest()) do found[#found + 1] = l end
-local all = table.concat(found, "\n")
+local all = table.concat(NS.SelfTest(), "\n")
 ASSERT(all:find("PASS: market scan: C_AuctionHouse.ReplicateItems", 1, true), "selftest: replicate API")
-ASSERT(all:find("PASS: market data: 3 scans", 1, true), "selftest: stored scans: " .. all)
+ASSERT(all:find("PASS: market data: 2 scans", 1, true), "selftest: stored scans: " .. all)
 ASSERT(all:find("PASS: mail: auction mail subject formats known", 1, true), "selftest: mail formats")
 C_AuctionHouse = nil; AUCTION_SOLD_MAIL_SUBJECT = nil
 found = table.concat(NS.SelfTest(), "\n")
 ASSERT(found:find("SKIP: market scan: the replicate functions are missing", 1, true) and found:find("SKIP: mail: AUCTION_SOLD_MAIL_SUBJECT", 1, true), "selftest skips what is missing")
-local b = #PRINTS
+b = #PRINTS
 SlashCmdList.CRAFTRANK("debug"); SlashCmdList.CRAFTRANK("market"); SlashCmdList.CRAFTRANK("scanmarket")
 local out = table.concat(PRINTS, "\n", b + 1)
-ASSERT(out:find("C_AuctionHouse.ReplicateItems: ", 1, true) and out:find("Market data: 3 scans", 1, true), "debug and /crank market")
+ASSERT(out:find("C_AuctionHouse.ReplicateItems: ", 1, true) and out:find("Market data: 2 scans", 1, true), "debug and /crank market")
 SlashCmdList.CRAFTRANK("scanmarket clear")
 ASSERT(#M.Data().snaps == 0, "scanmarket clear forgets the realm's data")
-ASSERT(FindByText(CraftRankOptionsFrame, "Hide low volume items") ~= nil and FindByText(CraftRankOptionsFrame, "Low volume means fewer sales a day than") ~= nil, "options page has both")
 """)
-print("ok: market ranking")
+print("ok: listed")
 
-# migration of the default sort and old saved data
+# migration of the 0.12.0 settings
 L16 = mockenv.load()
 L16.execute(r"""
-CraftRankDB = { settings = { sortKey = "profit", sortDesc = true } }
+CraftRankDB = { settings = { sortKey = "gold", sortDesc = true, hideLowVolume = true, minPerDay = 3 }, marketSortDone = true }
 Fire("ADDON_LOADED", "CraftRank")
-ASSERT(NS.db.settings.sortKey == "gold" and NS.db.marketSortDone == true, "the old default sort moves to Gold/day")
+ASSERT(NS.db.settings.sortKey == "profit", "Gold/day sort moves to profit")
+ASSERT(NS.db.settings.hideLowVolume == nil and NS.db.settings.minPerDay == nil and NS.db.marketSortDone == nil, "the volume settings are removed")
+ASSERT(NS.db.settings.minListed == 100, "Min listed default added")
 NS.db.settings.sortKey = "profit"
 NS.db.market = nil
 Fire("ADDON_LOADED", "CraftRank")
 ASSERT(NS.Market.Info(3) == nil and type(NS.db.market) == "table", "a missing market table is created")
-ASSERT(NS.db.settings.sortKey == "profit", "a later explicit choice stays")
+ASSERT(NS.db.settings.sortKey == "profit", "an explicit profit sort stays")
 """)
 L17 = mockenv.load()
 L17.execute(r"""
-CraftRankDB = { settings = { sortKey = "seen" }, marketSortDone = true, market = { Realm = { snaps = "bad", sellers = 5, sales = { [3] = "x" }, mails = { a = 1 } } } }
+CraftRankDB = { settings = { sortKey = "market", minListed = 7 }, market = { Realm = { snaps = "bad", sellers = 5, sales = { [3] = "x" }, mails = { a = 1 } } } }
 Fire("ADDON_LOADED", "CraftRank")
-ASSERT(NS.db.settings.sortKey == "gold", "the Seen sort key moves to Gold/day")
-ASSERT(NS.db.settings.sortKey == "gold" and NS.db.settings.minPerDay == 1 and NS.db.settings.hideLowVolume == false, "new defaults")
+ASSERT(NS.db.settings.sortKey == "listed" and NS.db.settings.minListed == 7, "the Market sort key becomes Listed, a saved limit stays")
 ASSERT(NS.Market.Info(3) == nil and NS.Market.Sold(3) == nil, "damaged market data is repaired and ignored")
 NS.Market.ProcessMail()
 NS.Market.Stats()
 ASSERT(NS.Rank ~= nil, "still works")
+""")
+L18 = mockenv.load()
+L18.execute(r"""
+CraftRankDB = { settings = { sortKey = "seen" } }
+Fire("ADDON_LOADED", "CraftRank")
+ASSERT(NS.db.settings.sortKey == "seen", "Seen sorting still exists")
 """)
 print("ok: market migration")
 

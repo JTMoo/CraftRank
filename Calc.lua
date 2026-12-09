@@ -151,8 +151,7 @@ local SORT_VALUE = {
   cost = function(r) return r.costTotal end,
   sell = function(r) return r.net end,
   seen = function(r) return r.seen end,
-  market = function(r) return r.perDay end,
-  gold = function(r) return r.goldDay end,
+  listed = function(r) return r.listed end,
   profit = function(r) return r.profit end,
   margin = function(r) return r.margin end,
 }
@@ -239,15 +238,15 @@ ns.EvalRecipe = evalRecipe
 
 local canMakeNow -- needs expandTree, defined further down
 
--- Items whose estimated sales per day are under the limit. Unknown volume is never hidden.
-local function lowVolume(row)
-  local s = ns.db.settings
-  return s.hideLowVolume and row.perDay ~= nil and row.perDay < (s.minPerDay or 1)
+-- Items with fewer listed on the AH than the Min listed setting (0 = off). Without listing data they stay.
+local function belowMinListed(row)
+  local min = ns.db.settings.minListed or 0
+  return min > 0 and row.listed ~= nil and row.listed < min
 end
 
 -- Builds the ranked list. Returns rows, number of recipes skipped for missing prices,
 -- number hidden as rarely seen, number hidden because their materials are not in your bags, number hidden
--- for low volume. Prices are looked up fresh unless keepPrices is set (then the
+-- below Min listed. Prices are looked up fresh unless keepPrices is set (then the
 -- price cache of a recent run is reused, which saves the price addon calls).
 function ns.Rank(keepPrices)
   if not keepPrices then ns.Prices.ClearCache() end
@@ -265,7 +264,7 @@ function ns.Rank(keepPrices)
         -- not shown
       elseif tooRare(row.seen) then
         hidden = hidden + 1
-      elseif lowVolume(row) then
+      elseif belowMinListed(row) then
         quiet = quiet + 1
       elseif s.matsInBags and not canMakeNow(row, counts) then
         missing = missing + 1
@@ -640,7 +639,6 @@ function ns.ShoppingList(row, crafts)
   local recipeCost = learn and not learn.done and learn.cost or nil
   local planned = row.yield * crafts
   return { row = row, crafts = crafts, makes = planned, mats = mats, steps = steps, learn = learn,
-           market = ns.Market and ns.Market.PlanNote(row.itemID, planned) or nil,
            marketInfo = ns.Market and ns.Market.Info(row.itemID) or nil,
            groups = buildGroups(mats, steps, learn), buyCost = buyCost, totalCost = totalCost, revenue = revenue, profit = revenue - totalCost,
            recipeCost = recipeCost, payoff = ns.PaysOffAfter(recipeCost, row.profit) }
@@ -714,10 +712,7 @@ function ns.PrintShoppingList(list)
   end
   ns.Print(("Buy now %s. All materials at market %s. Sells for %s. Profit %s."):format(
     ns.Money(list.buyCost), ns.Money(list.totalCost), ns.Money(list.revenue), ns.Money(list.profit)))
-  if list.market then
-    ns.Print(("Market: %d listed, ~%s/day. %s%s"):format(list.market.info.listed, ns.Market.Rate(list.market.info.perDay),
-      list.market.text, list.market.warn and " That is more than it takes." or ""))
-  end
+  if list.marketInfo then ns.Print(("Market: %d listed."):format(list.marketInfo.listed)) end
   if list.recipeCost then
     ns.Print(("Plus the recipe %s (not in the profit above)%s."):format(ns.Money(list.recipeCost),
       list.payoff and (", pays off after " .. list.payoff .. " craft" .. (list.payoff == 1 and "" or "s")) or ""))
@@ -757,7 +752,7 @@ end
 function ns.RankFlips(only, keepPrices)
   if not keepPrices then ns.Prices.ClearCache() end
   local s = ns.db.settings
-  local rows, skipped, hidden, quiet = {}, 0, 0, 0
+  local rows, skipped, hidden = {}, 0, 0
   for _, itemID in ipairs(only or ns.VendorDB.AllItems()) do
     local v = ns.VendorDB.Get(itemID)
     local ah, net, profit, seen = ns.FlipEconomics(itemID, v)
@@ -774,14 +769,14 @@ function ns.RankFlips(only, keepPrices)
           risky = riskyRatio(itemID, ah, seen),
         }
         if ns.Market then ns.Market.Annotate(row) end
-        if lowVolume(row) and not only then quiet = quiet + 1 else rows[#rows + 1] = row end
+        rows[#rows + 1] = row -- Min listed does not apply to flips
       end
     elseif v then
       skipped = skipped + 1
     end
   end
   ns.SortRows(rows)
-  return rows, skipped, hidden, quiet
+  return rows, skipped, hidden
 end
 
 -- Chat note at login: the best cooldown craft of this character that is ready and profitable.
