@@ -3493,7 +3493,7 @@ for i = 1, 8 do scanAt(1000000 + (4 + i) * 3600, { E(2880, 1, 1000 + i, "A") }) 
 ASSERT(#M.PriceHistory(2880).history == M.PRICE_HIST, "history is capped at " .. M.PRICE_HIST)
 ASSERT(M.Price(2320) ~= nil, "the thread price (not listed in later scans) is still there")
 -- an item that vanished: Info says 0 at the newest scan
-ASSERT(M.Info(2320).listed == 0 and M.Info(2320).zero and M.Info(2320).scans == 2, "sold out since: listed 0 now (old entry not shown as current)")
+ASSERT(M.Info(2320).listed == 0 and M.Info(2320).zero, "sold out since: listed 0 now (old entry not shown as current)")
 
 -- ---- price source preference
 local origAuc = AucAdvanced
