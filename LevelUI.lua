@@ -91,7 +91,7 @@ function ns.LevelPrint()
   if not state then state = L.Compute() end
   local plan = state.plan
   if not plan then
-    ns.Print(state.pick and ("%s is already at its maximum skill."):format(state.pick.name) or "No profession found. Open each profession window once.")
+    ns.Print(state.pick and ("%s is already at its maximum skill."):format(state.pick.name) or "No profession detected. Type /crank professions to see what the client reports.")
     return
   end
   printPlan()
@@ -420,7 +420,7 @@ local function updatePlan()
   pl.list.reason, pl.print.reason = nil, nil
   if not pick then
     pl.title:SetText("Plan")
-    pl.sum:SetText("No profession found. Open each profession window once, then press Refresh.")
+    pl.sum:SetText("No profession detected. Type /crank professions to see what the client reports, then press Refresh.")
     pl.list.reason = "There is no plan without a profession."
     pl.print.reason = pl.list.reason
     return
@@ -474,6 +474,14 @@ local function updatePlan()
   pl.print:SetEnabled(true)
 end
 
+-- "Log in once on Bob to read his professions" (a character's professions can only be read while it is logged in).
+local function unreadText(names)
+  local shown = {}
+  for i = 1, math.min(3, #names) do shown[i] = names[i] end
+  local who = table.concat(shown, ", ") .. (#names > 3 and (" and %d more"):format(#names - 3) or "")
+  return ("Log in once on %s to read their professions."):format(who)
+end
+
 local function statusParts()
   local parts = {}
   local function add(text, titleText, body, hint, click) parts[#parts + 1] = { text = text, title = titleText, body = body, hint = hint, click = click } end
@@ -516,6 +524,11 @@ local function statusParts()
         ns.Print(("%d of the %d crafts shown have estimated colours (marked ~)."):format(est, #state.rows))
         ns.Print("The estimate: yellow halfway from the learn skill to gray, green three quarters, gray 60 skill above the learn skill when nothing is known.")
       end)
+  end
+  if state.unread and #state.unread > 0 then
+    add(unreadText(state.unread):gsub("%.$", ""), "Professions not read yet",
+      "CraftRank can only read a character's professions while it is logged in. The recipes of these characters are in the pool, but their professions are missing from the dropdown until they log in once with this version.",
+      "Click: /crank chars lists the characters", function() ns.PrintChars() end)
   end
   local ms = ns.Market.Stats()
   add(ms.last and ("market scan " .. ns.FormatAge(ns.Now() - ms.last)) or "no market scan yet", "Market scan",
@@ -814,7 +827,9 @@ function ns.LevelRefresh()
   offset = math.max(0, math.min(offset, math.max(0, #view - ROWS)))
   if #view == 0 then
     if not p then
-      panel.empty:SetText("No profession found for this character or its alts. Open each profession window once (CraftRank reads the skill), then press Refresh.")
+      local text = ("No profession detected for %s. Press Refresh, or open a profession window once. If it stays empty, type /crank professions: it prints what the client reports about your professions."):format(ns.CharKey())
+      if state.unread and #state.unread > 0 then text = text .. "\n" .. unreadText(state.unread) end
+      panel.empty:SetText(text)
     elseif state.plan == nil then
       panel.empty:SetText(("%s is at its maximum skill (%d): nothing left to level."):format(p.name, p.rank))
     else
