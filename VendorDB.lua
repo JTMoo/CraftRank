@@ -133,7 +133,9 @@ local function npcInfo(npcID)
       if spot then info.map, info.x, info.y = spot.map, spot.x / 100, spot.y / 100 end
     end
   end
+  -- Data/Vendors.lua first; sellers of common items that it lacks come from Data/VendorKinds.lua (same fields)
   local b = ns.vendorDB and ns.vendorDB.npcs and ns.vendorDB.npcs[npcID]
+  if not b and ns.vendorKinds and ns.vendorKinds.npcs then b = ns.vendorKinds.npcs[npcID] end
   if b then
     info.name = info.name or b[1]
     info.faction = info.faction or (b[2] == "A" and "Alliance" or b[2] == "H" and "Horde" or nil)
@@ -277,6 +279,102 @@ function ns.VendorDB.Where(info)
   table.sort(list, function(a, b) if a.rank ~= b.rank then return a.rank < b.rank end return a.i < b.i end)
   sortByDistance(list, mine)
   return list
+end
+
+-- Common items: unlimited stock at many vendors (Data/VendorKinds.lua, made by tools/make_vendor_kinds.py).
+-- Naming one capital-city vendor for Coarse Thread would be wrong: any Tailoring Supplies vendor sells it.
+-- So such an item is named by the kind of vendor, the most frequent subtitle among its sellers
+-- (ties: the kind with more sellers on your continent, then alphabetical). Without any subtitle it is
+-- "any of 23 vendors". Items seen at a vendor with limited stock are never common.
+local KIND_ENDS = { vendor = true, merchant = true, supplier = true, trainer = true, innkeeper = true, master = true, seller = true }
+
+local function kindLabel(kind)
+  local last = kind:lower():match("(%a+)%W*$")
+  if last and KIND_ENDS[last] then return kind end -- the subtitle already names a seller
+  return kind .. " vendor"
+end
+
+local commonCache, commonWhereCache = {}, {}
+local contOf = {} -- map -> continent, or false (vendors never move)
+local function continentOfMap(map)
+  local c = contOf[map]
+  if c == nil then c = continentOf(map) or false; contOf[map] = c end
+  return c or nil
+end
+
+-- The continent the player is on, looked up at most every 5 seconds (nil when unknown).
+local hereCache = { at = -100 }
+local function hereContinent()
+  local t = ns.Clock()
+  if t - hereCache.at >= 5 or t < hereCache.at then
+    hereCache.at = t
+    local ok, map = pcall(C_Map.GetBestMapForUnit, "player")
+    hereCache.cont = ok and map and continentOf(map) or nil
+  end
+  return hereCache.cont
+end
+
+-- { itemID, kind (nil without a subtitle), label, total, sellers = { npcID, ... } } or nil when the item is not common.
+function ns.VendorDB.Common(itemID, info)
+  local K = ns.vendorKinds
+  local sellers = K and K.common and K.common[itemID]
+  if not sellers or #sellers == 0 then return end
+  if info and info.limited then return end
+  local hc = hereContinent()
+  local e = commonCache[itemID]
+  if e and e.hc == hc then return e.c end
+  local counts, top = {}, 0
+  for _, n in ipairs(sellers) do
+    local k = K.npcKind[n]
+    if k then
+      counts[k] = (counts[k] or 0) + 1
+      if counts[k] > top then top = counts[k] end
+    end
+  end
+  local best
+  if top > 0 then
+    local tied = {}
+    for k, c in pairs(counts) do if c == top then tied[#tied + 1] = k end end
+    table.sort(tied)
+    best = tied[1]
+    if #tied > 1 and hc then
+      local here, bestHere = {}, -1
+      for _, n in ipairs(sellers) do
+        local k = K.npcKind[n]
+        if k and counts[k] == top then
+          local map = npcInfo(n).map
+          if map and continentOfMap(map) == hc then here[k] = (here[k] or 0) + 1 end
+        end
+      end
+      for _, k in ipairs(tied) do -- tied is sorted, so the alphabetical first wins a second tie
+        if (here[k] or 0) > bestHere then best, bestHere = k, here[k] or 0 end
+      end
+    end
+  end
+  local kind = best and K.kinds[best] or nil
+  local c = { itemID = itemID, kind = kind, total = #sellers, sellers = sellers,
+              label = kind and kindLabel(kind) or ("any of %d vendors"):format(#sellers) }
+  commonCache[itemID] = { hc = hc, c = c }
+  return c
+end
+
+-- The sellers of a common item as vendor entries, best first (same order and fields as ns.VendorDB.Where).
+-- Kept for the 5 seconds the player position is kept.
+function ns.VendorDB.CommonWhere(c)
+  playerWorld()
+  local e = commonWhereCache[c.itemID]
+  if e and e.at == playerCache.at then return e.list end
+  local list = ns.VendorDB.Where({ itemID = c.itemID, source = "Forever", npcs = c.sellers })
+  commonWhereCache[c.itemID] = { at = playerCache.at, list = list }
+  return list
+end
+
+-- "Trade Supplies vendor (nearest: ~200 yd)", or just the label when the distance is not known.
+-- `nearest` is the first entry of CommonWhere (or of a filtered list).
+function ns.VendorDB.CommonText(c, nearest)
+  local away = nearest and ns.VendorDB.Away(nearest)
+  if away then return ("%s (nearest: %s)"):format(c.label, away) end
+  return c.label
 end
 
 -- Converts coordinates to an ancestor map, for maps that don't allow a user pin.

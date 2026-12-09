@@ -129,6 +129,10 @@ for id, f in pairs(flipOf) do
   NS.db.vendorItems[id] = { price = f[2], vendor = w.name, zone = w.zone, npcID = w.npcID, map = w.map, x = w.x, y = w.y, limited = f[3] or false, stock = f[4] }
 end
 local MULTI = { [91401] = { V.Tharynn, V.Drusilla, V.Mazk, V.Elara } } -- nearest first, like the real list
+-- Common goods: unlimited stock at many vendors, so they are named by the kind of vendor, not by one vendor
+MULTI[91009] = { V.Tharynn, V.Drusilla }; MULTI[91407] = { V.Tharynn, V.Drusilla, V.Mazk }
+NS.vendorKinds = { minSellers = 8, kinds = { "Trade Supplies" }, npcKind = { [1001] = 1, [1002] = 1, [1003] = 1 }, npcs = {},
+  common = { [91009] = { 1001, 1002 }, [91407] = { 1001, 1002, 1003 } } }
 NS.VendorDB.Where = function(info)
   local list = MULTI[info.itemID]
   if not list then
@@ -1078,6 +1082,27 @@ def s_flips_tip(L, ctx):
         if f.data.itemID == 91401 then f._scripts.OnEnter(f) end
       end''')
     return {"roots": ["CraftRankFrame"], "tip": True}
+
+
+@state("flips_common", "Vendor flips: a common item named by its kind of vendor (tooltip)")
+def s_flips_common(L, ctx):
+    L.execute('''SlashCmdList.CRAFTRANK(""); CraftRankFrameTab2:Click(); RunTimers()
+      for _, f in ipairs(FindAll(function(x) return x.cells ~= nil and x.data ~= nil and x:IsShown() end, CraftRankFrame)) do
+        if f.data.itemID == 91407 then f._scripts.OnEnter(f) end
+      end''')
+    return {"roots": ["CraftRankFrame"], "tip": True}
+
+
+@state("shopping_any_vendor", "Shopping list with an 'Any <kind> vendor' group next to a specific vendor stop")
+def s_shop_any(L, ctx):
+    L.execute('''SlashCmdList.CRAFTRANK(""); NS.RefreshUI()
+      local row
+      for _, f in ipairs(FindAll(function(x) return x.cells ~= nil and x.data ~= nil and x:IsShown() end, CraftRankFrame)) do
+        if f.data.itemID == 91102 then row = f end
+      end
+      row._scripts.OnClick(row, "RightButton")
+      CraftRankShopFrame.box:SetText("5"); RunTimers()''')
+    return {"roots": ["CraftRankFrame"]}
 
 
 @state("flips_all_hidden", "Vendor flips tab: every flip hidden by Min profit (empty list says why)")

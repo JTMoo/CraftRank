@@ -86,7 +86,7 @@ end
 
 local function pinStop(g)
   state.route.current = ns.VendorKey(g.where)
-  ns.VendorDB.Pin(g.where, "shopping list")
+  ns.VendorDB.Pin(g.where, g.any and g.title or "shopping list")
 end
 
 local function updateRouteButton()
@@ -108,7 +108,8 @@ function ns.PinRoute()
     local names = {}
     for i, g in ipairs(stops) do
       local place = ns.VendorDB.Place(g.where, ", ")
-      names[i] = ("%d. %s%s"):format(i, g.title, place and (" (" .. place .. ")") or "")
+      if g.any then names[i] = ("%d. %s"):format(i, ns.StopText(g))
+      else names[i] = ("%d. %s%s"):format(i, g.title, place and (" (" .. place .. ")") or "") end
     end
     ns.Print("Route: " .. table.concat(names, "  "))
   elseif state.route.current then
@@ -124,6 +125,17 @@ function ns.PinRoute()
   updateRouteButton()
 end
 
+-- True when the vendor with this NPC id sells an item of an "Any ... vendor" stop (any of them counts as the stop).
+local function sellsFromAnyStop(g, npcID)
+  if not (g.any and npcID) then return false end
+  for _, m in ipairs(g.items) do
+    for _, id in ipairs(m.common and m.common.sellers or {}) do
+      if id == npcID then return true end
+    end
+  end
+  return false
+end
+
 -- A vendor window opened: when it is a stop of the route, tick it off and pin the next one.
 function ns.RouteMerchantShown()
   local r = state.route
@@ -134,7 +146,7 @@ function ns.RouteMerchantShown()
   local hit
   for _, g in ipairs(routeStops()) do
     local w = g.where
-    if (npcID and w.npcID == npcID) or (not w.npcID and name and w.name == name) then hit = g; break end
+    if (npcID and w.npcID == npcID) or (not w.npcID and name and w.name == name) or sellsFromAnyStop(g, npcID) then hit = g; break end
   end
   if not hit then return end
   local key = ns.VendorKey(hit.where)
@@ -182,9 +194,10 @@ local function showLineTooltip(line)
   local g = line.group
   if g then
     GameTooltip:SetOwner(line, "ANCHOR_RIGHT")
-    local place = ns.VendorDB.Place(g.where, ", ")
-    GameTooltip:AddLine(g.title .. (place and (", " .. place) or ""), 1, 0.82, 0)
-    if g.where then
+    GameTooltip:AddLine(ns.StopText(g), 1, 0.82, 0)
+    if g.where and g.any then
+      GameTooltip:AddLine(("Any of them sells these. Click: map pin to the nearest (%s)"):format(g.where.name or "?"), 0.4, 1, 0.4, true)
+    elseif g.where then
       GameTooltip:AddLine("Click: map pin to this vendor", 0.4, 1, 0.4)
     end
     GameTooltip:Show()
@@ -244,8 +257,7 @@ local function buildEntries(l)
     for _, m in ipairs(items) do out[#out + 1] = { kind = "mat", mat = m, group = ah } end
   end
   for _, g in ipairs(vendors) do
-    local place = ns.VendorDB.Place(g.where, ", ")
-    out[#out + 1] = { kind = "head", group = g, text = "|cffffd100" .. g.title .. (place and (", " .. place) or "") .. "|r", cost = g.cost }
+    out[#out + 1] = { kind = "head", group = g, text = "|cffffd100" .. ns.StopText(g) .. "|r", cost = g.cost }
     for _, m in ipairs(g.items) do out[#out + 1] = { kind = "mat", mat = m, group = g } end
   end
   if learn then

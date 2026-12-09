@@ -80,6 +80,7 @@ end
 
 -- "Vendor" cell and tooltip name of a flip row: the nearest vendor in its faction color.
 local function vendorText(d)
+  if d.common then return "|cffd8d8d8" .. d.common.label .. "|r" end -- any such vendor sells it
   local w = d.near
   if not w then return "|cff808080?|r" end
   return factionColor(w.faction) .. (w.name or "?") .. "|r"
@@ -122,17 +123,25 @@ local function showFlipTooltip(row, d)
     GameTooltip:AddDoubleLine("|cffb0b0b0No listing data|r", seen or "", 1, 0.82, 0, 0.8, 0.8, 0.8)
   end
   -- vendors, nearest first (the list is already ordered by the vendor data layer)
-  for i, w in ipairs(d.where) do
-    if i > TOP_VENDORS then
-      GameTooltip:AddLine(("  +%d more"):format(#d.where - TOP_VENDORS), 0.6, 0.6, 0.6)
-      break
+  if d.common then
+    -- a common item is named by its kind of vendor; the nearest vendor's name only shows in the click hint
+    GameTooltip:AddLine("  " .. ns.VendorDB.CommonText(d.common, d.near), 1, 1, 1, true)
+  else
+    for i, w in ipairs(d.where) do
+      if i > TOP_VENDORS then
+        GameTooltip:AddLine(("  +%d more"):format(#d.where - TOP_VENDORS), 0.6, 0.6, 0.6)
+        break
+      end
+      GameTooltip:AddDoubleLine("  " .. factionColor(w.faction) .. (w.name or "?") .. "|r",
+        ns.VendorDB.Place(w, ", ") or "location unknown", 1, 1, 1, 0.7, 0.7, 0.7)
     end
-    GameTooltip:AddDoubleLine("  " .. factionColor(w.faction) .. (w.name or "?") .. "|r",
-      ns.VendorDB.Place(w, ", ") or "location unknown", 1, 1, 1, 0.7, 0.7, 0.7)
+    if #d.where == 0 then GameTooltip:AddLine("  vendor location unknown", 0.7, 0.7, 0.7) end
   end
-  if #d.where == 0 then GameTooltip:AddLine("  vendor location unknown", 0.7, 0.7, 0.7) end
   GameTooltip:AddLine(ns.BuyHint(d), 1, 1, 0.6, true)
   local hint = #d.where > 1 and "Click: pin a vendor (again: next)" or (#d.where == 1 and "Click: pin the vendor" or "")
+  if d.common and d.near then
+    hint = ("Click: pin the nearest (%s), again: next"):format(d.near.name or "?")
+  end
   if ns.AH.IsOpen() then hint = (hint ~= "" and (hint .. ". ") or "") .. "Right-click: search the AH" end
   if hint ~= "" then GameTooltip:AddLine(hint, 0.5, 0.5, 0.5, true) end
   GameTooltip:Show()

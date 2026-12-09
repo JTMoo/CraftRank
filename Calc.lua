@@ -516,6 +516,17 @@ end
 local function vendorKey(w) return tostring(w.npcID or w.name or "?") .. "|" .. tostring(w.zone) end
 ns.VendorKey = vendorKey
 
+-- Heading of a vendor stop: "Vendor, Zone, ~350 yd" for a specific vendor; "Any Trade Supplies vendor (nearest: ~200 yd)"
+-- for a stop of common items (any such vendor will do, the pin goes to the nearest one).
+function ns.StopText(g)
+  if g.any then
+    local away = ns.VendorDB.Away(g.where)
+    return g.title .. (away and (" (nearest: " .. away .. ")") or "")
+  end
+  local place = ns.VendorDB.Place(g.where, ", ")
+  return g.title .. (place and (", " .. place) or "")
+end
+
 -- Distance rank of a vendor entry: same continent (by yards), other continent, unknown spot.
 local function routeKey(w)
   if w and w.dist then return 0, w.dist end
@@ -602,13 +613,14 @@ end
 
 local function buildGroups(mats, steps, learn)
   local ah, vendors, order, unknown, owned = { kind = "ah", title = "Auction house", cost = 0, items = {} }, {}, {}, nil, {}
-  local vmats = {}
+  local vmats, commons = {}, {} -- common items (many vendors sell them) are placed after the specific stops
   if learn and learn.mat then vmats[1] = { m = learn.mat, cands = vendorCandidates(learn.mat) } end
   for _, m in ipairs(mats) do
     if m.buy <= 0 then
       if m.need > 0 then owned[#owned + 1] = m end
     elseif m.source == "Vendor" then
-      vmats[#vmats + 1] = { m = m, cands = vendorCandidates(m) }
+      local e = { m = m, cands = vendorCandidates(m) }
+      if m.common then commons[#commons + 1] = e else vmats[#vmats + 1] = e end
     else
       ah.items[#ah.items + 1] = m
       ah.cost = ah.cost + m.cost
@@ -618,6 +630,10 @@ local function buildGroups(mats, steps, learn)
     if a.cost ~= b.cost then return a.cost > b.cost end
     return a.itemID < b.itemID
   end)
+  local function addTo(g, m)
+    g.items[#g.items + 1] = m
+    g.cost = g.cost + m.cost
+  end
   mergeVendors(vmats, function(w, m)
     local g
     if w then
@@ -632,9 +648,49 @@ local function buildGroups(mats, steps, learn)
       unknown = unknown or { kind = "vendor", title = "Vendor (location unknown)", cost = 0, items = {} }
       g = unknown
     end
-    g.items[#g.items + 1] = m
-    g.cost = g.cost + m.cost
+    addTo(g, m)
   end)
+  -- Common items: no vendor is forced. One that a planned stop also sells joins that stop (the nearest such
+  -- stop); the others are grouped as "Any <kind> vendor" with the pin on the nearest seller.
+  local leftovers = {}
+  for _, e in ipairs(commons) do
+    local sellers, stop = {}, nil
+    for _, id in ipairs(e.m.common.sellers) do sellers[id] = true end
+    for _, g in ipairs(order) do
+      if g.where and g.where.npcID and sellers[g.where.npcID] then
+        if not stop then stop = g
+        else
+          local ra, da = routeKey(g.where)
+          local rb, db = routeKey(stop.where)
+          if ra < rb or (ra == rb and da < db) then stop = g end
+        end
+      end
+    end
+    if stop then addTo(stop, e.m) else leftovers[#leftovers + 1] = e end
+  end
+  local anyOrder = {}
+  mergeVendors(leftovers, function(w, m)
+    local g
+    if w then
+      local key = "any|" .. vendorKey(w)
+      g = vendors[key]
+      if not g then
+        g = { kind = "vendor", any = true, title = "Any vendor", zone = w.zone, where = w, cost = 0, items = {} }
+        vendors[key] = g
+        order[#order + 1] = g
+        anyOrder[#anyOrder + 1] = g
+      end
+    else
+      unknown = unknown or { kind = "vendor", title = "Vendor (location unknown)", cost = 0, items = {} }
+      g = unknown
+    end
+    addTo(g, m)
+  end)
+  for _, g in ipairs(anyOrder) do -- named after the dearest item's kind of vendor
+    local top
+    for _, m in ipairs(g.items) do if not top or m.cost > top.cost then top = m end end
+    if top and top.common.kind then g.title = "Any " .. top.common.label end
+  end
   -- Route: nearest first on your continent, then other continents, then vendors with no known spot.
   local function route(g) return routeKey(g.where) end
   table.sort(order, function(a, b)
@@ -684,7 +740,8 @@ function ns.ShoppingList(row, crafts)
     buyCost = buyCost + m.cost
     if m.source == "Vendor" then
       local info = ns.VendorDB.Get(m.itemID)
-      m.where = info and ns.VendorDB.Where(info) or {}
+      m.common = ns.VendorDB.Common(m.itemID, info)
+      if m.common then m.where = ns.VendorDB.CommonWhere(m.common) else m.where = info and ns.VendorDB.Where(info) or {} end
     end
   end
   for _, m in ipairs(allMats) do totalCost = totalCost + m.cost end
@@ -783,7 +840,9 @@ function ns.PrintShoppingList(list)
       end
     end
     if #parts > 0 then
-      ns.Print(("Vendor %s%s: %s"):format(g.title, g.zone and (" (" .. g.zone .. ")") or "", table.concat(parts, ", ")))
+      local at
+      if g.any then at = ns.StopText(g) else at = "Vendor " .. g.title .. (g.zone and (" (" .. g.zone .. ")") or "") end
+      ns.Print(("%s: %s"):format(at, table.concat(parts, ", ")))
     end
   end
   if crafts then
@@ -868,7 +927,8 @@ function ns.RankFlips(only, keepPrices)
       if wanted and tooRare(seen) then
         hidden = hidden + 1
       elseif wanted then
-        local all = ns.VendorDB.Where(v)
+        local common = ns.VendorDB.Common(itemID, v) -- named by its kind of vendor, not by one vendor
+        local all = common and ns.VendorDB.CommonWhere(common) or ns.VendorDB.Where(v)
         local where = only and all or filterWhere(all, s, mine)
         local lowProfit = not only and minProfit > 0 and profit < minProfit
         if #where == 0 and #all > 0 then
@@ -878,8 +938,9 @@ function ns.RankFlips(only, keepPrices)
         else
           local near = where[1]
           local row = {
-            kind = "flip", itemID = itemID, vendor = v, where = where, near = near,
-            col3 = near and near.name or "?", costTotal = v.unit, seen = seen,
+            kind = "flip", itemID = itemID, vendor = v, where = where, near = near, common = common,
+            vendorLabel = common and common.label or nil,
+            col3 = common and common.label or (near and near.name) or "?", costTotal = v.unit, seen = seen,
             net = net, via = "AH", profit = profit, margin = profit / v.unit, yield = 1,
             risky = riskyRatio(itemID, ah, seen),
             dist = near and near.dist,
@@ -1031,11 +1092,17 @@ function ns.PrintFlips(n)
     if row.profit > 0 then
       shown = shown + 1
       local w = row.where[1] or {}
-      local loc = w.zone and (w.x and (" (%s %.0f, %.0f)"):format(w.zone, w.x * 100, w.y * 100) or (" (" .. w.zone .. ")")) or ""
-      ns.Print(("%d. %s: buy %s at %s%s, +%s each, %d%%%s"):format(
-        shown, ns.ItemName(row.itemID), ns.Money(row.costTotal), w.name or "?", loc,
+      local at
+      if row.common then
+        at = ns.VendorDB.CommonText(row.common, row.where[1]) -- never one capital-city vendor for a common item
+      else
+        local loc = w.zone and (w.x and (" (%s %.0f, %.0f)"):format(w.zone, w.x * 100, w.y * 100) or (" (" .. w.zone .. ")")) or ""
+        at = (w.name or "?") .. loc
+      end
+      ns.Print(("%d. %s: buy %s at %s, +%s each, %d%%%s"):format(
+        shown, ns.ItemName(row.itemID), ns.Money(row.costTotal), at,
         ns.Money(row.profit), math.floor(row.margin * 100 + 0.5), row.vendor.limited and ", limited stock" or ""))
-      if shown >= n then break end
+    if shown >= n then break end
     end
   end
   if shown == 0 then
