@@ -1,6 +1,6 @@
 -- Fixture: a synthetic profession (line 999) with six crafts and made-up thresholds, mats from the mock items
 NAMES[201] = "Alpha Cloak"; NAMES[202] = "Bravo Belt"; NAMES[204] = "Delta Gem"; NAMES[205] = "Echo Cap"; NAMES[206] = "Foxtrot Robe"; NAMES[203] = "Charlie Boots"
-AH[201] = 1000; AH[202] = 600; AH[203] = 400; AH[204] = 5000; AH[205] = 500; AH[206] = 2000
+AH[201] = 1000; AH[202] = 600; AH[203] = 400; AH[204] = 5000; AH[205] = 500; AH[206] = 800
 local db = NS.recipeDB
 db.lines[999] = "Testing Craft"
 local function add(id, out, learn, name, mats) db.all[id] = { 999, out, 1, 1, learn, name, mats } end

@@ -1,6 +1,6 @@
 local _, ns = ...
 
--- Leveling: which crafts raise a profession skill and earn (or cost) the least gold per skill point, and a plan from
+-- Leveling: which crafts raise a profession skill in the fewest crafts (orange, yellow, green), earning the most inside that, and a plan from
 -- the current skill to a target. The Leveling tab (LevelUI.lua) shows it; this file is the arithmetic.
 --
 -- Skill-up chance (classic approximation, the real formula is not published by the client): a craft is orange until
@@ -15,6 +15,8 @@ ns.Leveling = L
 
 local GAP = 60          -- gray minus learn skill of a typical classic craft (estimate when nothing else is known)
 local CAP_SHARE = 0.5   -- a plan never makes more than this share of what is listed on the AH of one item
+local BAND_YELLOW = 0.5 -- chance from which a craft counts as yellow (at most two crafts per skill point)
+local MIN_CHANCE = 0.25 -- a plan skips crafts that rarely raise the skill when a likelier one can be used
 
 -- ---- Thresholds
 
@@ -217,23 +219,46 @@ local function volumeGroup(c)
   return c.listed >= min and 1 or 3
 end
 
--- Sort order of the ranking: volume group, then the best gold per skill point (higher is better), then recipe ID.
+-- Bands of expected crafts per skill point: 1 = orange (1 craft), 2 = yellow (chance 0.5 and up, at most 2 crafts),
+-- 3 = the rest (green, or yellow that is nearly green). Fewer crafts to reach the target comes first.
+local function bandOf(p)
+  if p >= 1 then return 1 end
+  if p >= BAND_YELLOW then return 2 end
+  return 3
+end
+L.Band = bandOf
+
+local function cheapest() return ns.db.settings.levelCheapest and true or false end
+L.Cheapest = cheapest
+
+-- Sort order of the ranking (table and plan). Default: band, then a recipe that loses gold only after every one that
+-- does not, then the volume group, then the best net per craft, then recipe ID. With "Cheapest gold-wise": volume
+-- group, then the best gold per skill point (net / chance), then recipe ID. Group 4 (no way to learn it) is always last.
 local function better(a, b)
+  local a4, b4 = a.group == 4, b.group == 4
+  if a4 ~= b4 then return b4 end
+  if cheapest() then
+    if a.group ~= b.group then return a.group < b.group end
+    if a.score ~= b.score then return a.score > b.score end
+    return a.c.recipeID < b.c.recipeID
+  end
+  if a.band ~= b.band then return a.band < b.band end
+  if a.neg ~= b.neg then return b.neg end
   if a.group ~= b.group then return a.group < b.group end
-  if a.score ~= b.score then return a.score > b.score end
+  if a.net ~= b.net then return a.net > b.net end
   return a.c.recipeID < b.c.recipeID
 end
 
 -- Rows of the table: crafts that raise the skill now and can be used now (learned, or learnable at this skill).
--- Each row: { recipeID, itemID, row, c (candidate), chance, color, perCraft, perPoint, listed, group, status }
+-- Each row: { recipeID, itemID, row, c (candidate), chance, color, perCraft, perPoint, crafts (per point), band, listed, group }
 function L.Rows(list, skill, learnedOnly)
   local out = {}
   for _, c in ipairs(list) do
     local p, color = ns.SkillChance(c.colors, skill)
     if p > 0 and (c.learned or (not learnedOnly and c.colors.learn <= skill)) then
       local d = { kind = "level", recipeID = c.recipeID, itemID = c.itemID, row = c.row, c = c, chance = p, color = color,
-                  perCraft = c.perCraft, perPoint = c.perCraft / p, listed = c.listed, learned = c.learned, group = volumeGroup(c),
-                  score = c.perCraft / p }
+                  perCraft = c.perCraft, perPoint = c.perCraft / p, crafts = 1 / p, band = bandOf(p), listed = c.listed,
+                  learned = c.learned, group = volumeGroup(c), score = c.perCraft / p, net = c.perCraft, neg = c.perCraft < 0 }
       if not c.learned and c.learnCost == nil then d.group = 4 end -- a drop or quest recipe: shown last, never planned
       out[#out + 1] = d
     end
@@ -245,7 +270,9 @@ end
 -- ---- The plan
 
 -- Greedy simulation from `from` to `target`: at every skill point the best usable craft by the ranking, a craft
--- takes 1/chance tries per point, no craft is planned for more than half of what is listed (unless nothing else is
+-- takes 1/chance tries per point (fewest crafts first: orange, then yellow, then green; best net per craft inside a band, a
+-- craft that loses gold only when nothing else is left in its band; a craft under 25% chance only when nothing likelier can
+-- be used; both unless "Cheapest gold-wise" is on), no craft is planned for more than half of what is listed (unless nothing else is
 -- left: that step is flagged `over`), a recipe you have not learned counts its price spread over the points it can still
 -- give (and only those with a known price are used).
 -- Returns { from, to, reached, steps, crafts, gold, learnCost, learnRows, items }.
@@ -255,23 +282,34 @@ function L.Plan(list, from, target, learnedOnly)
   local cur
   for s = from, target - 1 do
     local best, bestSat
+    local entries, maxP = {}, 0
     for _, c in ipairs(list) do
       local usable = c.learned or (not learnedOnly and c.learnCost ~= nil and c.colors.learn <= s)
       if usable and s >= (c.learned and 0 or c.colors.learn) then
         local p = ns.SkillChance(c.colors, s)
         if p > 0 then
-          local score = c.perCraft / p
+          local points = math.max(1, math.min(target, c.colors.gray) - s)
+          local net, score = c.perCraft, c.perCraft / p
           if not c.learned and not bought[c.recipeID] then
-            score = score - c.learnCost / math.max(1, math.min(target, c.colors.gray) - s)
+            -- the recipe price is spread over the crafts (and points) it can still give
+            net = net - c.learnCost / math.max(1, points / p)
+            score = score - c.learnCost / points
           end
-          local e = { c = c, p = p, score = score, group = volumeGroup(c) }
-          local cap = c.listed and math.floor(c.listed * CAP_SHARE) or nil
-          local saturated = cap ~= nil and ((used[c.recipeID] or 0) + c.yield / p) > cap
-          if saturated then
-            if not bestSat or better(e, bestSat) then bestSat = e end
-          elseif not best or better(e, best) then
-            best = e
-          end
+          entries[#entries + 1] = { c = c, p = p, score = score, net = net, neg = net < 0, band = bandOf(p), group = volumeGroup(c) }
+          if p > maxP then maxP = p end
+        end
+      end
+    end
+    local rare = not cheapest()
+    for _, e in ipairs(entries) do
+      local c = e.c
+      if not (rare and e.p < MIN_CHANCE and maxP > e.p) then
+        local cap = c.listed and math.floor(c.listed * CAP_SHARE) or nil
+        local saturated = cap ~= nil and ((used[c.recipeID] or 0) + c.yield / e.p) > cap
+        if saturated then
+          if not bestSat or better(e, bestSat) then bestSat = e end
+        elseif not best or better(e, best) then
+          best = e
         end
       end
     end

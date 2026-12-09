@@ -4139,12 +4139,12 @@ p, name = NS.SkillChance(nil, 50); ASSERT(p == 0 and name == "gray", "no colours
 local st = LV.Compute()
 ASSERT(st.pick.id == NS.CharKey() .. "#999" and st.skill == 100 and st.target == 125, "profession picked, target = skill + 25")
 local function order(rows) local o = {} for _, d in ipairs(rows) do o[#o + 1] = d.recipeID end return table.concat(o, ",") end
-ASSERT(order(st.rows) == "9001,9006,9005,9002,9004", "rows by gold per point, thin Listed last: " .. order(st.rows))
-ASSERT(st.rows[1].learned and not st.rows[2].learned and st.rows[2].c.learnCost == 5000, "Foxtrot is not learned: trainer cost 5000")
+ASSERT(order(st.rows) == "9006,9002,9001,9005,9004", "rows: orange band first (best net inside it), then yellow and green, no-way-to-learn last: " .. order(st.rows))
+ASSERT(not st.rows[1].learned and st.rows[1].c.learnCost == 5000 and st.rows[3].learned, "Foxtrot is not learned: trainer cost 5000")
 ASSERT(st.rows[5].group == 4 and st.rows[5].c.learnCost == nil, "an unlearned craft with no way to learn it is last, group 4")
-ASSERT(st.rows[3].perCraft == 375 and math.abs(st.rows[3].perPoint - 450) < 1e-6 and math.abs(st.rows[3].chance - 25 / 30) < 1e-9, "Echo: 475 - 100 net, chance 25/30")
-ASSERT(st.stats.nodata == 0 and st.rows[1].color == "green" and st.rows[2].color == "orange", "colours at skill 100")
-ASSERT(order(LV.Rows(st.cands, 100, true)) == "9001,9005,9002", "learned recipes only: Foxtrot and Delta drop out")
+ASSERT(st.rows[4].perCraft == 375 and math.abs(st.rows[4].perPoint - 450) < 1e-6 and math.abs(st.rows[4].chance - 25 / 30) < 1e-9 and math.abs(st.rows[4].crafts - 1.2) < 1e-9 and st.rows[4].band == 2, "Echo: 475 - 100 net, chance 25/30")
+ASSERT(st.stats.nodata == 0 and st.rows[3].color == "green" and st.rows[1].color == "orange", "colours at skill 100")
+ASSERT(order(LV.Rows(st.cands, 100, true)) == "9002,9001,9005", "learned recipes only: Foxtrot and Delta drop out")
 ASSERT(order(LV.Rows(st.cands, 55, false)) == "9001,9005,9003,9002", "at skill 55 the unlearned crafts that need 60 and 70 are not usable yet, learned ones are")
 
 -- plan
@@ -4152,13 +4152,13 @@ local plan = st.plan
 ASSERT(plan.from == 100 and plan.to == 125 and plan.reached and not plan.over, "plan reaches the target")
 local steps = {}
 for _, s in ipairs(plan.steps) do steps[#steps + 1] = s.recipeID .. ":" .. s.from .. "-" .. s.to end
-ASSERT(table.concat(steps, " ") == "9001:100-110 9006:110-123 9005:123-125", "steps merge consecutive points of one recipe: " .. table.concat(steps, " "))
+ASSERT(table.concat(steps, " ") == "9002:100-106 9006:106-125", "steps merge consecutive points of one recipe: " .. table.concat(steps, " "))
 ASSERT(plan.learnCost == 5000 and #plan.learnRows == 1 and plan.learnNames[1].name == "Foxtrot Robe" and plan.learnNames[1].cost == 5000, "one recipe to learn, with its cost")
 local crafts, gold = 0, 0
 for _, s in ipairs(plan.steps) do crafts = crafts + s.crafts; gold = gold + s.gold end
 ASSERT(plan.crafts == crafts and plan.gold == gold and plan.net == gold - 5000, "plan totals add up")
-ASSERT(plan.steps[1].crafts >= 10 and plan.steps[1].tries > 10, "a 50% craft needs about two tries per point")
-ASSERT(LV.StepText(plan.steps[1]):match("^100%-110: ~%d+x Alpha Cloak, %+") ~= nil, "step text: skill range, crafts, recipe, gold: " .. LV.StepText(plan.steps[1]))
+ASSERT(plan.steps[1].crafts == 6 and plan.steps[2].tries > 19 and plan.crafts == 37, "orange takes one craft per point, a yellow or green one more: " .. plan.crafts)
+ASSERT(LV.StepText(plan.steps[1]):match("^100%-106: ~6x Bravo Belt, %+") ~= nil, "step text: skill range, crafts, recipe, gold: " .. LV.StepText(plan.steps[1]))
 
 -- plan rules on hand-made candidates
 local function cand(id, listed, per, colors, learned, cost)
@@ -4197,6 +4197,40 @@ ASSERT(#pl.steps == 0 and not pl.reached, "a recipe with no way to learn it is n
 local gray = LV.Plan({ cand(1, 1000, 100, { yellow = 1, green = 2, gray = 3, learn = 1 }, true) }, 100, 110, true)
 ASSERT(#gray.steps == 0 and gray.crafts == 0 and gray.gold == 0, "all gray: an empty plan")
 
+-- ranking: fewest crafts first (orange, yellow, green), best net inside a band, losing crafts last in their band
+local greenC = { yellow = 60, green = 100, gray = 125, learn = 1 }   -- at 120: chance 5/65, band 3
+local yellowC = { yellow = 100, green = 140, gray = 150, learn = 1 } -- at 120: chance 30/50 = 0.6, band 2
+local orangeC = { yellow = 300, green = 310, gray = 320, learn = 1 }
+NS.db.settings.levelCheapest = nil
+rows = LV.Rows({ cand(1, 500, 5000, greenC, true), cand(2, 500, 10, orangeC, true), cand(3, 500, 400, yellowC, true) }, 120, true)
+ASSERT(order(rows) == "2,3,1", "an orange craft beats a more profitable yellow one, and a yellow one the most profitable green: " .. order(rows))
+ASSERT(rows[1].band == 1 and rows[2].band == 2 and rows[3].band == 3 and rows[1].crafts == 1 and math.abs(rows[2].crafts - 1 / 0.6) < 1e-9, "bands and crafts per point")
+rows = LV.Rows({ cand(1, 500, 20, orangeC, true), cand(2, 500, 90, orangeC, true), cand(3, 500, 60, orangeC, true) }, 120, true)
+ASSERT(order(rows) == "2,3,1", "inside a band the best net per craft first")
+rows = LV.Rows({ cand(1, 500, -5, orangeC, true), cand(2, 500, 3, orangeC, true), cand(3, 500, 400, yellowC, true) }, 120, true)
+ASSERT(order(rows) == "2,1,3" and rows[2].neg and not rows[1].neg, "a craft that loses gold is last in its band (but its band still comes first): " .. order(rows))
+rows = LV.Rows({ cand(1, 40, 90, orangeC, true), cand(2, 500, 10, orangeC, true), cand(3, nil, 50, orangeC, true) }, 120, true)
+ASSERT(order(rows) == "2,3,1", "the volume preference works inside a band")
+-- the plan follows the same rules
+pl = LV.Plan({ cand(1, 500, 5000, greenC, true), cand(2, 500, 10, orangeC, true) }, 120, 125, true)
+ASSERT(#pl.steps == 1 and pl.steps[1].recipeID == 2 and pl.crafts == 5, "the plan takes the orange craft although a green one earns 500 times more")
+local lowC = { yellow = 100, green = 105, gray = 125, learn = 1 } -- at 120: 5/25 = 0.2
+local likelyC = { yellow = 100, green = 140, gray = 150, learn = 1 } -- at 120: 0.6
+pl = LV.Plan({ cand(1, 500, 1000, lowC, true), cand(2, 500, 10, likelyC, true) }, 120, 122, true)
+ASSERT(#pl.steps == 1 and pl.steps[1].recipeID == 2, "a craft under 25% chance is not planned while a likelier one can be used")
+pl = LV.Plan({ cand(1, 500, 1000, lowC, true) }, 120, 122, true)
+ASSERT(#pl.steps == 1 and pl.steps[1].recipeID == 1, "but it is when nothing likelier exists")
+pl = LV.Plan({ cand(1, 500, 1000, lowC, true), cand(2, 10, 10, likelyC, true) }, 120, 126, true)
+ASSERT(pl.steps[1].recipeID == 2 and pl.over, "even when the likelier one is capped: the cap is relaxed (over) instead of using the rare craft")
+NS.db.settings.levelCheapest = true
+rows = LV.Rows({ cand(1, 500, 5000, greenC, true), cand(2, 500, 10, orangeC, true), cand(3, 500, 400, yellowC, true) }, 120, true)
+ASSERT(order(rows) == "1,3,2", "Cheapest gold-wise: ranked by gold per skill point again: " .. order(rows))
+pl = LV.Plan({ cand(1, 500, 1000, lowC, true), cand(2, 500, 10, likelyC, true) }, 120, 122, true)
+ASSERT(pl.steps[1].recipeID == 1, "and the plan may use the rare craft")
+ASSERT(order(LV.Rows(st.cands, 100, false)) == "9001,9006,9005,9002,9004", "the fixture by gold per point")
+NS.db.settings.levelCheapest = nil
+ASSERT(order(LV.Rows(st.cands, 100, false)) == "9006,9002,9001,9005,9004", "and back")
+
 -- plan row, shopping list and chat
 local prow = LV.PlanRow(plan, "Leveling plan: test")
 ASSERT(prow.plan and prow.learned and #prow.learnRows == 1 and prow.planTitle == "Leveling plan: test", "the plan as a pseudo craft row")
@@ -4204,11 +4238,11 @@ local sl = NS.ShoppingList(prow, 1)
 ASSERT(#sl.learns == 1 and sl.learn and sl.learns[1].cost == 5000, "the shopping list carries the recipes to learn")
 local want = 0
 for _, s in ipairs(plan.steps) do
-  for _, pt in ipairs(s.c.row.cost.parts) do if pt.itemID == 1 then want = want + pt.count * s.crafts end end
+  for _, pt in ipairs(s.c.row.cost.parts) do if pt.itemID == 3 then want = want + pt.count * s.crafts end end
 end
 local have = 0
-for _, g in ipairs(sl.groups) do for _, e in ipairs(g.items) do if e.itemID == 1 then have = have + e.need end end end
-ASSERT(want > 0 and have == want, "item 1 merged over all steps: " .. have .. " of " .. want)
+for _, g in ipairs(sl.groups) do for _, e in ipairs(g.items) do if e.itemID == 3 then have = have + e.need end end end
+ASSERT(want > 0 and have == want, "item 3 merged over all steps: " .. have .. " of " .. want)
 PRINTS = {}
 LV.PrintPlan(plan, "Testing 100-125", sl)
 local nlines, lastLine = #PRINTS, PRINTS[#PRINTS]
@@ -4257,9 +4291,10 @@ ASSERT(NS.db.settings.mode == "level" and CraftRankLevelPanel:IsShown() and not 
 local function order(rows) local o = {} for _, d in ipairs(rows) do o[#o + 1] = d.recipeID .. "=" .. d.perPoint end return table.concat(o, ",") end
 local function levelRows() return FindAll(function(f) return f.cells ~= nil and f.data ~= nil and f.data.kind == "level" and f:IsShown() end, CraftRankLevelPanel) end
 local rows = levelRows()
-ASSERT(#rows == 5 and rows[1].data.recipeID == 9001 and rows[1].cells.item:GetText():find("Alpha Cloak", 1, true), "five rows, the best first: " .. #rows .. " " .. tostring(rows[1].data.recipeID) .. " " .. tostring(rows[1].cells.item:GetText()) .. " | " .. order(LV.Compute().rows))
-ASSERT(rows[1].cells.chance:GetText():find("Green", 1, true) and rows[1].cells.chance:GetText():find("50%%"), "colour and chance: " .. rows[1].cells.chance:GetText())
-ASSERT(rows[2].cells.recipe:GetText():find("trainer", 1, true) and rows[1].cells.recipe:GetText():find("learned", 1, true), "learned or the cost and where: " .. rows[2].cells.recipe:GetText())
+ASSERT(#rows == 5 and rows[1].data.recipeID == 9006 and rows[1].cells.item:GetText():find("Foxtrot Robe", 1, true), "five rows, the best first: " .. #rows .. " " .. tostring(rows[1].data.recipeID) .. " " .. tostring(rows[1].cells.item:GetText()) .. " | " .. order(LV.Compute().rows))
+ASSERT(rows[3].cells.chance:GetText():find("Green", 1, true) and rows[3].cells.chance:GetText():find("50%%"), "colour and chance: " .. rows[3].cells.chance:GetText())
+ASSERT(rows[1].cells.crafts:GetText() == "1.0" and rows[3].cells.crafts:GetText() == "2.0" and rows[4].cells.crafts:GetText() == "1.2", "Crafts/pt column: 1.0, 2.0, 1.2")
+ASSERT(rows[1].cells.recipe:GetText():find("trainer", 1, true) and rows[2].cells.recipe:GetText():find("learned", 1, true), "learned or the cost and where: " .. rows[1].cells.recipe:GetText())
 ASSERT(rows[5].cells.recipe:GetText():find("drop or quest", 1, true), "a recipe with no source says so")
 ASSERT(FindByText(CraftRankFrame, "Skill 100 / 150") and FindByText(CraftRankFrame, "Plan: Testing Craft 100 to 125"), "skill and plan title")
 local function allText(root)
@@ -4267,14 +4302,14 @@ local function allText(root)
   for _, f in ipairs(FindAll(function(x) return x._text and x:IsShown() end, root)) do out[#out + 1] = f._text end
   return table.concat(out, "\n")
 end
-ASSERT(allText(CraftRankLevelPanel):find("~59x Alpha Cloak", 1, true) or allText(CraftRankLevelPanel):find("x Alpha Cloak", 1, true), "plan steps listed")
+ASSERT(allText(CraftRankLevelPanel):find("x Bravo Belt", 1, true), "plan steps listed")
 -- hover tooltip: chance and gold per point
-rows[1]._scripts.OnEnter(rows[1])
+rows[3]._scripts.OnEnter(rows[3])
 local tip = table.concat(TIPLINES, "\n")
-ASSERT(tip:find("Skill-up chance", 1, true) and tip:find("gray - your skill", 1, true) and tip:find("Gold per skill point", 1, true) and tip:find("classic approximation", 1, true), "the row tooltip explains chance and gold per point")
+ASSERT(tip:find("Skill-up chance", 1, true) and tip:find("gray - your skill", 1, true) and tip:find("Crafts per skill point", 1, true) and tip:find("Gold per skill point", 1, true) and tip:find("For information", 1, true) and tip:find("classic approximation", 1, true), "the row tooltip explains chance and gold per point")
 ASSERT(tip:find("half of what is listed", 1, true), "and the Listed cap")
-rows[1]._scripts.OnLeave(rows[1])
-for _, key in ipairs({ "chance", "point", "craft", "listed", "recipe" }) do
+rows[3]._scripts.OnLeave(rows[3])
+for _, key in ipairs({ "chance", "crafts", "craft", "listed", "recipe" }) do
   local z = rows[1].zones[key]
   if z then z._scripts.OnEnter(z); ASSERT(#TIPLINES > 0, "zone tooltip: " .. key); z._scripts.OnLeave(z) end
 end
@@ -4307,7 +4342,7 @@ ASSERT(NS.db.settings.levelSortDesc == false, "again: reversed")
 byText["Listed"]:Click()
 ASSERT(NS.db.settings.levelSortKey == nil, "a third click returns to the ranking")
 rows = levelRows()
-ASSERT(rows[1].data.recipeID == 9001, "ranking order is back")
+ASSERT(rows[1].data.recipeID == 9006, "ranking order is back")
 byText["Listed"]._scripts.OnEnter(byText["Listed"]); ASSERT(#TIPLINES >= 2, "header tooltip")
 
 -- target box
@@ -4329,16 +4364,33 @@ ASSERT(not allText(CraftRankLevelPanel):find("Learn first", 1, true), "and the p
 cb:SetChecked(false); cb:Click(); RunTimers()
 ASSERT(not NS.db.settings.levelLearnedOnly and #levelRows() == 5, "off again")
 
+-- Cheapest gold-wise: off by default, switches the ranking and the plan
+local cg = CraftRankLevelPanel.cheapest
+ASSERT(cg and not cg:GetChecked() and not NS.db.settings.levelCheapest, "Cheapest gold-wise is off by default")
+cg:SetChecked(true); cg:Click(); RunTimers()
+ASSERT(NS.db.settings.levelCheapest == true and levelRows()[1].data.recipeID == 9001, "ticked: ranked by gold per skill point (Alpha first)")
+cg:SetChecked(false); cg:Click(); RunTimers()
+ASSERT(not NS.db.settings.levelCheapest and levelRows()[1].data.recipeID == 9006, "off again")
+cg._scripts.OnEnter(cg)
+ASSERT(table.concat(TIPLINES, " "):find("fewest crafts", 1, true), "its tooltip explains both modes")
+-- Crafts/pt column: ascending first, shows 1 / chance
+local cpt = byText["Crafts/pt"]
+cpt:Click()
+ASSERT(NS.db.settings.levelSortKey == "crafts" and NS.db.settings.levelSortDesc == false and levelRows()[1].data.crafts == 1, "Crafts/pt sorts fewest first")
+cpt:Click(); cpt:Click()
+ASSERT(NS.db.settings.levelSortKey == nil, "third click: the ranking again")
+ASSERT(FindByText(CraftRankFrame, "37 crafts in 2 steps"), "the plan summary leads with the crafts")
+
 -- plan steps: hover explains, click opens that step's shopping list with its crafts
 local sbs = FindAll(function(f) return f.step ~= nil and f:IsShown() end, CraftRankLevelPanel)
-ASSERT(#sbs == 3 and sbs[1].step.recipeID == 9001, "one button per plan step")
+ASSERT(#sbs == 2 and sbs[1].step.recipeID == 9002, "one button per plan step")
 sbs[1]._scripts.OnEnter(sbs[1])
 tip = table.concat(TIPLINES, "\n")
 ASSERT(tip:find("Crafts (expected)", 1, true) and tip:find("Skill-up chance", 1, true) and tip:find("Click: shopping list for this step", 1, true), "step tooltip: crafts, chance, step total")
 sbs[1]._scripts.OnLeave(sbs[1])
 CraftRankShopFrame:Hide()
 sbs[2]:Click(); RunTimers()
-ASSERT(CraftRankShopFrame:IsShown() and levelRows()[1].sel:IsShown() == false, "a step click opens its shopping list")
+ASSERT(CraftRankShopFrame:IsShown() and levelRows()[1].sel:IsShown(), "a step click opens its shopping list and marks its row")
 ASSERT(NS.CurrentShoppingList() and NS.CurrentShoppingList().crafts == sbs[2].step.crafts, "for the planned number of crafts: " .. tostring(NS.CurrentShoppingList() and NS.CurrentShoppingList().crafts))
 
 -- plan buttons

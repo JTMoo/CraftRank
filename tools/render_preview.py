@@ -1406,7 +1406,7 @@ NS.db.settings.minListed = 100
 """
 
 
-@state("leveling", "Leveling tab: Tailoring 118, crafts ranked by gold per skill point, plan to 143")
+@state("leveling", "Leveling tab: Tailoring 118, fewest crafts per skill point first, plan to 143")
 def s_level(L, ctx):
     L.execute(LEVEL_LUA + """SlashCmdList.CRAFTRANK("level"); RunTimers()""")
     return {"roots": ["CraftRankFrame"]}
