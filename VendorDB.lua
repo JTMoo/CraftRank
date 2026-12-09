@@ -248,8 +248,11 @@ function ns.VendorDB.Where(info)
   local hereCont = continentOf(here)
   local list, seenNpc = {}, {}
   if info.source == "you" then
+    local vc = info.map and continentOf(info.map)
+    local same
+    if vc and hereCont then same = vc == hereCont end
     list[1] = { npcID = info.npcID, name = info.vendor, zone = info.zone, map = info.map, x = info.x, y = info.y,
-                rank = -1, i = 0 }
+                rank = -1, i = 0, sameContinent = same }
     if info.npcID then seenNpc[info.npcID] = true end
   end
   local npcs = info.npcs
@@ -262,8 +265,12 @@ function ns.VendorDB.Where(info)
       local n = npcInfo(npcID)
       local rank = (n.faction == nil or n.faction == mine) and 0 or 10
       if n.map ~= here then rank = rank + 1 end
-      if not n.map or continentOf(n.map) ~= hereCont then rank = rank + 2 end
-      local e = setmetatable({ rank = rank, i = #list + 1 }, { __index = n })
+      local vc = n.map and continentOf(n.map)
+      if not n.map or vc ~= hereCont then rank = rank + 2 end
+      -- true / false when both continents are known, nil otherwise (the continent filter keeps those)
+      local same
+      if vc and hereCont then same = vc == hereCont end
+      local e = setmetatable({ rank = rank, i = #list + 1, sameContinent = same }, { __index = n })
       list[#list + 1] = e
     end
   end

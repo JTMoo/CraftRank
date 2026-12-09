@@ -144,7 +144,7 @@ function resolveItem(run, itemID, depth, visiting)
   return best
 end
 
--- Sortable columns: row field (or function) per column key.
+-- Sortable columns: row field (or function) per column key, one table per tab.
 local SORT_VALUE = {
   item = function(r) return (ns.ItemName(r.itemID) or ""):lower() end,
   prof = function(r) return (r.col3 or ""):lower() end,
@@ -155,13 +155,26 @@ local SORT_VALUE = {
   profit = function(r) return r.profit end,
   margin = function(r) return r.margin end,
 }
-ns.SORT_TEXT = { item = true, prof = true } -- these start ascending (A to Z) when first clicked
+local FLIP_SORT_VALUE = {
+  item = SORT_VALUE.item,
+  vendor = function(r) return (r.vendorLabel or r.col3 or ""):lower() end,
+  dist = function(r) return r.dist end, -- unknown distances go last
+  cost = SORT_VALUE.cost,
+  sell = SORT_VALUE.sell,
+  profit = SORT_VALUE.profit,
+  margin = SORT_VALUE.margin,
+  listed = SORT_VALUE.listed,
+  stock = function(r) return r.stockSort end, -- unlimited first, then the known counts
+}
+ns.SORT_ASC = { item = true, prof = true, vendor = true, dist = true } -- these start ascending (A to Z, nearest first) when first clicked
 
--- Orders rows by the column and direction in the settings. Missing values go last, ties by profit.
-function ns.SortRows(rows)
+-- Orders rows by the column and direction in the settings of the tab (Crafts, or Vendor flips with
+-- `flips`). Missing values go last, ties by profit.
+function ns.SortRows(rows, flips)
   local s = ns.db.settings
-  local get = SORT_VALUE[s.sortKey] or SORT_VALUE.profit
-  local desc = s.sortDesc ~= false
+  local key, desc
+  if flips then key, desc = s.flipSortKey, s.flipSortDesc ~= false else key, desc = s.sortKey, s.sortDesc ~= false end
+  local get = (flips and FLIP_SORT_VALUE or SORT_VALUE)[key] or SORT_VALUE.profit
   local keyed = {}
   for i, r in ipairs(rows) do
     local v = get(r)
@@ -813,8 +826,6 @@ function ns.Tradable(itemID)
   return bind ~= 1 and bind ~= 4 -- 1 = bind on pickup, 4 = quest item
 end
 
--- Vendor items that sell for more on the AH than they cost at the vendor.
--- `only` limits the list to these itemIDs (e.g. the merchant that is open right now).
 -- AH economics of buying an item from a vendor (`v` from ns.VendorDB.Get) and selling it on the AH:
 -- returns ah price, net after the AH cut, profit per item, seen count (nil when unknown), or nothing.
 function ns.FlipEconomics(itemID, v)
@@ -824,10 +835,31 @@ function ns.FlipEconomics(itemID, v)
   return ah, net, net - v.unit, ns.Prices.AHSeen(itemID)
 end
 
+-- The vendors of a flip that pass the faction and continent filters of the Vendor flips tab.
+local function filterWhere(where, s, mine)
+  if not (s.flipFaction or s.flipContinent) then return where end
+  local out = {}
+  for _, w in ipairs(where) do
+    if (not s.flipFaction or w.faction == nil or w.faction == mine)
+      and not (s.flipContinent and w.sameContinent == false) then
+      out[#out + 1] = w
+    end
+  end
+  return out
+end
+
+-- Vendor items that sell for more on the AH than they cost at the vendor.
+-- `only` limits the list to these itemIDs (e.g. the merchant that is open right now); the tab filters
+-- (faction, continent, min profit, min listed) do not apply then, you are standing at the vendor.
+-- Returns rows, skipped (no AH price), hidden (rarely seen) and `cut`, how many the tab filters removed:
+-- { away = faction or continent, profit = under Min profit, listed = under Min listed }.
 function ns.RankFlips(only, keepPrices)
   if not keepPrices then ns.Prices.ClearCache() end
   local s = ns.db.settings
   local rows, skipped, hidden = {}, 0, 0
+  local cut = { away = 0, profit = 0, listed = 0 }
+  local minProfit, minListed = s.flipMinProfit or 0, s.flipMinListed or 0
+  local mine = UnitFactionGroup("player")
   for _, itemID in ipairs(only or ns.VendorDB.AllItems()) do
     local v = ns.VendorDB.Get(itemID)
     local ah, net, profit, seen = ns.FlipEconomics(itemID, v)
@@ -836,22 +868,37 @@ function ns.RankFlips(only, keepPrices)
       if wanted and tooRare(seen) then
         hidden = hidden + 1
       elseif wanted then
-        local where = ns.VendorDB.Where(v)
-        local row = {
-          kind = "flip", itemID = itemID, vendor = v, where = where,
-          col3 = where[1] and where[1].name or "?", costTotal = v.unit, seen = seen,
-          net = net, via = "AH", profit = profit, margin = profit / v.unit, yield = 1,
-          risky = riskyRatio(itemID, ah, seen),
-        }
-        if ns.Market then ns.Market.Annotate(row) end
-        rows[#rows + 1] = row -- Min listed does not apply to flips
+        local all = ns.VendorDB.Where(v)
+        local where = only and all or filterWhere(all, s, mine)
+        local lowProfit = not only and minProfit > 0 and profit < minProfit
+        if #where == 0 and #all > 0 then
+          cut.away = cut.away + 1
+        elseif lowProfit then
+          cut.profit = cut.profit + 1
+        else
+          local near = where[1]
+          local row = {
+            kind = "flip", itemID = itemID, vendor = v, where = where, near = near,
+            col3 = near and near.name or "?", costTotal = v.unit, seen = seen,
+            net = net, via = "AH", profit = profit, margin = profit / v.unit, yield = 1,
+            risky = riskyRatio(itemID, ah, seen),
+            dist = near and near.dist,
+          }
+          if v.limited then row.stockSort = v.stock else row.stockSort = math.huge end
+          if ns.Market then ns.Market.Annotate(row) end
+          if not only and minListed > 0 and row.listed ~= nil and row.listed < minListed then
+            cut.listed = cut.listed + 1 -- rows without listing data stay
+          else
+            rows[#rows + 1] = row
+          end
+        end
       end
     elseif v then
       skipped = skipped + 1
     end
   end
-  ns.SortRows(rows)
-  return rows, skipped, hidden
+  ns.SortRows(rows, true)
+  return rows, skipped, hidden, cut
 end
 
 -- Chat note at login: the best cooldown craft of this character that is ready and profitable.
@@ -901,6 +948,37 @@ function ns.Money(copper)
   copper = math.floor(math.max(-MAX_MONEY, math.min(MAX_MONEY, copper)) + 0.5)
   local sign = copper < 0 and "|cffff4040-|r" or ""
   return sign .. GetMoneyString(math.abs(copper), true)
+end
+
+-- Money typed into a box: "1g 50s", "2g", "30c", "1.5g" or a plain number, which counts as SILVER
+-- (the Min profit box: "50" is 50 silver, "1g50s" is 1 gold 50 silver). Returns copper, or nil when
+-- the text is not money. Empty text is 0.
+function ns.ParseMoney(text)
+  text = tostring(text or ""):lower():gsub("%s+", "")
+  if text == "" then return 0 end
+  local total, pos = 0, 1
+  local unit = { g = 10000, s = 100, c = 1 }
+  while pos <= #text do
+    local num, suffix, nextPos = text:match("^(%d*%.?%d+)([gsc]?)()", pos)
+    if not num then return nil end
+    local n = tonumber(num)
+    if not n or n ~= n then return nil end
+    total = total + n * (unit[suffix] or 100)
+    pos = nextPos
+  end
+  if total < 0 or total > MAX_MONEY then return nil end
+  return math.floor(total + 0.5)
+end
+
+-- The reverse for a box: 0 -> "0", 15000 -> "1g 50s", 10001 -> "1g 1c".
+function ns.MoneyInput(copper)
+  copper = math.floor(math.max(0, tonumber(copper) or 0) + 0.5)
+  if copper == 0 then return "0" end
+  local parts = {}
+  if copper >= 10000 then parts[#parts + 1] = math.floor(copper / 10000) .. "g" end
+  if copper % 10000 >= 100 then parts[#parts + 1] = math.floor(copper % 10000 / 100) .. "s" end
+  if copper % 100 > 0 then parts[#parts + 1] = (copper % 100) .. "c" end
+  return table.concat(parts, " ")
 end
 
 -- Every item your stored recipes make or use (own and alts), without duplicates.

@@ -57,12 +57,15 @@ local items = {
   [91202] = { "Bronze Axe", 2900 }, [91203] = { "Heavy Bronze Mace", 5100 }, [91212] = { "Weak Flux", 100 },
   [91301] = { "Minor Healing Potion", 700 }, [91302] = { "Flask of Petrification", 120000 },
   [91303] = { "Rune Thread", 420 },
+  [91401] = { "Pattern: Red Woolen Bag", 3200 }, [91402] = { "Elven Wine", 210 }, [91403] = { "Imported Zhevra Hide", 2400 },
+  [91404] = { "Moonwell Water", 700 }, [91405] = { "Recipe: Goblin Rocket Fuel", 5200 }, [91406] = { "Smoked Sagefish", 35 },
+  [91407] = { "Handful of Copper Bolts", 330 },
 }
 AH = {}; SEEN = {}
 for id, e in pairs(items) do NAMES[id] = e[1]; AH[id] = e[2]; SEEN[id] = 12 + id % 40 end
 AH[91006] = nil; AH[91007] = nil; AH[91008] = nil; AH[91009] = nil; AH[91212] = nil; AH[91303] = nil -- vendor goods have no AH price
 AH[2307] = 21000; AH[2318] = 150; AH[2320] = 40; SEEN[2307] = 9
-SEEN[91103] = 3; SEEN[91104] = 2
+SEEN[91103] = 3; SEEN[91104] = 2; SEEN[91407] = 3
 AH[91104] = 61000
 C_Item.GetItemIconByID = function(id) return id end -- the preview draws the id on the icon square
 local origInfo = C_Item.GetItemInfo
@@ -110,15 +113,31 @@ local V = {
   Tharynn = { name = "Tharynn Bouden", zone = "Elwynn Forest", npcID = 1001, map = 37, x = 0.42, y = 0.66, dist = 350, faction = "Alliance" },
   Drusilla = { name = "Drusilla La Salle", zone = "Elwynn Forest", npcID = 1002, map = 37, x = 0.5, y = 0.2, dist = 820, faction = "Alliance" },
   Mazk = { name = "Mazk Snipeshot", zone = "Stranglethorn Vale", npcID = 1003, map = 224, x = 0.27, y = 0.77, dist = 5200, faction = "Horde" },
+  Elara = { name = "Elara Moonwhisper", zone = "Darnassus", npcID = 1004, map = 89, x = 0.4, y = 0.5, continentName = "Kalimdor", faction = "Alliance" },
 }
+for _, w in pairs(V) do w.sameContinent = w.name ~= "Elara Moonwhisper" end
 local vendorOf = { [91007] = V.Tharynn, [91009] = V.Tharynn, [91212] = V.Tharynn, [91006] = V.Tharynn, [91008] = V.Mazk, [91303] = V.Drusilla }
 for id, price in pairs({ [91006] = 40, [91007] = 320, [91008] = 2000, [91009] = 250, [91212] = 100, [91303] = 420 }) do
   local w = vendorOf[id]
   NS.db.vendorItems[id] = { price = price, vendor = w.name, zone = w.zone, npcID = w.npcID, map = w.map, x = w.x, y = w.y, limited = false }
 end
+-- vendor flips: items the vendors sell for less than the AH pays
+local flipOf = { [91401] = { V.Tharynn, 600, true, 3 }, [91402] = { V.Tharynn, 90 }, [91403] = { V.Mazk, 1200 }, [91404] = { V.Elara, 150 },
+  [91405] = { V.Drusilla, 4800, true }, [91406] = { V.Drusilla, 40 }, [91407] = { V.Tharynn, 100 } }
+for id, f in pairs(flipOf) do
+  local w = f[1]
+  NS.db.vendorItems[id] = { price = f[2], vendor = w.name, zone = w.zone, npcID = w.npcID, map = w.map, x = w.x, y = w.y, limited = f[3] or false, stock = f[4] }
+end
+local MULTI = { [91401] = { V.Tharynn, V.Drusilla, V.Mazk, V.Elara } } -- nearest first, like the real list
 NS.VendorDB.Where = function(info)
-  for _, w in pairs(V) do if w.name == info.vendor then return { w } end end
-  return {}
+  local list = MULTI[info.itemID]
+  if not list then
+    list = {}
+    for _, w in pairs(V) do if w.name == info.vendor then list = { w } end end
+  end
+  local out = {}
+  for i, w in ipairs(list) do out[i] = setmetatable({}, { __index = w }) end
+  return out
 end
 -- the unlearned craft from the bundled data, taught by a vendor
 NS.recipeDB.items[2158] = 2406
@@ -133,8 +152,10 @@ NS.Market.Ingest({ [91101] = { n = 12, q = 240, ns = 6, low = 5200, sellers = { 
   [91104] = { n = 2, q = 12, ns = 1, low = 60000, sellers = { A = 12 } },
   [91202] = { n = 20, q = 420, ns = 8, low = 2800, sellers = { A = 200, B = 220 } },
   [91203] = { n = 6, q = 130, ns = 4, low = 4900, sellers = { A = 130 } },
-  [91106] = { n = 9, q = 150, ns = 4, low = 51000, sellers = { A = 150 } } },
-  { [91101] = true, [91102] = true, [91103] = true, [91104] = true, [91202] = true, [91203] = true, [91106] = true }, now)
+  [91106] = { n = 9, q = 150, ns = 4, low = 51000, sellers = { A = 150 } },
+  [91401] = { n = 4, q = 64, ns = 3, low = 3100, sellers = { A = 40, B = 24 } }, [91402] = { n = 15, q = 420, ns = 7, low = 200, sellers = { A = 220, B = 200 } },
+  [91404] = { n = 3, q = 18, ns = 2, low = 690, sellers = { A = 18 } }, [91407] = { n = 30, q = 250, ns = 9, low = 320, sellers = { A = 250 } } },
+  { [91401] = true, [91402] = true, [91404] = true, [91407] = true, [91101] = true, [91102] = true, [91103] = true, [91104] = true, [91202] = true, [91203] = true, [91106] = true }, now)
 NS.Market.Data().sales[91202] = { sold = 1, expired = 8, by = { Jon = { sold = 1, expired = 8 } } }
 SERVERTIME = now + 3600
 Fire("TRADE_SKILL_SHOW"); RunTimers()
@@ -430,6 +451,13 @@ class Layout:
         if h <= 0 and T is not None and B is not None:
             h = B - T
         runs = None
+        if "PanelTabButtonTemplate" in (n.get("template") or ""):
+            # Blizzard's tab: 32 high, as wide as its text plus 20 (PanelTemplates_TabResize)
+            runs, size = self.own_text_size(n)
+            if w <= 0:
+                w = max([run_width(r, 10) for r in lines_of(runs)] or [0]) + 20
+            if h <= 0:
+                h = 32
         if n["kind"] == "FontString":
             runs, size = self.own_text_size(n)
             if w <= 0:
@@ -569,6 +597,9 @@ def paint_frame(page, L, n, rect, root, label):
         page.add('<div class="inset" style="left:%.1fpx;top:%.1fpx;width:%.1fpx;height:%.1fpx"></div>' % (x + 6, y + 26, w - 12, h - 32))
         page.add('<div class="titlebar" style="left:%.1fpx;top:%.1fpx;width:%.1fpx;height:22px"></div>' % (x + 3, y + 3, w - 6))
         page.add('<div class="closebtn" style="left:%.1fpx;top:%.1fpx">x</div>' % (x + w - 24, y + 3))
+    elif "PanelTabButtonTemplate" in tpl:
+        sel = n.get("enabled") is False  # the selected tab is the disabled one
+        page.add('<div class="tab%s" style="%s"></div>' % (" sel" if sel else "", st))
     elif "UIPanelButtonTemplate" in tpl:
         dis = n.get("enabled") is False
         page.add('<div class="btn%s" style="%s"></div>' % (" dis" if dis else "", st))
@@ -588,6 +619,8 @@ def check_outside(page, L, nid, rect, label, region=False):
     n = L.nodes[nid]
     if rect[2] <= 0 or rect[3] <= 0:
         return
+    if "PanelTabButtonTemplate" in (n.get("template") or ""):
+        return  # tabs hang below the window on purpose
     win = L.window_of(nid)
     if rect[0] < -1 or rect[1] < -1 or rect[0] + rect[2] > SCREEN_W + 1 or rect[1] + rect[3] > SCREEN_H + 1:
         page.problem("outside", "%s is outside the screen" % label, rect)
@@ -683,7 +716,10 @@ def build_page(title, nodes, roots, tip=None, extra=None):
                 dis = n.get("enabled") is False
                 color = GREY if dis else GOLD
                 runs = parse_text(n.get("text") or "", color)
-                if "UIPanelButtonTemplate" in tpl:
+                if "PanelTabButtonTemplate" in tpl:
+                    runs = parse_text(n.get("text") or "", WHITE if dis else GOLD)
+                    paint_text(page, L, n, (rect[0], rect[1] + (-1 if dis else 3), rect[2], rect[3] - 6), label + " text", root, runs=runs, size=10, justify="CENTER", wrap=False)
+                elif "UIPanelButtonTemplate" in tpl:
                     inner = (rect[0] + 6, rect[1], rect[2] - 12, rect[3])
                     paint_text(page, L, n, inner, label + " text", root, runs=runs, size=12, justify="CENTER", wrap=False)
                 else:
@@ -800,6 +836,8 @@ body{margin:0;background:#101418}
 .inset{background:rgba(0,0,0,.38);border:1px solid #3a3320}
 .closebtn{width:20px;height:18px;background:#5a1a1a;border:1px solid #a08040;color:#ffd100;font-size:11px;text-align:center;line-height:16px}
 .btn{background:linear-gradient(#7a2222,#3c0d0d);border:1px solid #b09040;border-radius:3px}
+.tab{background:linear-gradient(#1c1810,#0d0b07);border:1px solid #6b5a30;border-top:none;border-radius:0 0 6px 6px}
+.tab.sel{background:linear-gradient(#3b3524,#26211a);border-color:#a08040}
 .btn.dis{background:linear-gradient(#3a3a3a,#222);border-color:#555}
 .edit{background:rgba(0,0,0,.55);border:1px solid #6b6b6b;border-radius:2px}
 .check{background:rgba(0,0,0,.6);border:1px solid #b09040;color:#ffd100;font-size:16px;text-align:center;line-height:22px;transform:scale(.8)}
@@ -1003,6 +1041,56 @@ def s_empty(L, ctx):
       NS.db.helpDismissed = true
       AH = {}; NS.Prices.ClearCache()
       SlashCmdList.CRAFTRANK(""); NS.RefreshUI()''')
+    return {"roots": ["CraftRankFrame"]}
+
+
+def click_header(title):
+    return '''for _, b in ipairs(FindAll(function(x) return x._kind == "Button" and x._scripts.OnClick and x:IsShown() end, CraftRankFrame)) do
+        for _, c in ipairs(b._children) do if c._text == "%s" and b.arrow then b._scripts.OnClick(b) end end
+      end''' % title
+
+
+@state("flips_tab", "Vendor flips tab, default sort (profit), My faction only on")
+def s_flips(L, ctx):
+    L.execute('SlashCmdList.CRAFTRANK(""); CraftRankFrameTab2:Click(); RunTimers()')
+    return {"roots": ["CraftRankFrame"]}
+
+
+@state("flips_sorted_distance", "Vendor flips tab sorted by Distance (header click)")
+def s_flips_dist(L, ctx):
+    L.execute('SlashCmdList.CRAFTRANK(""); CraftRankFrameTab2:Click(); RunTimers()\n' + click_header("Distance"))
+    return {"roots": ["CraftRankFrame"]}
+
+
+@state("flips_filtered", "Vendor flips tab: all factions, Min profit 1s50c, Min listed 20")
+def s_flips_filtered(L, ctx):
+    L.execute('''SlashCmdList.CRAFTRANK(""); CraftRankFrameTab2:Click()
+      local s = NS.db.settings
+      s.flipFaction = false; s.flipMinProfit = 150; s.flipMinListed = 20
+      NS.RefreshUI(true); RunTimers()''')
+    return {"roots": ["CraftRankFrame"]}
+
+
+@state("flips_tooltip", "Flip row tooltip (four vendors, limited stock)")
+def s_flips_tip(L, ctx):
+    L.execute('''SlashCmdList.CRAFTRANK(""); CraftRankFrameTab2:Click(); RunTimers()
+      for _, f in ipairs(FindAll(function(x) return x.cells ~= nil and x.data ~= nil and x:IsShown() end, CraftRankFrame)) do
+        if f.data.itemID == 91401 then f._scripts.OnEnter(f) end
+      end''')
+    return {"roots": ["CraftRankFrame"], "tip": True}
+
+
+@state("flips_all_hidden", "Vendor flips tab: every flip hidden by Min profit (empty list says why)")
+def s_flips_hidden(L, ctx):
+    L.execute('''SlashCmdList.CRAFTRANK(""); CraftRankFrameTab2:Click()
+      NS.db.settings.flipMinProfit = 1000000; NS.RefreshUI(true); RunTimers()''')
+    return {"roots": ["CraftRankFrame"]}
+
+
+@state("flips_checklist", "Vendor flips tab without a price addon (checklist)")
+def s_flips_empty(L, ctx):
+    L.execute('''AucAdvanced = nil; AH = {}; NS.Prices.ClearCache()
+      SlashCmdList.CRAFTRANK(""); CraftRankFrameTab2:Click(); RunTimers()''')
     return {"roots": ["CraftRankFrame"]}
 
 

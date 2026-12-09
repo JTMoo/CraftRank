@@ -14,7 +14,7 @@ The first time you open the window, a quick-start strip above it shows these ste
 
 ## Use
 
-The "Show" button switches between Crafts and Vendor flips. If the list is empty, the window shows a checklist (price addon found, AH prices available, recipes stored) with what is done and what to do next.
+Two tabs below the window switch between **Crafts** and **Vendor flips**; the selected tab is remembered. If the list is empty, the window shows a checklist (price addon found, AH prices available, recipes stored, or vendor data on the flips tab) with what is done and what to do next.
 Vendor data is bundled, so flips and vendor material costs work without visiting anyone.
 When you open a vendor that sells something worth flipping, a short note appears in chat.
 
@@ -52,7 +52,7 @@ The list shows **all professions and all crafts by default**: **Include unlearne
 A high profit means little if nobody buys. Open the auction house and click **Scan market** (bottom of the main window) or type `/crank scanmarket`. CraftRank asks the game for the whole auction list once (only when you click; it never buys or bids) and keeps, for the materials and crafts you use and your profitable vendor flips: how many are listed, by how many sellers, and the lowest buyout. A full scan that another addon (Auctioneer) starts while the house is open is read too. Searching an item also records how many are listed. The game may allow a full scan only once in a while; if it does not answer within 30 seconds, CraftRank says so.
 
 - **Listed** column: how many of the item are listed on the auction house, from the latest market scan (or a newer search of that item). `?` without data. Click the header to sort by it (rows without data stay last). More listed usually means more people want it.
-- **Min listed** box (main window, options page, or `/crank minlisted <n>`; default 100, 0 turns it off): crafts with fewer than that many listed are hidden. Crafts without listing data are never hidden, so the list is not empty before your first scan; the status line says how many have no data ("12 without listing data: Scan market at the AH"). Only the Crafts list is filtered, not vendor flips. The Seen column stays: it comes from the price addon and works without a scan.
+- **Min listed** box (main window, options page, or `/crank minlisted <n>`; default 100, 0 turns it off): crafts with fewer than that many listed are hidden. Crafts without listing data are never hidden, so the list is not empty before your first scan; the status line says how many have no data ("12 without listing data: Scan market at the AH"). The Crafts tab only; the Vendor flips tab has its own Min listed. The Seen column stays: it comes from the price addon and works without a scan.
 - **Your own sell-through**: when you open your mailbox, CraftRank reads auction invoices (sold) and expired auction mails, once each, and keeps the counts per item for your characters on the realm. The row tooltip says "Listed 240 | you sold 3/8". With at least 5 items sold or expired and under 30% sold, a red `!` marks the Listed cell. Sold items are recognised by name among the items CraftRank tracks; expired ones by the item in the mail. This needs the game's own mail subject texts; `/crank selftest` says if they are missing.
 
 **Sales per day is only an info line.** The row tooltip and the item tooltip show "~4/day" on the Listed line (when you have no sales of your own). It is a guess: the auction house shows no sales history, so CraftRank compares two scans and counts what each seller lost (new listings are ignored). Auctions also leave by expiring or being cancelled, so only 70% counts, one seller counts at most 100 items per pair of scans, and only scans 1 to 48 hours apart are used. It is the total over the last 14 scans per realm divided by the hours they cover; with fewer than two scans there is no number. It does not affect the ranking or any filter.
@@ -128,13 +128,32 @@ Auctioneer's market value says little about items it rarely saw. The Seen column
 
 ## Vendor flips
 
+The **Vendor flips** tab lists items a vendor sells for less than the AH pays. It has its own columns and sorting (click a header; Distance and Vendor start A to Z / nearest first, the rest high to low; the choice is remembered separately from the Crafts tab, default Profit):
+
+| Column | Meaning |
+| --- | --- |
+| # / Item | rank and item (shift-click links it) |
+| Vendor | the nearest vendor that sells it, blue for Alliance, red for Horde |
+| Distance | "~350 yd" on your continent, the continent name elsewhere, else the zone |
+| Buy | vendor price for one item |
+| AH | AH market value after the 5% cut |
+| Profit / Margin | AH after the cut minus Buy, and as a share of Buy |
+| Listed | how many are on the AH (latest market scan), "?" without data |
+| Stock | "unlimited", the count seen at your last visit, or `(L)` for limited stock of unknown size |
+
+Filters on this tab (the search box, Only profitable and Hide rarely seen are shared with Crafts):
+
+- **My faction only** (default on): only vendors of your faction and neutral ones. An item whose vendors are all of the other faction is hidden.
+- **My continent only** (default off): only vendors on the continent you are on (vendors with an unknown position stay).
+- **Min profit** (default 0 = off): hides flips that earn less per item. Type money like `1g 50s`, `30c` or `2g`; a plain number counts as silver (`50` is 50 silver), `0` turns it off.
+- **Min listed** (default 0 = off, its own setting, not the Crafts one): hides flips with fewer than that many listed on the AH. Flips without listing data stay.
+
+Bound items and items without an AH price are never listed. When a filter hides everything, the empty list says which one. All four filters also apply to `/crank flips`. They do not apply to the chat note you get when you open a vendor, since you are standing at that vendor.
+
 - Profit: AH market value minus 5% AH cut, minus the vendor price.
-- The tooltip lists who sells the item with zone and coordinates: your faction first, then vendors in your zone, then on your continent.
-- Click a flip to put a map pin on the vendor, with the on-screen marker and distance (like a city guard's directions). Click again for the next vendor. If TomTom is installed, it gets a waypoint too.
+- Left-click a flip to put a map pin on its nearest vendor, with the on-screen marker and distance (like a city guard's directions). Click again for the next vendor. If TomTom is installed, it gets a waypoint too. Right-click while the auction house is open searches it there. Shift-click links the item.
+- The tooltip is short: buy, AH after the cut, profit, how many are listed and how often the price addon saw it, the three nearest vendors with zone and distance, and a suggested amount (the stock you saw at your last visit for limited items, otherwise half the sightings, at most 20, or "buy a few and test" when the count is unknown). Check the AH before buying a lot: a high price may sell slowly.
 - Vendor positions come from TylesserData (where Forever players saw them) or, if not seen yet, from the classic spawn position.
-- Items with limited stock are marked `(L)`. Bound items are skipped.
-- Auctioneer's market value says nothing about how fast an item sells (the Seen column helps; so does the Market column after two market scans), so check the AH before buying a lot. The flip tooltip suggests an amount: the stock you saw at your last visit for limited items, otherwise half the sightings (at most 20), or "buy a few and test" when the count is unknown.
-- The vendor list in the tooltip is ordered by distance from you, with "~350 yd" or the continent name.
 
 ## Vendor data
 

@@ -17,9 +17,12 @@ local OPTIONS = {
   { type = "check", key = "includeUnlearned", label = "Include recipes you have not learned" },
   { type = "check", key = "unlearnedAll", label = "Unlearned: all professions (off: only your characters' professions)" },
   { type = "check", key = "hideRare", label = "Hide rarely seen items" },
+  { type = "check", key = "flipFaction", label = "Vendor flips: only vendors of my faction" },
+  { type = "check", key = "flipContinent", label = "Vendor flips: only vendors on my continent" },
   { type = "check", key = "matsInBags", label = "Only crafts I can make from my bags and bank" },
   { type = "number", key = "minSeen", label = "Rarely seen means fewer sightings than", min = 1, max = 999 },
   { type = "number", key = "minListed", label = "Min listed: hide crafts with fewer listed on the AH (0 = off)", min = 0, max = 999999, letters = 6 },
+  { type = "number", key = "flipMinListed", label = "Vendor flips: hide flips with fewer listed on the AH (0 = off)", min = 0, max = 999999, letters = 6 },
   { type = "number", key = "maxDepth", label = "Sub-craft depth (how many crafts deep)", min = 1, max = 6 },
 }
 

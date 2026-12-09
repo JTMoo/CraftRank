@@ -1,10 +1,12 @@
 local _, ns = ...
 
 local ROWS, ROW_H = 18, 20
-local COLS = {
+-- Column sets of the two tabs. The window is as wide as the wider set; the Item column of the other
+-- set takes the rest (see computeLayouts). A key used by both sets keeps its justification.
+local CRAFT_COLS = {
   { key = "rank",   title = "#",          w = 30,  justify = "RIGHT" },
   { key = "item",   title = "Item",       w = 190, justify = "LEFT" },
-  { key = "prof",   title = "Profession", w = 90,  justify = "LEFT" },
+  { key = "prof",   title = "Profession", w = 110, justify = "LEFT" },
   { key = "cost",   title = "Cost",       w = 84,  justify = "RIGHT" },
   { key = "sell",   title = "Sells for",  w = 84,  justify = "RIGHT" },
   { key = "seen",   title = "Seen",       w = 40,  justify = "RIGHT" },
@@ -12,9 +14,42 @@ local COLS = {
   { key = "profit", title = "Profit",     w = 88,  justify = "RIGHT" },
   { key = "margin", title = "Margin",     w = 50,  justify = "RIGHT" },
 }
+local FLIP_COLS = {
+  { key = "rank",   title = "#",          w = 30,  justify = "RIGHT" },
+  { key = "item",   title = "Item",       w = 180, justify = "LEFT" },
+  { key = "vendor", title = "Vendor",     w = 124, justify = "LEFT" },
+  { key = "dist",   title = "Distance",   w = 90,  justify = "LEFT" },
+  { key = "cost",   title = "Buy",        w = 78,  justify = "RIGHT" },
+  { key = "sell",   title = "AH",         w = 78,  justify = "RIGHT" },
+  { key = "profit", title = "Profit",     w = 84,  justify = "RIGHT" },
+  { key = "margin", title = "Margin",     w = 50,  justify = "RIGHT" },
+  { key = "listed", title = "Listed",     w = 56,  justify = "RIGHT" },
+  { key = "stock",  title = "Stock",      w = 64,  justify = "RIGHT" },
+}
+-- Tooltip words for the header sort hint (the title can be short: "AH").
+local HEADER_HINT = { cost = { flips = "vendor price" }, sell = { flips = "AH price after the cut" } }
+local layouts, curLayout -- layouts[mode] = { cols = { {key, title, w, x, justify}, ... }, byKey = { [key] = col } }
+local TAB_TITLES = { "Crafts", "Vendor flips" }
+
+local function computeLayouts()
+  local function sum(cols) local n = 0 for _, c in ipairs(cols) do n = n + c.w end return n end
+  local total = math.max(sum(CRAFT_COLS), sum(FLIP_COLS))
+  layouts = {}
+  for mode, src in pairs({ crafts = CRAFT_COLS, flips = FLIP_COLS }) do
+    local extra, x = total - sum(src), 14
+    local L = { cols = {}, byKey = {} }
+    for i, c in ipairs(src) do
+      local col = { key = c.key, title = c.title, justify = c.justify, w = c.w + (c.key == "item" and extra or 0), x = x }
+      L.cols[i], L.byKey[c.key] = col, col
+      x = x + col.w
+    end
+    layouts[mode] = L
+  end
+  return total
+end
 
 local frame, rowFrames, data, offset, statusText = nil, {}, {}, 0, nil
-local headers, headerButtons, craftOnly = {}, {}, {}
+local headers, headerButtons, craftOnly, flipOnly, tabs = {}, {}, {}, {}, {}
 local STALE = 2 * 86400 -- prices older than this show in orange
 local scroll, profDropdown, profNamesKey
 local checks = {} -- main window checkboxes, kept in step with the settings
@@ -38,78 +73,68 @@ local function listedText(d)
   return fmtCount(d.listed) .. (d.poorSell and " |cffff4040!|r" or "")
 end
 
--- Market lines of the row tooltip: what is listed, the sales estimate (a guess), your sell-through.
-local function addMarketLines(d)
-  local mi = d.market
-  if not mi then
-    GameTooltip:AddLine("No listing data yet. Open the auction house and click Scan market.", 0.7, 0.7, 0.7, true)
-    return
-  end
-  local head = ("%d"):format(mi.listed)
-  if mi.auctions then head = head .. (" in %d auctions by %d sellers"):format(mi.auctions, mi.sellers or 0) end
-  GameTooltip:AddDoubleLine("Listed", head, 1, 0.82, 0, 1, 1, 1)
-  if mi.perDay then
-    GameTooltip:AddDoubleLine("Sold per day (guess)", ("~%s from %d scans"):format(ns.Market.Rate(mi.perDay), mi.scans), 1, 0.82, 0, 0.7, 0.7, 0.7)
-  end
-  if d.sales then
-    local text = ns.Market.SoldText(d.sales)
-    if d.poorSell then
-      GameTooltip:AddLine(text .. ": under 30% sold.", 1, 0.25, 0.25, true)
-    else
-      GameTooltip:AddLine(text .. ".", 0.7, 0.9, 1, true)
-    end
-  end
+-- Faction color of a vendor name: blue Alliance, red Horde, white neutral.
+local function factionColor(faction)
+  return faction == "Alliance" and "|cff4080ff" or (faction == "Horde" and "|cffff4040" or "|cffffffff")
 end
 
--- Tooltip line about how reliable the AH price is.
-local function addSeenLine(d)
-  if d.via ~= "AH" then return end
-  if d.seen == nil then
-    GameTooltip:AddDoubleLine("Seen on AH", "unknown", 1, 0.82, 0, 0.6, 0.6, 0.6)
-  else
-    GameTooltip:AddDoubleLine("Seen on AH", fmtCount(d.seen) .. "x", 1, 0.82, 0, 1, 1, 1)
-    if d.seen < (ns.db.settings.minSeen or 5) then
-      GameTooltip:AddLine("Rarely seen: the market value may be unreliable.", 1, 0.5, 0.25, true)
-    end
-    if d.risky then
-      GameTooltip:AddLine(("Risky price (?): the AH price is about %dx what a vendor pays and few sales were seen. It may be a single overpriced listing."):format(math.floor(d.risky + 0.5)), 1, 0.6, 0.2, true)
-    end
-  end
+-- "Vendor" cell and tooltip name of a flip row: the nearest vendor in its faction color.
+local function vendorText(d)
+  local w = d.near
+  if not w then return "|cff808080?|r" end
+  return factionColor(w.faction) .. (w.name or "?") .. "|r"
 end
 
+-- "Distance" cell: "~350 yd" on your continent, the continent elsewhere, else the zone.
+local function distanceText(d)
+  local w = d.near
+  local text = w and (ns.VendorDB.Away(w) or w.zone)
+  return text and text or "|cff808080?|r"
+end
+
+-- "Stock" cell: unlimited, the count of your last visit, or (L) for limited stock of unknown size.
+local function stockText(d)
+  local v = d.vendor
+  if not (v and v.limited) then return "|cffb0b0b0unlimited|r" end
+  if v.stock then return "|cffff8040" .. fmtCount(v.stock) .. " (L)|r" end
+  return "|cffff8040(L)|r"
+end
+
+local TOP_VENDORS = 3
+
+-- Compact like the craft tooltip: name, buy / AH / profit, listed and seen, the three nearest vendors, advice.
 local function showFlipTooltip(row, d)
   GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
-  GameTooltip:SetItemByID(d.itemID)
-  GameTooltip:AddLine(" ")
-  GameTooltip:AddLine("Sold by:", 1, 0.82, 0)
+  GameTooltip:AddLine(("|c%s%s|r"):format(ns.ItemColor(d.itemID), ns.ItemName(d.itemID)))
+  local limited = d.vendor.limited
+  GameTooltip:AddDoubleLine(limited and "Buy (limited stock)" or "Buy", ns.Money(d.costTotal), 1, 0.82, 0, 1, 1, 1)
+  local ah = "AH (after cut)"
+  if d.seen and d.seen < (ns.db.settings.minSeen or 5) then ah = ah .. " |cffff8040rarely seen|r" end
+  GameTooltip:AddDoubleLine(ah, ns.Money(d.net), 1, 0.82, 0, 1, 1, 1)
+  GameTooltip:AddDoubleLine("Profit", ns.SignedMoney(d.profit), 1, 0.82, 0, 1, 1, 1)
+  if d.risky then
+    GameTooltip:AddLine(("Risky price (?): about %dx the vendor price with few sales seen."):format(math.floor(d.risky + 0.5)), 1, 0.6, 0.2, true)
+  end
+  local seen = d.seen and ("seen " .. fmtCount(d.seen) .. "x") or nil
+  if d.market then
+    GameTooltip:AddDoubleLine("Listed " .. fmtCount(d.market.listed), seen or "", 1, 0.82, 0, 0.8, 0.8, 0.8)
+  else
+    GameTooltip:AddDoubleLine("|cffb0b0b0No listing data|r", seen or "", 1, 0.82, 0, 0.8, 0.8, 0.8)
+  end
+  -- vendors, nearest first (the list is already ordered by the vendor data layer)
   for i, w in ipairs(d.where) do
-    if i > 4 then GameTooltip:AddLine(("  and %d more"):format(#d.where - 4), 0.7, 0.7, 0.7); break end
-    local fc = w.faction == "Alliance" and "|cff4080ff" or (w.faction == "Horde" and "|cffff4040" or "|cffffffff")
-    local where = w.zone and w.x and ("%s %.0f, %.0f"):format(w.zone, w.x * 100, w.y * 100) or (w.zone or "location unknown")
-    local away = ns.VendorDB.Away(w)
-    if away then where = where .. "  " .. away end
-    GameTooltip:AddDoubleLine("  " .. fc .. (w.name or "?") .. "|r", where, 1, 1, 1, 0.7, 0.7, 0.7)
+    if i > TOP_VENDORS then
+      GameTooltip:AddLine(("  +%d more"):format(#d.where - TOP_VENDORS), 0.6, 0.6, 0.6)
+      break
+    end
+    GameTooltip:AddDoubleLine("  " .. factionColor(w.faction) .. (w.name or "?") .. "|r",
+      ns.VendorDB.Place(w, ", ") or "location unknown", 1, 1, 1, 0.7, 0.7, 0.7)
   end
-  if d.vendor.limited then GameTooltip:AddLine("Limited stock: vendor restocks over time.", 1, 0.5, 0.25) end
-  local srcText = {
-    you = "Price from your own visit.",
-    Forever = "Price from WoW Forever player data.",
-    classic = "Price from classic data: not yet confirmed in Forever.",
-  }
-  GameTooltip:AddLine(srcText[d.vendor.source] or "", 0.6, 0.8, 1)
-  if #d.where > 0 then
-    GameTooltip:AddLine(#d.where > 1 and "Click: map pin to a vendor (click again for the next one)."
-      or "Click: map pin to the vendor.", 0.4, 1, 0.4)
-  end
-  if ns.AH.IsOpen() then GameTooltip:AddLine("Right-click: search the auction house.", 0.4, 1, 0.4) end
-  GameTooltip:AddDoubleLine("Vendor price (each)", ns.Money(d.costTotal), 1, 0.82, 0, 1, 1, 1)
-  GameTooltip:AddDoubleLine("AH price after 5% cut", ns.Money(d.net), 1, 0.82, 0, 1, 1, 1)
-  addSeenLine(d)
-  addMarketLines(d)
-  GameTooltip:AddDoubleLine("Profit per item", ns.Money(d.profit), 1, 0.82, 0, 1, 1, 1)
+  if #d.where == 0 then GameTooltip:AddLine("  vendor location unknown", 0.7, 0.7, 0.7) end
   GameTooltip:AddLine(ns.BuyHint(d), 1, 1, 0.6, true)
-  GameTooltip:AddLine("Check AH volume before buying many: a high price may sell slowly.", 0.5, 0.5, 0.5, true)
-  GameTooltip:AddLine("Shift-click to link the item.", 0.5, 0.5, 0.5)
+  local hint = #d.where > 1 and "Click: pin a vendor (again: next)" or (#d.where == 1 and "Click: pin the vendor" or "")
+  if ns.AH.IsOpen() then hint = (hint ~= "" and (hint .. ". ") or "") .. "Right-click: search the AH" end
+  if hint ~= "" then GameTooltip:AddLine(hint, 0.5, 0.5, 0.5, true) end
   GameTooltip:Show()
 end
 
@@ -216,6 +241,41 @@ local function showRowTooltip(row)
   GameTooltip:Show()
 end
 
+local function fillCraft(row, d)
+  local c = row.cells
+  local name = ns.ItemName(d.itemID)
+  if d.yield ~= 1 then name = name .. " x" .. fmtCount(d.yield) end
+  if d.recipe and not d.learned then
+    -- only for professions a character has: green = learnable now, red = not yet
+    local sk = d.skill
+    if sk and sk.have then name = name .. (sk.ok and " |cff40ff40*|r" or " |cffff4040*|r") end
+  end
+  if d.cd then name = name .. " |A:worldquest-icon-clock:12:12|a" end
+  c.item:SetText("|c" .. ns.ItemColor(d.itemID) .. name .. "|r")
+  c.prof:SetText(d.col3)
+  c.cost:SetText(ns.Money(d.costTotal))
+  c.sell:SetText(ns.Money(d.net) .. (d.via == "Vendor" and " |cffffd100V|r" or ""))
+  c.seen:SetText(seenText(d))
+  c.listed:SetText(listedText(d))
+  c.profit:SetText(ns.Money(d.profit))
+  local m = math.floor(d.margin * 100 + 0.5)
+  c.margin:SetText((m >= 0 and "|cff40ff40" or "|cffff4040") .. m .. "%|r")
+end
+
+local function fillFlip(row, d)
+  local c = row.cells
+  c.item:SetText("|c" .. ns.ItemColor(d.itemID) .. ns.ItemName(d.itemID) .. "|r")
+  c.vendor:SetText(vendorText(d))
+  c.dist:SetText(distanceText(d))
+  c.cost:SetText(ns.Money(d.costTotal))
+  c.sell:SetText(ns.Money(d.net))
+  c.profit:SetText(ns.Money(d.profit))
+  local m = math.floor(d.margin * 100 + 0.5)
+  c.margin:SetText((m >= 0 and "|cff40ff40" or "|cffff4040") .. m .. "%|r")
+  c.listed:SetText(listedText(d))
+  c.stock:SetText(stockText(d))
+end
+
 local function render()
   if not frame then return end
   for i = 1, ROWS do
@@ -226,24 +286,7 @@ local function render()
     if d then
       row.cells.rank:SetText(idx)
       row.icon:SetTexture(C_Item.GetItemIconByID(d.itemID))
-      local name = ns.ItemName(d.itemID)
-      if d.yield ~= 1 then name = name .. " x" .. fmtCount(d.yield) end
-      if d.recipe and not d.learned then
-        -- only for professions a character has: green = learnable now, red = not yet
-        local sk = d.skill
-        if sk and sk.have then name = name .. (sk.ok and " |cff40ff40*|r" or " |cffff4040*|r") end
-      end
-      if d.vendor and d.vendor.limited then name = name .. " |cffff8040(L)|r" end
-      if d.cd then name = name .. " |A:worldquest-icon-clock:12:12|a" end
-      row.cells.item:SetText("|c" .. ns.ItemColor(d.itemID) .. name .. "|r")
-      row.cells.prof:SetText(d.col3)
-      row.cells.cost:SetText(ns.Money(d.costTotal))
-      row.cells.sell:SetText(ns.Money(d.net) .. (d.via == "Vendor" and " |cffffd100V|r" or ""))
-      row.cells.seen:SetText(seenText(d))
-      row.cells.listed:SetText(listedText(d))
-      row.cells.profit:SetText(ns.Money(d.profit))
-      local m = math.floor(d.margin * 100 + 0.5)
-      row.cells.margin:SetText((m >= 0 and "|cff40ff40" or "|cffff4040") .. m .. "%|r")
+      if d.kind == "flip" then fillFlip(row, d) else fillCraft(row, d) end
       row:Show()
     else
       row:Hide()
@@ -407,7 +450,12 @@ local function checklist(flips)
       or "No AH prices yet. This needs a price addon first.")
   end
 
-  if not flips then
+  if flips then
+    local live = ns.VendorDB.HasLive()
+    local n = #items
+    step(n > 0, n > 0 and ("Vendor data: %s, %d items"):format(live and "TylesserData (live)" or ("bundled snapshot " .. tostring(ns.vendorDB and ns.vendorDB.built or "")), n)
+      or "No vendor data found. Reinstall CraftRank, or visit vendors so it can read their stock.")
+  else
     -- recipes your characters know (scanned, or recognised from the spell book), not the bundled unlearned ones
     local per, names = {}, {}
     for _, e in pairs(ns.PooledRecipes()) do
@@ -430,7 +478,7 @@ local function checklist(flips)
 end
 
 -- Step checklist for an empty list. Returns the text.
-local function onboardingText(flips, raw, skipped, hidden, missing, quiet)
+local function onboardingText(flips, raw, skipped, hidden, missing, quiet, cut)
   local steps, allDone = checklist(flips)
   local lines = {}
   if not allDone then lines[#lines + 1] = "|cffffd100Getting started|r" end
@@ -444,6 +492,12 @@ local function onboardingText(flips, raw, skipped, hidden, missing, quiet)
     elseif (missing or 0) > 0 then
       why = ("No craft can be made from your bags and bank (%d need more materials). Untick Mats in bags to see them."):format(missing)
     elseif hidden > 0 then why = ("%d hidden as rarely seen. Untick Hide rarely seen to show them."):format(hidden)
+    elseif cut and cut.away > 0 then
+      why = ("%d hidden because their vendors are on the other faction or continent. Untick My faction only or My continent only."):format(cut.away)
+    elseif cut and cut.profit > 0 then
+      why = ("%d hidden by Min profit (%s). Set it to 0 to show them."):format(cut.profit, ns.MoneyInput(ns.db.settings.flipMinProfit))
+    elseif cut and cut.listed > 0 then
+      why = ("%d hidden by Min listed (%d). Set it to 0 to show them."):format(cut.listed, ns.db.settings.flipMinListed or 0)
     elseif (quiet or 0) > 0 then why = ("%d hidden by Min listed (%d). Set it to 0 to show them."):format(quiet, ns.db.settings.minListed or 0)
     elseif ns.db.settings.onlyProfitable then why = "Nothing profitable right now. Untick Only profitable to see everything."
     else why = "Nothing to show yet." end
@@ -474,36 +528,59 @@ function ns.ShowHelpStrip()
   if frame:IsShown() then updateHelpStrip() else frame:Show() end
 end
 
-local function updateHeaders()
+local function sortState(flips)
   local s = ns.db.settings
-  for key, b in pairs(headerButtons) do
-    local active = s.sortKey == key
-    b.arrow:SetShown(active)
+  if flips then return s.flipSortKey, s.flipSortDesc end
+  return s.sortKey, s.sortDesc
+end
+
+local function updateHeaders(flips)
+  local key, desc = sortState(flips)
+  local L = layouts[flips and "flips" or "crafts"]
+  for k, b in pairs(headerButtons) do
+    local active = L.byKey[k] and key == k
+    b.arrow:SetShown(active and true or false)
     b.text:SetTextColor(1, active and 1 or 0.82, active and 1 or 0)
     if active then
-      if s.sortDesc == false then b.arrow:SetTexCoord(0, 1, 1, 0) else b.arrow:SetTexCoord(0, 1, 0, 1) end
+      if desc == false then b.arrow:SetTexCoord(0, 1, 1, 0) else b.arrow:SetTexCoord(0, 1, 0, 1) end
     end
   end
 end
 
-local cache -- last ranking: { flips, rows, skipped, hidden, sortSig }
-local refilter
+local cache -- last ranking: { flips, rows, skipped, hidden, cut, sortSig }
+local refilter, placeLayout, syncTabs
 
-local function sortSig()
-  local s = ns.db.settings
-  return tostring(s.sortKey) .. tostring(s.sortDesc)
+local function sortSig(flips)
+  local key, desc = sortState(flips)
+  return tostring(key) .. tostring(desc)
 end
 
 local function sortBy(key)
   local s = ns.db.settings
-  if s.sortKey == key then
-    s.sortDesc = not (s.sortDesc ~= false)
+  local flips = s.mode == "flips"
+  local cur = sortState(flips)
+  local kk, dk = "sortKey", "sortDesc"
+  if flips then kk, dk = "flipSortKey", "flipSortDesc" end
+  if cur == key then
+    s[dk] = not (s[dk] ~= false)
   else
-    s.sortKey = key
-    s.sortDesc = not ns.SORT_TEXT[key]
+    s[kk] = key
+    s[dk] = not ns.SORT_ASC[key]
   end
   scrollTo(0)
   ns.Refilter()
+end
+
+-- Marks the selected tab: Blizzard's tab functions with the template, a disabled button without it.
+function syncTabs(selected)
+  if not tabs[1] then return end
+  if tabs[1].panelTab and PanelTemplates_SetTab then
+    local ok = pcall(PanelTemplates_SetTab, frame, selected)
+    if ok then return end
+  end
+  for i, t in ipairs(tabs) do
+    if i == selected then t:Disable() else t:Enable() end
+  end
 end
 
 -- The Scan market button follows the auction house window and the scan state.
@@ -522,11 +599,11 @@ function ns.RefreshUI(keepPrices)
   if not frame or not frame:IsShown() then cache = nil; return end
   keepPrices = keepPrices and ns.Prices.CacheAge() < 60
   local flips = ns.db.settings.mode == "flips"
-  local rows, skipped, hidden, missing, quiet
-  if flips then rows, skipped, hidden = ns.RankFlips(nil, keepPrices) else rows, skipped, hidden, missing, quiet = ns.Rank(keepPrices) end
+  local rows, skipped, hidden, missing, quiet, cut
+  if flips then rows, skipped, hidden, cut = ns.RankFlips(nil, keepPrices) else rows, skipped, hidden, missing, quiet = ns.Rank(keepPrices) end
   ns.MarketChanged()
   cache = { flips = flips, rows = rows, skipped = skipped, hidden = hidden, missing = missing or 0, quiet = quiet or 0,
-            sortSig = sortSig() }
+            cut = cut, sortSig = sortSig(flips) }
   refilter()
   updateHelpStrip() -- only here: search and sort changes do not need the checklist again
 end
@@ -544,10 +621,12 @@ function refilter()
   local s = ns.db.settings
   for _, cb in ipairs(checks) do cb:SetChecked(s[cb.key] and true or false) end
   local flips, skipped, hidden, missing, quiet = cache.flips, cache.skipped, cache.hidden, cache.missing, cache.quiet or 0
-  if cache.sortSig ~= sortSig() then
-    ns.SortRows(cache.rows)
-    cache.sortSig = sortSig()
+  local cut = cache.cut
+  if cache.sortSig ~= sortSig(flips) then
+    ns.SortRows(cache.rows, flips)
+    cache.sortSig = sortSig(flips)
   end
+  if curLayout ~= (flips and "flips" or "crafts") then placeLayout(flips and "flips" or "crafts") end
   local raw = #cache.rows
 
   local profs, profSet, _, profLabels, profOwned = professionNames()
@@ -559,21 +638,24 @@ function refilter()
   if frame.rareLabel then
     frame.rareLabel:SetText(("Hide rarely seen (under %d)"):format(s.minSeen or 5))
   end
-  if frame.minListedBox then frame.minListedBox:SetText(tostring(s.minListed or 0)) end
+  -- the boxes follow the settings, but never overwrite what is being typed
+  local function sync(box, text) if box and not box:HasFocus() then box:SetText(text) end end
+  sync(frame.minListedBox, tostring(s.minListed or 0))
+  sync(frame.flipMinListedBox, tostring(s.flipMinListed or 0))
+  sync(frame.minProfitBox, ns.MoneyInput(s.flipMinProfit))
   offset = math.max(0, math.min(offset, #data - ROWS))
   if scroll and FauxScrollFrame_Update then
     FauxScrollFrame_Update(scroll, #data, ROWS, ROW_H)
     scroll.ScrollBar:SetValue(offset * ROW_H)
   end
-  headers.prof:SetText(flips and "Vendor" or "Profession")
-  headers.cost:SetText(flips and "Vendor price" or "Cost")
-  updateHeaders()
+  updateHeaders(flips)
   for _, w in ipairs(craftOnly) do w:SetShown(not flips) end
-  if frame.modeBtn then frame.modeBtn:SetText(flips and "Show: Vendor flips" or "Show: Crafts") end
+  for _, w in ipairs(flipOnly) do w:SetShown(flips) end
+  syncTabs(flips and 2 or 1)
   render()
   if not flips then ns.UpdateShoppingList(data) end
   if #data == 0 then
-    emptyText:SetText(onboardingText(flips, raw, skipped, hidden, missing, quiet))
+    emptyText:SetText(onboardingText(flips, raw, skipped, hidden, missing, quiet, cut))
     emptyText:Show()
     statusText:SetText(flips and "No vendor flips to show." or "No crafts to show.")
     return
@@ -589,7 +671,12 @@ function refilter()
   if skipped > 0 then parts[#parts + 1] = ("%d skipped (no price)"):format(skipped) end
   if hidden > 0 then parts[#parts + 1] = ("%d hidden (rarely seen)"):format(hidden) end
   if quiet > 0 then parts[#parts + 1] = ("%d hidden (under %d listed)"):format(quiet, s.minListed or 0) end
-  if not flips and (s.minListed or 0) > 0 then
+  if cut then
+    if cut.away > 0 then parts[#parts + 1] = ("%d hidden (other faction or continent)"):format(cut.away) end
+    if cut.profit > 0 then parts[#parts + 1] = ("%d hidden (under %s profit)"):format(cut.profit, ns.MoneyInput(s.flipMinProfit)) end
+    if cut.listed > 0 then parts[#parts + 1] = ("%d hidden (under %d listed)"):format(cut.listed, s.flipMinListed or 0) end
+  end
+  if (not flips and (s.minListed or 0) > 0) or (flips and (s.flipMinListed or 0) > 0) then
     local unknown = 0
     for _, r in ipairs(data) do if r.listed == nil then unknown = unknown + 1 end end
     if unknown > 0 then parts[#parts + 1] = ("%d without listing data: Scan market at the AH"):format(unknown) end
@@ -665,46 +752,89 @@ local function buildFilters()
   end
 end
 
+-- Header cells of both tabs (one per key; placeLayout shows and moves the ones a tab uses).
+local headerObjs = {}
 local function buildHeaders()
-  local x = 14
-  for _, c in ipairs(COLS) do
-    if c.key == "rank" then
-      local h = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-      h:SetPoint("TOPLEFT", x, -80)
-      h:SetWidth(c.w - 6)
-      h:SetJustifyH(c.justify)
-      h:SetText(c.title)
-    else
-      local b = CreateFrame("Button", nil, frame)
-      b:SetSize(c.w - 6, 16)
-      b:SetPoint("TOPLEFT", x, -80)
-      local hl = b:CreateTexture(nil, "HIGHLIGHT")
-      hl:SetAllPoints()
-      hl:SetColorTexture(1, 1, 1, 0.08)
-      local text = b:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-      local arrow = b:CreateTexture(nil, "OVERLAY")
-      arrow:SetSize(9, 9)
-      if arrow.SetAtlas then pcall(arrow.SetAtlas, arrow, "auctionhouse-ui-sortarrow") end
-      if c.justify == "RIGHT" then
-        text:SetPoint("RIGHT", b, "RIGHT", 0, 0)
-        arrow:SetPoint("RIGHT", text, "LEFT", -2, 0)
-      else
-        text:SetPoint("LEFT", b, "LEFT", 0, 0)
-        arrow:SetPoint("LEFT", text, "RIGHT", 2, 0)
+  local made = {}
+  for _, set in ipairs({ CRAFT_COLS, FLIP_COLS }) do
+    for _, c in ipairs(set) do
+      if not made[c.key] then
+        made[c.key] = true
+        if c.key == "rank" then
+          local h = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+          h:SetJustifyH(c.justify)
+          h:SetText(c.title)
+          headerObjs.rank = h
+        else
+          local b = CreateFrame("Button", nil, frame)
+          b:SetHeight(16)
+          local hl = b:CreateTexture(nil, "HIGHLIGHT")
+          hl:SetAllPoints()
+          hl:SetColorTexture(1, 1, 1, 0.08)
+          local text = b:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+          local arrow = b:CreateTexture(nil, "OVERLAY")
+          arrow:SetSize(9, 9)
+          if arrow.SetAtlas then pcall(arrow.SetAtlas, arrow, "auctionhouse-ui-sortarrow") end
+          if c.justify == "RIGHT" then
+            text:SetPoint("RIGHT", b, "RIGHT", 0, 0)
+            arrow:SetPoint("RIGHT", text, "LEFT", -2, 0)
+          else
+            text:SetPoint("LEFT", b, "LEFT", 0, 0)
+            arrow:SetPoint("LEFT", text, "RIGHT", 2, 0)
+          end
+          text:SetText(c.title)
+          b.text, b.arrow = text, arrow
+          ns.OnScript(b, "OnClick", function() sortBy(c.key) end)
+          ns.OnScript(b, "OnEnter", function(self)
+            local col = layouts[curLayout or "crafts"].byKey[c.key]
+            local hint = HEADER_HINT[c.key] and HEADER_HINT[c.key][curLayout or "crafts"] or (col and col.title:lower()) or c.key
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            GameTooltip:AddLine("Click to sort by " .. hint .. ", click again to reverse.")
+            GameTooltip:Show()
+          end)
+          ns.OnScript(b, "OnLeave", function() GameTooltip:Hide() end)
+          headers[c.key] = text
+          headerButtons[c.key] = b
+          headerObjs[c.key] = b
+        end
       end
-      text:SetText(c.title)
-      b.text, b.arrow = text, arrow
-      ns.OnScript(b, "OnClick", function() sortBy(c.key) end)
-      ns.OnScript(b, "OnEnter", function(self)
-        GameTooltip:SetOwner(self, "ANCHOR_TOP")
-        GameTooltip:AddLine("Click to sort by " .. c.title:lower() .. ", click again to reverse.")
-        GameTooltip:Show()
-      end)
-      ns.OnScript(b, "OnLeave", function() GameTooltip:Hide() end)
-      headers[c.key] = text
-      headerButtons[c.key] = b
     end
-    x = x + c.w
+  end
+end
+
+-- Moves headers and row cells to the columns of a tab and hides the ones it does not use.
+function placeLayout(mode)
+  curLayout = mode
+  local L = layouts[mode]
+  for key, obj in pairs(headerObjs) do
+    local col = L.byKey[key]
+    if col then
+      obj:ClearAllPoints()
+      obj:SetPoint("TOPLEFT", frame, "TOPLEFT", col.x, -80)
+      if key == "rank" then obj:SetWidth(col.w - 6) else obj:SetSize(col.w - 6, 16) end
+      if headers[key] then headers[key]:SetText(col.title) end
+      obj:Show()
+    else
+      obj:Hide()
+    end
+  end
+  for _, row in ipairs(rowFrames) do
+    for key, fs in pairs(row.cells) do
+      local col = L.byKey[key]
+      if col then
+        local pad = key == "item" and 20 or 0
+        fs:ClearAllPoints()
+        fs:SetPoint("LEFT", row, "LEFT", col.x - 10 + pad, 0)
+        fs:SetWidth(col.w - 6 - pad)
+        fs:Show()
+        if key == "item" then
+          row.icon:ClearAllPoints()
+          row.icon:SetPoint("LEFT", row, "LEFT", col.x - 10, 0)
+        end
+      else
+        fs:Hide()
+      end
+    end
   end
 end
 
@@ -736,8 +866,7 @@ function ns.ApplySavedPosition()
 end
 
 function build()
-  local width = 20
-  for _, c in ipairs(COLS) do width = width + c.w end
+  local width = computeLayouts() + 20
 
   frame = CreateFrame("Frame", "CraftRankFrame", UIParent, "BasicFrameTemplateWithInset")
   frame:SetSize(width + 42, 132 + ROWS * ROW_H) -- 22 px extra for the scroll bar
@@ -762,61 +891,91 @@ function build()
   makeCheck(frame, "Only profitable", "onlyProfitable", 12)
   craftOnly[#craftOnly + 1] = makeCheck(frame, "Use sub-crafts", "useSubCrafts", 125)
   craftOnly[#craftOnly + 1] = makeCheck(frame, "Include unlearned", "includeUnlearned", 245)
+  flipOnly[#flipOnly + 1] = makeCheck(frame, "My faction only", "flipFaction", 125)
+  flipOnly[#flipOnly + 1] = makeCheck(frame, "My continent only", "flipContinent", 245)
   frame.rareLabel = makeCheck(frame, "", "hideRare", 380).label
   craftOnly[#craftOnly + 1] = makeCheck(frame, "Use alts' recipes", "useAlts", 385, -54)
   craftOnly[#craftOnly + 1] = makeCheck(frame, "Mats in bags", "matsInBags", 520, -54)
-  -- Min listed: crafts with fewer than this many listed on the AH are hidden (0 = off). Crafts mode only.
-  local mlLabel = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  mlLabel:SetPoint("TOPLEFT", frame, "TOPLEFT", 640, -59)
-  mlLabel:SetText("Min listed")
-  local mlBox = CreateFrame("EditBox", nil, frame, "InputBoxTemplate")
-  mlBox:SetSize(52, 20)
-  mlBox:SetPoint("LEFT", mlLabel, "RIGHT", 10, 0)
-  mlBox:SetAutoFocus(false)
-  mlBox:SetNumeric(true)
-  mlBox:SetMaxLetters(6)
-  mlBox:SetText(tostring(ns.db.settings.minListed or 0))
-  local function commitMinListed(self)
-    local n = tonumber(self:GetText())
-    if n and n >= 0 then
-      n = math.min(math.floor(n), 999999)
-      if n ~= ns.db.settings.minListed then
-        ns.db.settings.minListed = n
+
+  -- Boxes with a label: Min listed (Crafts), Min listed and Min profit (Vendor flips).
+  local function countParse(text)
+    local n = tonumber(text)
+    if n and n >= 0 then return math.min(math.floor(n), 999999) end
+  end
+  local function makeBox(group, label, x, o)
+    local fs = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    fs:SetPoint("TOPLEFT", frame, "TOPLEFT", x, -59)
+    fs:SetText(label)
+    local box = CreateFrame("EditBox", nil, frame, "InputBoxTemplate")
+    box:SetSize(o.width, 20)
+    box:SetPoint("LEFT", fs, "RIGHT", 10, 0)
+    box:SetAutoFocus(false)
+    if o.numeric then box:SetNumeric(true) end
+    box:SetMaxLetters(o.letters)
+    box:SetText(o.format(ns.db.settings[o.key]))
+    local function commit(self)
+      local st = ns.db.settings
+      local v = o.parse(self:GetText())
+      if v ~= nil and v ~= st[o.key] then
+        st[o.key] = v
         ns.SettingsChanged()
       end
+      self:SetText(o.format(st[o.key])) -- invalid input goes back to the saved value
+      self:ClearFocus()
     end
-    self:SetText(tostring(ns.db.settings.minListed or 0)) -- invalid input goes back to the saved value
-    self:ClearFocus()
+    ns.OnScript(box, "OnEnterPressed", commit)
+    ns.OnScript(box, "OnEditFocusLost", commit)
+    ns.OnScript(box, "OnEscapePressed", function(self) self:SetText(o.format(ns.db.settings[o.key])); self:ClearFocus() end)
+    ns.OnScript(box, "OnEnter", function(self)
+      GameTooltip:SetOwner(self, "ANCHOR_TOP")
+      GameTooltip:AddLine(label, 1, 1, 1)
+      GameTooltip:AddLine(o.tip, 0.8, 0.8, 0.8, true)
+      GameTooltip:Show()
+    end)
+    ns.OnScript(box, "OnLeave", function() GameTooltip:Hide() end)
+    group[#group + 1] = fs
+    group[#group + 1] = box
+    return box
   end
-  ns.OnScript(mlBox, "OnEnterPressed", commitMinListed)
-  ns.OnScript(mlBox, "OnEditFocusLost", commitMinListed)
-  ns.OnScript(mlBox, "OnEscapePressed", function(self) self:SetText(tostring(ns.db.settings.minListed or 0)); self:ClearFocus() end)
-  local function mlTip(self)
-    GameTooltip:SetOwner(self, "ANCHOR_TOP")
-    GameTooltip:AddLine("Min listed", 1, 1, 1)
-    GameTooltip:AddLine("Crafts mode: hide crafts with fewer than this many listed on the AH (latest market scan). 0 turns it off. Crafts without listing data stay. Not applied to vendor flips.", 0.8, 0.8, 0.8, true)
-    GameTooltip:Show()
-  end
-  ns.OnScript(mlBox, "OnEnter", mlTip)
-  ns.OnScript(mlBox, "OnLeave", function() GameTooltip:Hide() end)
-  frame.minListedBox = mlBox
-
-  local modeBtn = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
-  modeBtn:SetSize(140, 22)
-  modeBtn:SetPoint("TOPRIGHT", -100, -29)
-  ns.OnScript(modeBtn, "OnClick", function()
-    ns.db.settings.mode = ns.db.settings.mode == "flips" and "crafts" or "flips"
-    ns.HideShoppingList()
-    scrollTo(0)
-    ns.RefreshUI()
-  end)
-  frame.modeBtn = modeBtn
+  local function asText(v) return tostring(v or 0) end
+  frame.minListedBox = makeBox(craftOnly, "Min listed", 640, { key = "minListed", width = 52, numeric = true, letters = 6,
+    parse = countParse, format = asText,
+    tip = "Hide crafts with fewer than this many listed on the AH (latest market scan). 0 turns it off. Crafts without listing data stay. The Vendor flips tab has its own." })
+  frame.minProfitBox = makeBox(flipOnly, "Min profit", 200, { key = "flipMinProfit", width = 76, letters = 14,
+    parse = ns.ParseMoney, format = ns.MoneyInput,
+    tip = "Hide flips that earn less than this per item. Type money like 1g 50s, 30c or 2g; a plain number counts as silver (50 = 50 silver). 0 turns it off." })
+  frame.flipMinListedBox = makeBox(flipOnly, "Min listed", 385, { key = "flipMinListed", width = 52, numeric = true, letters = 6,
+    parse = countParse, format = asText,
+    tip = "Hide flips with fewer than this many listed on the AH (latest market scan). 0 turns it off. Items without listing data stay." })
 
   local refresh = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
   refresh:SetSize(80, 22)
   refresh:SetPoint("TOPRIGHT", -14, -29)
   refresh:SetText("Refresh")
   ns.OnScript(refresh, "OnClick", function() ns.RefreshUI() end)
+
+  -- Tabs below the window: Crafts and Vendor flips (Blizzard's PanelTabButtonTemplate, as the merchant frame).
+  for i, label in ipairs(TAB_TITLES) do
+    local ok, t = pcall(CreateFrame, "Button", "CraftRankFrameTab" .. i, frame, "PanelTabButtonTemplate")
+    if ok and t then t.panelTab = true else t = CreateFrame("Button", "CraftRankFrameTab" .. i, frame, "UIPanelButtonTemplate"); t:SetSize(110, 22) end
+    t:SetID(i)
+    t:SetText(label)
+    if i == 1 then
+      t:SetPoint("TOPLEFT", frame, "BOTTOMLEFT", 12, 2)
+    else
+      t:SetPoint("TOPLEFT", tabs[i - 1], "TOPRIGHT", t.panelTab and 3 or 4, 0) -- what PanelTemplates_SetNumTabs does too
+    end
+    ns.OnScript(t, "OnClick", function(self)
+      local mode = self:GetID() == 2 and "flips" or "crafts"
+      if ns.db.settings.mode == mode then return end
+      ns.db.settings.mode = mode
+      ns.HideShoppingList()
+      scrollTo(0)
+      ns.RefreshUI(true)
+    end)
+    tabs[i] = t
+  end
+  if PanelTemplates_SetNumTabs and tabs[1].panelTab then pcall(PanelTemplates_SetNumTabs, frame, #tabs) end
 
   buildFilters()
   buildHeaders()
@@ -851,21 +1010,21 @@ function build()
       bg:SetColorTexture(1, 1, 1, 0.03)
     end
     row.cells = {}
-    local cx = 4
-    for _, c in ipairs(COLS) do
-      local fs = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-      local pad = c.key == "item" and 20 or 0
-      fs:SetPoint("LEFT", cx + pad, 0)
-      fs:SetWidth(c.w - 6 - pad)
-      fs:SetJustifyH(c.justify)
-      fs:SetWordWrap(false)
-      row.cells[c.key] = fs
-      if c.key == "item" then
-        row.icon = row:CreateTexture(nil, "ARTWORK")
-        row.icon:SetSize(16, 16)
-        row.icon:SetPoint("LEFT", cx, 0)
+    local made = {}
+    for _, set in ipairs({ CRAFT_COLS, FLIP_COLS }) do
+      for _, c in ipairs(set) do
+        if not made[c.key] then
+          made[c.key] = true
+          local fs = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+          fs:SetJustifyH(c.justify)
+          fs:SetWordWrap(false)
+          row.cells[c.key] = fs
+          if c.key == "item" then
+            row.icon = row:CreateTexture(nil, "ARTWORK")
+            row.icon:SetSize(16, 16)
+          end
+        end
       end
-      cx = cx + c.w
     end
     ns.OnScript(row, "OnEnter", showRowTooltip)
     ns.OnScript(row, "OnLeave", function() GameTooltip:Hide() end)

@@ -108,7 +108,9 @@ widgetMethods.SetTexture = function(f, v) f._texture = v end
 widgetMethods.SetAtlas = function(f, v) f._atlas = v end
 widgetMethods.SetVertexColor = function(f, r, g, b, a) f._vertex = { r, g, b, a } end
 widgetMethods.SetAlpha = function(f, v) f._alpha = v end
-widgetMethods.HasFocus = function() return false end
+widgetMethods.HasFocus = function(f) return f._focus and true or false end
+widgetMethods.SetID = function(f, id) f._id = id end
+widgetMethods.GetID = function(f) return f._id or 0 end
 widgetMethods.SetEnabled = function(f, e) f._enabled = e end
 widgetMethods.Enable = function(f) f._enabled = true end
 widgetMethods.Disable = function(f) f._enabled = false end
@@ -133,6 +135,16 @@ end
 -- Dropdown (WowStyle1DropdownTemplate)
 widgetMethods.SetupMenu = function(f, gen) f._menuGen = gen end
 widgetMethods.GenerateMenu = function(f) end
+
+-- Blizzard's tab helpers (SharedUIPanelTemplates.lua): numTabs / selectedTab on the frame, the selected tab disabled.
+function PanelTemplates_SetNumTabs(f, n) f.numTabs = n end
+function PanelTemplates_SetTab(f, id)
+  f.selectedTab = id
+  for i = 1, f.numTabs or 0 do
+    local t = _G[f:GetName() .. "Tab" .. i]
+    if t then if i == id then t:Disable() else t:Enable() end end
+  end
+end
 
 function CreateFrame(kind, name, parent, template) return new(kind, name, parent, template) end
 -- Opens a dropdown's menu against a recording root description. Returns the list of radio/button entries.
