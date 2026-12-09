@@ -1,0 +1,10 @@
+package-as: CraftRank
+
+# Dev-only files: not shipped in the addon zip.
+ignore:
+  - tests
+  - tools
+  - CLAUDE.md
+  - RELEASING.md
+  - .github
+  - .gitignore

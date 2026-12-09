@@ -1,0 +1,52 @@
+# DISABLED: GitHub ignores this file because it does not end in .yml/.yaml.
+# To activate, see RELEASING.md (rename to release.yml).
+#
+# Tag push (vX.Y.Z on main)  -> package and upload to CurseForge (and a GitHub release).
+# Manual run (workflow_dispatch) -> package only (-d: no upload), zip is attached as a build artifact.
+
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write # the packager creates the GitHub release for a tag
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    env:
+      CF_API_KEY: ${{ secrets.CF_API_KEY }}
+      GITHUB_OAUTH: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the packager needs full history and tags
+
+      - name: Tag must be on main
+        if: github.ref_type == 'tag'
+        run: |
+          git fetch origin main
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "::error::Tag $GITHUB_REF_NAME is not on main"; exit 1; }
+
+      - name: Tag must match the TOC version
+        if: github.ref_type == 'tag'
+        run: |
+          toc=$(sed -n 's/^## Version:[[:space:]]*//p' CraftRank.toc | tr -d '\r')
+          [ "v$toc" = "$GITHUB_REF_NAME" ] || { echo "::error::TOC version $toc does not match tag $GITHUB_REF_NAME"; exit 1; }
+
+      - name: Package
+        uses: BigWigsMods/packager@v2
+        with:
+          # Tags upload; manual runs only build (-d). If CurseForge needs an explicit game
+          # version, append e.g. "-g classic" (see RELEASING.md).
+          args: ${{ github.ref_type == 'tag' && '' || '-d' }}
+
+      - name: Keep the zip of a manual run
+        if: github.ref_type != 'tag'
+        uses: actions/upload-artifact@v4
+        with:
+          name: CraftRank-build
+          path: .release/*.zip
