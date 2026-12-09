@@ -1,8 +1,8 @@
 ## Interface: 16001
 ## Title: CraftRank
-## Notes: Ranks crafts (incl. sub-crafts) and vendor flips by profit using Auctioneer prices.
+## Notes: Ranks crafts (incl. sub-crafts) and vendor flips by profit. Scans the auction house itself (CraftRank tab at the AH) or reads Auctioneer prices.
 ## Author: Jonathan
-## Version: 0.14.0
+## Version: 0.15.0
 ## IconTexture: Interface\Icons\INV_Misc_Coin_02
 ## AddonCompartmentFunc: CraftRank_OnAddonCompartmentClick
 ## AddonCompartmentFuncOnEnter: CraftRank_OnAddonCompartmentEnter
@@ -23,6 +23,7 @@ Bundled.lua
 Market.lua
 Calc.lua
 AuctionHouse.lua
+AHTab.lua
 ShopUI.lua
 Tooltip.lua
 Options.lua

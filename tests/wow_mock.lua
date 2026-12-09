@@ -3,6 +3,14 @@ wipe = function(t) for k in pairs(t) do t[k] = nil end return t end
 tinsert = table.insert
 strsplit = function(sep, s) local out = {}; for part in (s .. sep):gmatch("(.-)" .. sep:gsub("%p", "%%%0")) do out[#out + 1] = part end return table.unpack(out) end
 SlashCmdList = {}
+-- hooksecurefunc(table, name, fn) or hooksecurefunc(name, fn): fn runs after the original, which stays in place
+function hooksecurefunc(a, b, c)
+  local tbl, name, fn = _G, a, b
+  if type(a) == "table" then tbl, name, fn = a, b, c end
+  local orig = tbl[name]
+  if type(orig) ~= "function" then error("hooksecurefunc: no function " .. tostring(name)) end
+  tbl[name] = function(...) local r = table.pack(orig(...)); fn(...); return table.unpack(r, 1, r.n) end
+end
 UISpecialFrames = {}
 Enum = { CraftingReagentType = { Modifying = 0, Basic = 1, Finishing = 2, Automatic = 3 } }
 
@@ -79,6 +87,12 @@ widgetMethods.UnregisterEvent = function(f, e)
 end
 widgetMethods.GetName = function(f) return f._name end
 widgetMethods.GetParent = function(f) return f._parent end
+widgetMethods.SetParent = function(f, parent)
+  local old = f._parent
+  if old and old._children then for i, c in ipairs(old._children) do if c == f then table.remove(old._children, i); break end end end
+  f._parent = parent
+  if parent and parent._children then table.insert(parent._children, f) end
+end
 widgetMethods.SetSize = function(f, w, h) f._w, f._h = w, h end
 widgetMethods.SetWidth = function(f, w) f._w = w end
 widgetMethods.SetHeight = function(f, h) f._h = h end

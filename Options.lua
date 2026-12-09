@@ -16,6 +16,8 @@ local OPTIONS = {
   { type = "check", key = "useAlts", label = "Use alts' recipes (same realm)" },
   { type = "check", key = "includeUnlearned", label = "Include recipes you have not learned" },
   { type = "check", key = "unlearnedAll", label = "Unlearned: all professions (off: only your characters' professions)" },
+  { type = "check", key = "preferScan", label = "Prices: CraftRank's own scan first (off: Auctioneer or Auctionator first)",
+    apply = function() if ns.Prices then ns.Prices.ClearCache() end end },
   { type = "check", key = "hideRare", label = "Hide rarely seen items" },
   { type = "check", key = "flipFaction", label = "Vendor flips: only vendors of my faction" },
   { type = "check", key = "flipContinent", label = "Vendor flips: only vendors on my continent" },

@@ -93,7 +93,8 @@ local function computeInfo(itemID)
 
   if ns.Market then
     local m = ns.Market.Info(itemID)
-    if m then info.market = { listed = m.listed, perDay = m.perDay, sales = ns.Market.Sold(itemID) } end
+    -- "Listed 0" for every item the scan did not see would clutter item tooltips: lists show it, tooltips skip it
+    if m and not m.zero then info.market = { listed = m.listed, perDay = m.perDay, sales = ns.Market.Sold(itemID) } end
   end
 
   if info.craft or info.vendor or info.teaches or info.market then return info end

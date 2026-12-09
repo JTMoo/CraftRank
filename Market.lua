@@ -9,6 +9,10 @@ local _, ns = ...
 --   * AUCTION_HOUSE_BROWSE_RESULTS_UPDATED/ADDED: the totalQuantity of searched items (fallback "listed").
 --   * Mailbox (MAIL_INBOX_UPDATE): sold invoices and expired auction mails, for your own sell-through.
 --
+-- Own prices: the same list gives, per item, the lowest buyout per unit and a robust market price (see
+-- M.PriceOf), kept as a short history per scan and a smoothed value. ns.Prices uses it as the price source
+-- "CraftRank scan". Items that were not on the list at all count as listed 0 in M.Info (the scan was complete).
+--
 -- The estimate (documented in the README): between two snapshots at most MAX_GAP_H hours apart, the quantity
 -- each seller lost is counted as sold. Part of that is expiry or cancelling, so only DISCOUNT of it counts,
 -- and one seller counts at most SELLER_CAP units per interval. Increases are ignored.
@@ -29,6 +33,13 @@ M.PASSIVE_GAP = 600    -- a scan started by another addon is skipped when ours i
 M.TIMEOUT = 30         -- seconds to wait for the list after asking for it
 M.INGEST_SLICE = 400   -- tracked items stored per frame when a scan is finished
 M.RETRIES = 3          -- rounds for entries the client has not loaded yet
+M.INGEST_LISTINGS = 6000 -- auction entries sorted and priced per frame when a scan is finished
+M.PRICE_HIST = 6       -- scans of price history kept per item
+M.PRICE_TOP = 0.15     -- the robust price is the median of this share of the cheapest units
+M.PRICE_OUTLIER = 0.4  -- listings under this share of the median unit price are treated as mistakes
+M.PRICE_SMOOTH = 0.65  -- weight of the new scan in the smoothed price
+M.PRICE_JUMP = 2.5     -- a new price this many times above or below the smoothed one replaces it
+M.PRICE_MAX_AGE_D = 14 -- days after which a stored price is no longer used
 
 local floor, min, max = math.floor, math.min, math.max
 local version = 0      -- bumped whenever the data changes (invalidates the Info cache)
@@ -42,7 +53,7 @@ function M.Data()
   local key = GetRealmName and GetRealmName() or "?"
   local m = db.market[key]
   if type(m) ~= "table" then m = {}; db.market[key] = m end
-  for _, k in ipairs({ "snaps", "sellers", "browse", "sales", "mails" }) do
+  for _, k in ipairs({ "snaps", "sellers", "browse", "sales", "mails", "px", "pt" }) do
     if type(m[k]) ~= "table" then m[k] = {} end
   end
   return m
@@ -51,30 +62,33 @@ end
 -- ---- Which items are worth keeping data for
 
 local relevant, relevantAt
--- Outputs and reagents of the pooled recipes you can use (learned ones; with Include unlearned the
--- unlearned ones too, except the bundled recipes of every profession), plus vendor flips that make money.
+-- Everything CraftRank may need a price or a listed count for: outputs and reagents of every pooled recipe
+-- (learned ones, and with Include unlearned the bundled unlearned ones of all professions too), the items of
+-- the unlearned recipes themselves (their price is the cost of learning), and every item a vendor sells
+-- (a flip appears when prices move, so it needs data before it is profitable).
 function M.Relevant(force)
   local now = ns.Clock()
   if relevant and not force and now - relevantAt < 60 then return relevant end
-  local set, s = {}, ns.db.settings
-  for _, e in pairs(ns.PooledRecipes()) do
-    if e.learned or (s.includeUnlearned and not (e.bundled and s.unlearnedAll)) then
-      local r = e.recipe
-      set[r.output] = true
-      for _, slot in ipairs(r.reagents) do
-        for _, id in ipairs(slot.items) do set[id] = true end
+  local set = {}
+  local ok = pcall(function()
+    for _, id in ipairs(ns.RecipeItems()) do set[id] = true end
+    for recipeID, e in pairs(ns.PooledRecipes()) do
+      if not e.learned then
+        local item = ns.RecipeItem(recipeID, e.recipe)
+        if item then set[item] = true end
       end
     end
-  end
-  local ok = pcall(function()
-    for _, id in ipairs(ns.VendorDB.AllItems()) do
-      local ah, _, profit = ns.FlipEconomics(id, ns.VendorDB.Get(id))
-      if ah and profit and profit > 0 then set[id] = true end
-    end
+    for _, id in ipairs(ns.VendorDB.AllItems()) do set[id] = true end
   end)
-  if not ok then ns.Print("Market: could not read the vendor flips, scanning crafts only.") end
+  if not ok then ns.Print("Market: could not read all recipes or vendor items, tracking what it could.") end
   relevant, relevantAt = set, now
   return set
+end
+
+function M.RelevantCount()
+  local n = 0
+  for _ in pairs(M.Relevant()) do n = n + 1 end
+  return n
 end
 
 -- ---- Reading the replicate list
@@ -85,6 +99,24 @@ local waiting  -- a button scan asked for the list and the answer has not come
 function M.Scanning() return scan ~= nil end
 function M.Waiting() return waiting ~= nil end
 
+local notice -- { text, at } about the last scan attempt that did not work, shown on the AH tab
+function M.Notice() return notice and notice.text or nil end
+local function setNotice(text) notice = text and { text = text, at = ns.Clock() } or nil end
+M.SetNotice = setNotice
+
+-- What a running scan is doing, for the AH tab: { state = "waiting" | "reading" | "storing", read, total,
+-- frames, waited } or nil when idle.
+function M.Progress()
+  if scan then
+    if scan.ingest then
+      return { state = "storing", read = scan.ingest.k, total = #scan.ingest.ids, frames = scan.frames }
+    end
+    local read = scan.pass > 1 and scan.n or scan.i
+    return { state = "reading", read = read, total = scan.n, frames = scan.frames }
+  end
+  if waiting then return { state = "waiting", waited = floor(ns.Clock() - waiting.at) } end
+end
+
 function M.Available()
   return C_AuctionHouse ~= nil and C_AuctionHouse.ReplicateItems ~= nil and C_AuctionHouse.GetNumReplicateItems ~= nil
     and C_AuctionHouse.GetReplicateItemInfo ~= nil
@@ -92,7 +124,10 @@ end
 
 -- Text for the Scan market button.
 function M.ButtonText()
-  if scan then return ("Scanning %d%%"):format(floor(100 * scan.i / max(1, scan.n))) end
+  if scan then
+    if scan.ingest then return "Storing prices..." end
+    return ("Scanning %d%%"):format(floor(100 * (scan.pass > 1 and scan.n or scan.i) / max(1, scan.n)))
+  end
   if waiting then return "Waiting for the AH..." end
   return "Scan market"
 end
@@ -101,12 +136,19 @@ local function changed()
   version = version + 1
   if ns.InvalidateTipCache then ns.InvalidateTipCache() end
   if ns.MarketChanged then ns.MarketChanged() end
+  if ns.AHTabUpdate then ns.AHTabUpdate() end
 end
 
--- Adds one auction to the per-item totals.
+-- A running scan moved on a frame: only the buttons and the AH tab need to know (the data did not change).
+local function progress()
+  if ns.MarketChanged then ns.MarketChanged() end
+  if ns.AHTabUpdate then ns.AHTabUpdate() end
+end
+
+-- Adds one auction to the per-item totals (and its unit price to the lists the price is computed from).
 local function addEntry(items, itemID, count, buyout, owner)
   local it = items[itemID]
-  if not it then it = { n = 0, q = 0, ns = 0, sellers = {} }; items[itemID] = it end
+  if not it then it = { n = 0, q = 0, ns = 0, sellers = {}, us = {}, qs = {} }; items[itemID] = it end
   it.n, it.q = it.n + 1, it.q + count
   local who = owner or "?"
   local old = it.sellers[who]
@@ -114,28 +156,106 @@ local function addEntry(items, itemID, count, buyout, owner)
   if buyout > 0 and count > 0 then
     local unit = buyout / count
     if not it.low or unit < it.low then it.low = unit end
+    local k = #it.us + 1
+    it.us[k], it.qs[k] = unit, count
   end
+end
+
+-- ---- Market price of one item from its listings
+
+-- Unit at which the cumulative quantity of the sorted listings first passes `frac` of `total`
+-- (strictly, so two listings give the dearer one as their median).
+local function quantile(us, qs, order, total, frac)
+  local want, cum = total * frac, 0
+  for _, i in ipairs(order) do
+    cum = cum + qs[i]
+    if cum > want then return us[i] end
+  end
+  return us[order[#order]]
+end
+
+-- us[i] = buyout per unit of listing i, qs[i] = units in it. Returns the lowest unit price and a robust
+-- market price (copper, whole numbers), or nil without buyout listings:
+--   1. listings under PRICE_OUTLIER (40%) of the lower-quartile unit price (by units) are mistakes and dropped,
+--   2. of the rest, the cheapest PRICE_TOP (15%) of the units are kept (at least one listing),
+--   3. the price is the median of those, so one bargain does not set it and a dear tail does not either.
+function M.PriceOf(us, qs)
+  local n = #us
+  if n == 0 then return end
+  local order, total = {}, 0
+  for i = 1, n do order[i] = i; total = total + qs[i] end
+  table.sort(order, function(a, b) return us[a] < us[b] end)
+  local low = us[order[1]]
+  if total <= 0 then return floor(low + 0.5), floor(low + 0.5) end
+  local cut = quantile(us, qs, order, total, 0.25) * M.PRICE_OUTLIER
+  local kept, keptTotal = {}, 0
+  for _, i in ipairs(order) do
+    if us[i] >= cut then kept[#kept + 1] = i; keptTotal = keptTotal + qs[i] end
+  end
+  if #kept == 0 then kept, keptTotal = order, total end
+  local want, cum, top, topTotal = math.max(1, math.ceil(keptTotal * M.PRICE_TOP)), 0, {}, 0
+  for _, i in ipairs(kept) do
+    top[#top + 1] = i
+    local take = math.min(qs[i], want - cum)
+    cum, topTotal = cum + take, topTotal + take
+    if cum >= want then break end
+  end
+  -- weighted median of the kept cheap listings (the last one counts only for the units that were taken)
+  local acc, half = 0, topTotal / 2
+  local price = us[top[#top]]
+  for j, i in ipairs(top) do
+    local q = qs[i]
+    if j == #top then q = topTotal - acc end
+    acc = acc + q
+    if acc > half then price = us[i]; break end
+  end
+  return floor(low + 0.5), floor(price + 0.5)
 end
 
 -- Builds a snapshot from a finished aggregation, a slice of items per call (so a big tracked set never
 -- takes a whole frame): the per-item numbers and, from the sellers of the previous snapshot, how much each
--- item dropped. Items that were not listed at all are stored as zeros.
+-- item dropped, plus the prices (M.PriceOf, history, smoothed value). Items that were not listed and were
+-- not in the previous snapshot are not stored at all: M.Info counts a missing item as listed 0.
 -- entry = { auctions, quantity, sellers, lowest buyout per item (0 = none), drop (nil = no estimate) }
 local function newIngest(items, set, t)
   local m = M.Data()
   local dt = m.last and (t - m.last) / 3600 or nil
   local valid = dt and dt >= M.MIN_GAP_H and dt <= M.MAX_GAP_H
-  local ids = {}
-  for id in pairs(set) do ids[#ids + 1] = id end
-  return { m = m, items = items, ids = ids, k = 0, t = t, valid = valid,
-           snap = { t = t, dt = valid and dt or nil, items = {} }, sellers = {} }
+  local ids, tracked = {}, 0
+  for id in pairs(set) do
+    tracked = tracked + 1
+    if items[id] or type(m.sellers[id]) == "table" then ids[#ids + 1] = id end
+  end
+  m.sid = (tonumber(m.sid) or 0) + 1
+  m.pt[m.sid] = t
+  return { m = m, items = items, ids = ids, k = 0, t = t, valid = valid, sid = m.sid,
+           snap = { t = t, dt = valid and dt or nil, items = {}, rel = tracked }, sellers = {} }
 end
 
--- Handles up to n more items. Returns true when the snapshot is stored.
+-- Updates the price history of one item with this scan's robust price.
+local function storePrice(m, sid, id, robust)
+  local e = m.px[id]
+  if type(e) ~= "table" or type(e.h) ~= "table" then e = { h = {} }; m.px[id] = e end
+  local old = e.s
+  if type(old) == "number" and old > 0 and robust <= old * M.PRICE_JUMP and robust >= old / M.PRICE_JUMP then
+    e.s = floor(M.PRICE_SMOOTH * robust + (1 - M.PRICE_SMOOTH) * old + 0.5)
+  else
+    e.s = robust
+  end
+  local h = e.h
+  h[#h + 1], h[#h + 2] = sid, robust
+  while #h > 2 * M.PRICE_HIST do table.remove(h, 1); table.remove(h, 1) end
+end
+
+-- Handles items until `n` more are done or about INGEST_LISTINGS entries were priced. Returns true when the
+-- snapshot is stored.
 local function ingestStep(b, n)
   local m, snap = b.m, b.snap
   local last = math.min(#b.ids, b.k + n)
-  for i = b.k + 1, last do
+  local work = 0
+  local i = b.k
+  while i < last and work < M.INGEST_LISTINGS do
+    i = i + 1
     local id = b.ids[i]
     local it = b.items[id]
     local cur = it and it.sellers or {}
@@ -148,30 +268,56 @@ local function ingestStep(b, n)
         if d > 0 then drop = drop + min(d, M.SELLER_CAP) end
       end
     end
-    snap.items[id] = { it and it.n or 0, it and it.q or 0, it and it.ns or 0, it and it.low and floor(it.low) or 0, drop }
-    b.sellers[id] = cur
+    local low, robust = 0, nil
+    if it then
+      work = work + it.n
+      local l, r
+      if it.us then l, r = M.PriceOf(it.us, it.qs) elseif it.low then l = it.low; r = floor(it.low) end
+      low, robust = l and floor(l) or 0, r
+    end
+    snap.items[id] = { it and it.n or 0, it and it.q or 0, it and it.ns or 0, low, drop }
+    if robust then storePrice(m, b.sid, id, robust) end
+    if it then b.sellers[id] = cur end
   end
-  b.k = last
-  if last < #b.ids then return false end
+  b.k = i
+  if i < #b.ids then return false end
   m.sellers, m.last = b.sellers, b.t
   m.snaps[#m.snaps + 1] = snap
   while #m.snaps > M.MAX_SNAPS do table.remove(m.snaps, 1) end
+  -- forget prices too old to be used (and histories of scans we no longer know the time of), then the scan
+  -- times nothing refers to any more
+  local limit = b.t - M.PRICE_MAX_AGE_D * 86400
+  local oldest = math.huge
+  for id, e in pairs(m.px) do
+    local h = type(e) == "table" and e.h
+    local keep = false
+    if type(h) == "table" then
+      while h[1] and not (m.pt[h[1]] and m.pt[h[1]] >= limit) do table.remove(h, 1); table.remove(h, 1) end
+      if h[1] then keep = true; if h[1] < oldest then oldest = h[1] end end
+    end
+    if not keep then m.px[id] = nil end
+  end
+  for sid in pairs(m.pt) do if sid < oldest and sid ~= b.sid then m.pt[sid] = nil end end
+  if ns.Prices and ns.Prices.ClearCache then ns.Prices.ClearCache() end
   changed()
   return true
 end
 
 -- Stores a snapshot in one go (items = { [itemID] = { n, q, ns, low, sellers = { [name] = quantity } } }).
 function M.Ingest(items, set, t)
-  ingestStep(newIngest(items, set, t), math.huge)
+  local b = newIngest(items, set, t)
+  while not ingestStep(b, math.huge) do end
 end
 
 local function finish(ok, text)
   local s = scan
   scan = nil
   if ok then
+    setNotice(nil)
     ns.Print(text)
     if ns.RefreshUI then ns.After(0, function() ns.RefreshUI(true) end, "market refresh") end -- a frame of its own
   else
+    setNotice("Scan stopped: " .. text)
     ns.Print("Market scan stopped: " .. text)
   end
   changed()
@@ -218,6 +364,7 @@ local function step()
   end
   s.frames = s.frames + 1
   if list then s.k = i - 1 else s.i = i - 1 end
+  progress()
   local atEnd = list and s.k >= #list or (not list and s.i >= s.n)
   if not atEnd then return ns.After(0, step, "market scan") end
   if #s.nextRetry > 0 and s.pass <= M.RETRIES then
@@ -233,7 +380,7 @@ local function step()
     s.ingest = newIngest(s.items, s.set, now())
     return ns.After(0, step, "market scan")
   end
-  if not ingestStep(s.ingest, M.INGEST_SLICE) then return ns.After(0, step, "market scan") end
+  if not ingestStep(s.ingest, M.INGEST_SLICE) then s.frames = s.frames + 1; progress(); return ns.After(0, step, "market scan") end
   local tracked = 0
   for _ in pairs(s.set) do tracked = tracked + 1 end
   local msg = ("Market scan done: %d auctions of %d tracked items read (%d entries, %d frames)%s.")
@@ -255,17 +402,33 @@ end
 
 -- The Scan market button / /crank scanmarket: asks the game for the whole list. User click only.
 function M.RequestScan()
-  if not M.Available() then ns.Print("This client has no full auction scan (C_AuctionHouse.ReplicateItems)."); return false end
+  if not M.Available() then
+    setNotice("This client has no full auction scan (C_AuctionHouse.ReplicateItems).")
+    ns.Print("This client has no full auction scan (C_AuctionHouse.ReplicateItems).")
+    return false
+  end
   if not ns.AH.IsOpen() then ns.Print("Open the auction house first."); return false end
   if scan or waiting then ns.Print("A market scan is already running."); return false end
   local ok, err = pcall(C_AuctionHouse.ReplicateItems)
-  if not ok then ns.ReportError("replicate items", err); ns.Print("The game refused the scan."); return false end
+  if not ok then
+    ns.ReportError("replicate items", err)
+    setNotice("The game refused the scan. Try again in a few minutes.")
+    ns.Print("The game refused the scan.")
+    changed()
+    return false
+  end
+  setNotice(nil)
   waiting = { at = ns.Clock() }
   local mine = waiting
   changed()
+  local function tick() -- the AH tab shows how long we have waited
+    if waiting == mine then progress(); ns.After(1, tick, "market scan wait") end
+  end
+  ns.After(1, tick, "market scan wait")
   ns.After(M.TIMEOUT, function()
     if waiting == mine then
       waiting = nil
+      setNotice(("No answer from the auction house within %d seconds. The game may limit how often a full scan is allowed. Try again in a few minutes."):format(M.TIMEOUT))
       changed()
       ns.Print("The auction house did not answer. The game may allow a full scan only once in a while, try again later.")
     end
@@ -278,7 +441,10 @@ local function onReplicate()
   if scan then return end
   if waiting then
     waiting = nil
-    if not M.StartAggregation("button") then changed(); ns.Print("The auction house sent an empty list.") end
+    if not M.StartAggregation("button") then
+      setNotice("The auction house sent an empty list. Try again in a few minutes.")
+      changed(); ns.Print("The auction house sent an empty list.")
+    end
     return
   end
   if not ns.AH.IsOpen() then return end
@@ -310,6 +476,8 @@ local infoCache = {}
 local infoCacheVersion = -1
 
 -- { listed, auctions, sellers, low, t, scans, hours, perDay, browse } or nil without any data.
+-- A scan reads the whole list, so an item missing from the latest snapshot was not listed: it counts as
+-- listed 0 (`zero = true`) at that scan's time. nil (the "?" in the lists) only means no scan yet.
 -- perDay (estimated sales per day) exists once two scans 1 to 48 hours apart cover the item.
 function M.Info(itemID)
   if infoCacheVersion ~= version then infoCache, infoCacheVersion = {}, version end
@@ -327,16 +495,60 @@ function M.Info(itemID)
   end
   local info
   local b = m.browse[itemID]
-  if latest then
+  local lastSnap = m.snaps[#m.snaps]
+  local lastT = type(lastSnap) == "table" and tonumber(lastSnap.t) or nil
+  if latest and lastT and latestT == lastT then
     info = { listed = latest[2], auctions = latest[1], sellers = latest[3], low = latest[4] > 0 and latest[4] or nil,
              t = latestT, scans = scans, hours = hours }
+  elseif lastT then -- not in the newest snapshot: not listed then
+    info = { listed = 0, auctions = 0, sellers = 0, t = lastT, scans = scans, hours = hours, zero = true }
+  end
+  if info then
     if hours > 0 then info.perDay = drop * M.DISCOUNT / hours * 24 end
-    if type(b) == "table" and b.t > latestT then info.listed, info.browse = b.q, true end
+    if type(b) == "table" and b.t > info.t then info.listed, info.browse = b.q, true end
   elseif type(b) == "table" then
     info = { listed = b.q, t = b.t, scans = 0, hours = 0, browse = true }
   end
   infoCache[itemID] = info or false
   return info
+end
+
+-- ---- Prices from the scans (the price source "CraftRank scan")
+
+-- Smoothed market price of an item in copper, or nil (never scanned, or too long ago). Second value: when.
+function M.Price(itemID)
+  local m = M.Data()
+  local e = m.px[itemID]
+  if type(e) ~= "table" or type(e.s) ~= "number" or e.s <= 0 or type(e.h) ~= "table" then return end
+  local sid = e.h[#e.h - 1]
+  local t = sid and m.pt[sid]
+  if not t or ns.Now() - t > M.PRICE_MAX_AGE_D * 86400 then return end
+  return e.s, t
+end
+
+-- { smoothed, last, history = { { t, price }, ... oldest first } } for the tooltips, or nil.
+function M.PriceHistory(itemID)
+  local m = M.Data()
+  local smooth, t = M.Price(itemID)
+  if not smooth then return end
+  local e, hist = m.px[itemID], {}
+  for i = 1, #e.h - 1, 2 do
+    local at = m.pt[e.h[i]]
+    if at then hist[#hist + 1] = { t = at, price = e.h[i + 1] } end
+  end
+  return { smoothed = smooth, t = t, last = hist[#hist] and hist[#hist].price, history = hist }
+end
+
+-- True when at least one scan stored a price.
+function M.HasPrices()
+  return next(M.Data().px) ~= nil
+end
+
+-- Seconds since the newest scan, or nil without one.
+function M.ScanAge()
+  local last = M.Data().last
+  if not last then return end
+  return math.max(0, ns.Now() - last)
 end
 
 -- Own sell-through: { sold, expired, attempts, rate, mine = { sold, expired } } or nil.
@@ -534,11 +746,15 @@ end
 function M.Stats()
   local m = M.Data()
   local last = m.snaps[#m.snaps]
-  local items = 0
-  if type(last) == "table" and type(last.items) == "table" then for _ in pairs(last.items) do items = items + 1 end end
-  local sales = 0
+  local items, tracked = 0, 0
+  if type(last) == "table" and type(last.items) == "table" then
+    for _ in pairs(last.items) do items = items + 1 end
+    tracked = tonumber(last.rel) or 0
+  end
+  local sales, priced = 0, 0
   for _ in pairs(m.sales) do sales = sales + 1 end
-  return { snapshots = #m.snaps, last = m.last, items = items, sales = sales }
+  for _ in pairs(m.px) do priced = priced + 1 end
+  return { snapshots = #m.snaps, last = m.last, items = items, tracked = tracked, priced = priced, sales = sales }
 end
 
 -- Forgets the stored market data of this realm (/crank scanmarket clear).
