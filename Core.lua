@@ -1,6 +1,14 @@
 local ADDON, ns = ...
 
 ns.name = ADDON
+
+-- The installed version, read from the .toc so no Lua file repeats it. "?" when the client will not say.
+do
+  local get = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
+  local ok, v = false, nil
+  if get then ok, v = pcall(get, ADDON, "Version") end
+  ns.version = (ok and type(v) == "string" and v ~= "") and v or "?"
+end
 ns.AH_CUT = 0.05 -- auction house cut on sales
 
 local defaults = {
@@ -199,6 +207,7 @@ ns.OnScript(f, "OnEvent", function(self, event, name)
 end, "core event")
 
 local function debug()
+  ns.Print("Version " .. ns.version)
   local _, build, _, iface = GetBuildInfo()
   ns.Print(("Client build %s, interface %s"):format(tostring(build), tostring(iface)))
   ns.Print("Price source: " .. (ns.Prices.SourceName() or "|cffff4040none found|r"))
@@ -288,6 +297,8 @@ SlashCmdList.CRAFTRANK = ns.Safe(function(msg)
       end
     end
     ns.Print("Run /crank flips first, then /crank pin <number>.")
+  elseif msg == "version" then
+    ns.Print("Version " .. ns.version)
   elseif msg == "selftest" then
     ns.SelfTest()
   elseif msg == "errors" then
@@ -418,6 +429,7 @@ SlashCmdList.CRAFTRANK = ns.Safe(function(msg)
     ns.Print("/crank minimap - show or hide the minimap button")
     ns.Print("/crank errors - show caught errors (errors clear wipes them)")
     ns.Print("/crank selftest - check the addon against this client (send the output if something fails)")
+    ns.Print("/crank version - the installed version")
     ns.Print("/crank debug - check setup")
     ns.Print("/crank chars - characters whose recipes are stored")
     ns.Print("/crank forget <name> - drop a stored character")

@@ -103,6 +103,7 @@ Auctioneer's market value says little about items it rarely saw. The Seen column
 - `/crank options` open the options page
 - `/crank chars` list stored characters with their recipe counts and when each profession was last read (orange after 14 days), `/crank forget <name>` drops one
 - `/crank selftest` check the addon against this client, `/crank errors` show the last errors CraftRank caught, `/crank errors clear` wipes them
+- `/crank version` prints the installed version (read from the .toc; it is also in the window title, the options header, the minimap tooltip and the first line of `/crank debug` and `/crank selftest`)
 - `/crank tooltip` and `/crank cooldown` turn the item tooltip lines and the login cooldown note on or off
 - `/crank minseen 10` what counts as rarely seen (fewer sightings than this)
 - `/crank minlisted 100` hide crafts with fewer than 100 listed (0 = off)

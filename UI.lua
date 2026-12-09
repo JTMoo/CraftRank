@@ -757,7 +757,7 @@ function build()
 
   local title = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
   title:SetPoint("TOP", 0, -5)
-  title:SetText("CraftRank")
+  title:SetText("CraftRank " .. ns.version)
 
   makeCheck(frame, "Only profitable", "onlyProfitable", 12)
   craftOnly[#craftOnly + 1] = makeCheck(frame, "Use sub-crafts", "useSubCrafts", 125)

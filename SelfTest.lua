@@ -205,6 +205,7 @@ end
 -- Runs every check. Returns the result lines (without color codes) for tests.
 function ns.SelfTest()
   local lines = {}
+  ns.Print("Version " .. ns.version)
   local COLORS = { PASS = "|cff40ff40", FAIL = "|cffff4040", SKIP = "|cffb0b0b0" }
   local function out(status, text)
     lines[#lines + 1] = ("%s: %s"):format(status, text)

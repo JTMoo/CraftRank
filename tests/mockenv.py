@@ -3,9 +3,16 @@ import lupa, os
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
-def load():
+def load(pre=None):
     L = lupa.LuaRuntime(unpack_returned_tuples=True)
     L.execute(open(os.path.join(ROOT, "tests", "wow_mock.lua")).read())
+    # The addon metadata the client would read from the .toc (the version is shown in several places)
+    meta = {}
+    for line in open(os.path.join(ROOT, "CraftRank.toc")):
+        if line.startswith("## ") and ":" in line:
+            k, v = line[3:].split(":", 1)
+            meta[k.strip()] = v.strip()
+    L.globals().TOC_META = L.table_from(meta)
     L.execute(r'''
     NAMES = {[1]="Copper Ore",[2]="Tin Ore",[3]="Copper Bar",[4]="Tin Bar",[5]="Bronze Bar",[6]="Thread",[7]="Gadget",[8]="Essence A",[9]="Essence B",[10]="Potion",[11]="Recipe: Cool",[12]="Bound Thing",[13]="Flour"}
     BAGS = {}
@@ -78,7 +85,7 @@ def load():
     function UnitFactionGroup() return "Alliance" end
     function InCombatLockdown() return false end
     C_Map = { GetMapInfo = function(m) return {name="Map"..m} end }
-    C_AddOns = { LoadAddOn = function() return false end }
+    C_AddOns = { LoadAddOn = function() return false end, GetAddOnMetadata = function(addon, key) if addon == "CraftRank" then return TOC_META[key] end end }
     C_Map.GetBestMapForUnit = function() return nil end
     C_Map.CanSetUserWaypointOnMap = function() return false end
     MERCH = { {id=6, price=100, stackCount=5, numAvailable=-1}, {id=11, price=5000, stackCount=1, numAvailable=1}, {id=12, price=1000, stackCount=1, numAvailable=-1}, {id=13, price=10, stackCount=1, numAvailable=-1} }
@@ -99,6 +106,8 @@ def load():
     CRAFTRANK_RAISE = true -- the addon rethrows caught errors so tests fail loudly
     function ASSERT(cond, msg) if not cond then error("ASSERT FAILED: " .. tostring(msg), 2) end print("ok: " .. msg) end
     ''')
+    if pre:
+        L.execute(pre)
     FILES = ["Core.lua","Data/Vendors.lua","Data/Recipes.lua","VendorDB.lua","Prices.lua","Recipes.lua","Bundled.lua","Market.lua","Calc.lua","AuctionHouse.lua","ShopUI.lua","Tooltip.lua","Options.lua","UI.lua","Minimap.lua","SelfTest.lua"]
     for f in FILES:
         src = open(os.path.join(ROOT, f)).read()
