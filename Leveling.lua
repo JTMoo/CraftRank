@@ -113,18 +113,28 @@ end
 -- ---- Professions and skills
 
 -- What you can level: { key, who, line, name, rank, max, mine, label } for every profession of every pooled
--- character that has crafts in the data. Yours first. The current skill of yours is read from the client.
+-- character that has crafts in the data. Yours first. The current skill of yours is read from the client, and what the
+-- client reports now is used even when nothing was stored yet (login, first run).
 function L.Professions()
   local out = {}
   local me = ns.CharKey()
-  local live = {}
-  for _, p in ipairs(ns.DetectProfessions and ns.DetectProfessions() or {}) do live[p.line] = p end
+  local live, liveLines = {}, {}
+  for _, p in ipairs(ns.DetectProfessions and ns.DetectProfessions() or {}) do live[p.line] = p; liveLines[#liveLines + 1] = p.line end
+  table.sort(liveLines)
   local function add(key)
     local cd = ns.db.chars[key]
-    if type(cd) ~= "table" or type(cd.professions) ~= "table" then return end
+    if type(cd) ~= "table" then return end
     local who = key:match("^([^-]+)") or key
-    for _, p in ipairs(cd.professions) do
-      if type(p) == "table" and type(p.line) == "number" and (#ns.BundledLine(p.line) > 0) then
+    local list = {}
+    local have = {}
+    for _, p in ipairs(type(cd.professions) == "table" and cd.professions or {}) do
+      if type(p) == "table" and type(p.line) == "number" then list[#list + 1] = p; have[p.line] = true end
+    end
+    if key == me then
+      for _, line in ipairs(liveLines) do if not have[line] then list[#list + 1] = live[line] end end
+    end
+    for _, p in ipairs(list) do
+      if #ns.BundledLine(p.line) > 0 then
         local lv = key == me and live[p.line] or nil
         local e = { key = key, who = who, line = p.line, name = lv and lv.name or p.name or ns.ProfessionName(p.line),
                     rank = tonumber(lv and lv.rank or p.rank) or 0, max = tonumber(lv and lv.max or p.max) or 0, mine = key == me }
@@ -139,6 +149,22 @@ function L.Professions()
   for _, key in ipairs(ns.PoolKeys()) do if key ~= me then rest[#rest + 1] = key end end
   table.sort(rest)
   for _, key in ipairs(rest) do add(key) end
+  return out
+end
+
+-- Names of the pooled characters whose professions were never read (they have to log in once with this version).
+function L.Unread()
+  local out = {}
+  local me = ns.CharKey()
+  local keys = {}
+  for _, key in ipairs(ns.PoolKeys()) do if key ~= me then keys[#keys + 1] = key end end
+  table.sort(keys)
+  for _, key in ipairs(keys) do
+    local cd = ns.db.chars[key]
+    if type(cd) ~= "table" or type(cd.professions) ~= "table" or #cd.professions == 0 then
+      out[#out + 1] = key:match("^([^-]+)") or key
+    end
+  end
   return out
 end
 
@@ -413,7 +439,7 @@ function L.Compute(replan)
   local profs
   local pick
   pick, profs = L.Pick()
-  local st = { professions = profs, pick = pick, rows = {} }
+  local st = { professions = profs, pick = pick, rows = {}, unread = L.Unread() }
   if not pick then return st end
   st.skill, st.target = pick.rank, L.Target(pick)
   st.learnedOnly = ns.db.settings.levelLearnedOnly and true or false

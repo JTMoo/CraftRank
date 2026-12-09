@@ -252,6 +252,10 @@ local function debug()
     local p = type(r) == "table" and r.profession or "?"
     profs[p] = (profs[p] or 0) + 1
   end
+  if ns.ProfessionReport then
+    local lines = ns.ProfessionReport(false)
+    for _, line in ipairs(lines) do ns.Print("professions: " .. line) end
+  end
   ns.Print(("%d recipes stored for %s"):format(n, ns.CharKey()))
   for p, c in pairs(profs) do ns.Print(("  %s: %d"):format(p, c)) end
   -- Raw Auctioneer answer for one priced item, so you can confirm what the second value (Seen) is.
@@ -313,6 +317,18 @@ function ns.PrintChars()
     end
     ns.Print(("  %s%s: %d recipes%s"):format(key, key == ns.CharKey() and " (this character)" or "", count,
       #profs > 0 and (" (" .. table.concat(profs, ", ") .. ")") or ""))
+    -- the professions the client reported (only readable while that character is logged in)
+    local known = type(data.professions) == "table" and data.professions or {}
+    if #known > 0 then
+      local bits = {}
+      for _, p in ipairs(known) do
+        if type(p) == "table" then bits[#bits + 1] = ("%s %d/%d"):format(tostring(p.name or ns.LineName(p.line) or p.line), tonumber(p.rank) or 0, tonumber(p.max) or 0) end
+      end
+      ns.Print(("      professions: %s, read %s ago"):format(table.concat(bits, ", "), data.profAt and ns.FormatAge(ns.Now() - data.profAt) or "a while"))
+    else
+      ns.Print(key == ns.CharKey() and "      professions: none detected, /crank professions shows what the client reports"
+        or "      professions: not read yet, log in once on this character with this version")
+    end
     n = n + 1
   end
   for key in pairs(ns.db.chars) do
@@ -440,6 +456,8 @@ SlashCmdList.CRAFTRANK = ns.Safe(function(msg)
     ns.Print("Minimap button: " .. (ns.db.settings.minimap.hide and "hidden" or "shown"))
   elseif msg == "chars" then
     ns.PrintChars()
+  elseif msg == "professions" then
+    ns.PrintProfessions()
   elseif msg:match("^forget") then
     local name = msg:match("^forget%s+(.+)$")
     if not name then ns.Print("Usage: /crank forget <character name>"); return end
@@ -483,7 +501,8 @@ SlashCmdList.CRAFTRANK = ns.Safe(function(msg)
     ns.Print("/crank selftest - check the addon against this client (send the output if something fails)")
     ns.Print("/crank version - the installed version")
     ns.Print("/crank debug - check setup")
-    ns.Print("/crank chars - characters whose recipes are stored")
+    ns.Print("/crank professions - what the client reports about your professions (three routes) and what CraftRank made of it")
+    ns.Print("/crank chars - characters whose recipes are stored, with the professions read and when")
     ns.Print("/crank forget <name> - drop a stored character")
     ns.Print("/crank unhide - show every item hidden with Hide this item (row right-click menu)")
     ns.Print("/crank reset - forget this character's recipes")

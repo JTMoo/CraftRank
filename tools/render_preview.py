@@ -1450,6 +1450,15 @@ def s_level_max(L, ctx):
     return {"roots": ["CraftRankFrame"]}
 
 
+@state("leveling_empty", "Leveling tab when no profession was detected (and a character never read)")
+def s_level_empty(L, ctx):
+    L.execute(LEVEL_LUA + """GetProfessions = function() return end
+      NS.db.chars[NS.CharKey()].professions = {}
+      NS.db.chars["Bob-Realm"].professions = nil
+      SlashCmdList.CRAFTRANK("level"); RunTimers()""")
+    return {"roots": ["CraftRankFrame"]}
+
+
 @state("leveling_chat", "Print to chat of the plan (six lines at most)")
 def s_level_chat(L, ctx):
     L.execute(LEVEL_LUA + """SlashCmdList.CRAFTRANK("level"); RunTimers(); PRINTS = {}

@@ -89,7 +89,7 @@ local function readCooldown(recipeID, name, prev)
 end
 
 -- Stores one recipe of the open profession window. Returns true when it was saved.
-local function scanRecipe(recipeID, store, profName, skill)
+local function scanRecipe(recipeID, store, profName, skill, line)
   local info = C_TradeSkillUI.GetRecipeInfo(recipeID)
   if not info or info.isDummyRecipe or info.isRecraft then return false end
   local ok, schem = pcall(C_TradeSkillUI.GetRecipeSchematic, recipeID, false)
@@ -113,6 +113,7 @@ local function scanRecipe(recipeID, store, profName, skill)
   store[recipeID] = {
     name = info.name or ("Recipe " .. recipeID),
     profession = profName,
+    line = line, -- the classic skill line ID when the client's IDs could be mapped (the Leveling tab matches on it)
     output = schem.outputItemID,
     qtyMin = schem.quantityMin or 1,
     qtyMax = schem.quantityMax or 1,
@@ -139,6 +140,10 @@ function ns.ScanProfession()
   local profName = base and base.professionName
   if not profName or profName == "" then return end -- no profession window open
   local skill = base and type(base.skillLevel) == "number" and base.skillLevel > 0 and base.skillLevel or nil
+  local line
+  if ns.NormalizeLine then
+    for _, cand in ipairs({ base.professionID, base.parentProfessionID }) do line = line or ns.NormalizeLine(cand) end
+  end
   local store = ns.CharDB().recipes
   local ids = recipeIDs()
   local added, index = 0, 1
@@ -153,7 +158,7 @@ function ns.ScanProfession()
     if not now or now.professionName ~= profName then return end
     local last = math.min(#ids, index + CHUNK - 1)
     for i = index, last do
-      if scanRecipe(ids[i], store, profName, skill) then added = added + 1 end
+      if scanRecipe(ids[i], store, profName, skill, line) then added = added + 1 end
     end
     index = last + 1
     if index <= #ids then

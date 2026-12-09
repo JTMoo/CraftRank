@@ -142,9 +142,11 @@ local function checkProfessions(out)
   out(total > 0 and "PASS" or "FAIL", ("bundled recipes: %d in %d professions"):format(total, nl))
   local profs = ns.DetectProfessions()
   if not profs then
-    out("SKIP", "professions: GetProfessions / GetProfessionInfo missing, the bundled list cannot follow your professions")
+    out("SKIP", "professions: no profession API found (C_SkillInfo, GetProfessions), the bundled list cannot follow your professions")
     return
   end
+  local report = ns.ProfessionReport(false)
+  for _, line in ipairs(report) do out("PASS", "professions route: " .. line) end
   if #profs == 0 then
     out("PASS", "professions: none learned on this character")
   else
