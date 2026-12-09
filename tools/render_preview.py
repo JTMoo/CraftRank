@@ -1119,6 +1119,62 @@ def s_flips_empty(L, ctx):
     return {"roots": ["CraftRankFrame"]}
 
 
+AH_FRAME = r'''
+  AuctionHouseFrame = CreateFrame("Frame", "AuctionHouseFrame", UIParent)
+  AuctionHouseFrame:SetSize(800, 538)
+  AuctionHouseFrame:SetPoint("CENTER", UIParent, "CENTER", 0, 20)
+  AuctionHouseFrame.title = AuctionHouseFrame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+  AuctionHouseFrame.title:SetPoint("TOP", 0, -4)
+  AuctionHouseFrame.title:SetText("Auction House")
+  local prev
+  for i, name in ipairs({ "Buy", "Sell", "Auctions" }) do
+    local t = CreateFrame("Button", "AHPreviewTab" .. i, AuctionHouseFrame, "PanelTabButtonTemplate")
+    t:SetText(name)
+    if prev then t:SetPoint("LEFT", prev, "RIGHT", -15, 0) else t:SetPoint("BOTTOMLEFT", AuctionHouseFrame, "BOTTOMLEFT", 20, -28) end
+    prev = t
+    AuctionHouseFrame.AuctionsTab = t
+  end
+  function AuctionHouseFrame:SetDisplayMode() end
+  Fire("AUCTION_HOUSE_SHOW"); AuctionHouseFrame:Show(); RunTimers()
+  NS.AHTab.Ensure()
+  CraftRankAHTab._scripts.OnClick(CraftRankAHTab)
+'''
+
+
+@state("ah_tab", "Auction house CraftRank tab, before the first scan")
+def s_ah_tab(L, ctx):
+    L.execute(AH_FRAME)
+    return {"roots": ["AuctionHouseFrame"]}
+
+
+@state("ah_tab_scanning", "Auction house CraftRank tab while a scan reads the list")
+def s_ah_scanning(L, ctx):
+    L.execute(AH_FRAME + '''
+      NS.Market.Progress = function() return { state = "reading", read = 24000, total = 60000, frames = 12 } end
+      NS.Market.ButtonText = function() return "Scanning 40%" end
+      NS.AHTabUpdate()''')
+    return {"roots": ["AuctionHouseFrame"]}
+
+
+@state("ah_tab_done", "Auction house CraftRank tab after a scan, with a notice from a refused second scan")
+def s_ah_done(L, ctx):
+    L.execute(AH_FRAME + '''
+      NS.Market.Ingest({ [2320] = { n = 3, q = 40, ns = 2, low = 30, sellers = { A = 30, B = 10 } } }, { [2320] = true, [159] = true }, NS.Now() - 7200)
+      NS.Market.SetNotice("No answer from the auction house within 30 seconds. The game may limit how often a full scan is allowed. Try again in a few minutes.")
+      NS.AHTabUpdate()''')
+    return {"roots": ["AuctionHouseFrame"]}
+
+
+@state("flips_listed_hint", "Vendor flips: an item without any scan, tooltip says to scan with CraftRank (AH tab)")
+def s_flips_hint(L, ctx):
+    L.execute('''SlashCmdList.CRAFTRANK(""); CraftRankFrameTab2:Click(); RunTimers()
+      NS.Market.Data().snaps = {}; NS.Market.Invalidate(); NS.RefreshUI(true)
+      for _, f in ipairs(FindAll(function(x) return x.cells ~= nil and x.data ~= nil and x:IsShown() end, CraftRankFrame)) do
+        if f.data.itemID == 91402 then f._scripts.OnEnter(f) end
+      end''')
+    return {"roots": ["CraftRankFrame"], "tip": True}
+
+
 @state("options", "Options page")
 def s_options(L, ctx):
     # Blizzard's Settings window gives a canvas page its size and place; imitate that

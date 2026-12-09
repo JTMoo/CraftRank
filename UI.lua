@@ -101,6 +101,12 @@ local function stockText(d)
   return "|cffff8040(L)|r"
 end
 
+-- Grey line naming where the AH price comes from ("Price: CraftRank scan, 2h ago").
+local function addPriceSource(itemID)
+  local text = ns.Prices.SourceText(itemID)
+  if text then GameTooltip:AddLine(text, 0.6, 0.6, 0.6) end
+end
+
 local TOP_VENDORS = 3
 
 -- Compact like the craft tooltip: name, buy / AH / profit, listed and seen, the three nearest vendors, advice.
@@ -120,8 +126,9 @@ local function showFlipTooltip(row, d)
   if d.market then
     GameTooltip:AddDoubleLine("Listed " .. fmtCount(d.market.listed), seen or "", 1, 0.82, 0, 0.8, 0.8, 0.8)
   else
-    GameTooltip:AddDoubleLine("|cffb0b0b0No listing data|r", seen or "", 1, 0.82, 0, 0.8, 0.8, 0.8)
+    GameTooltip:AddDoubleLine("|cffb0b0b0Scan with CraftRank (AH tab)|r", seen or "", 1, 0.82, 0, 0.8, 0.8, 0.8)
   end
+  addPriceSource(d.itemID)
   -- vendors, nearest first (the list is already ordered by the vendor data layer)
   if d.common then
     -- a common item is named by its kind of vendor; the nearest vendor's name only shows in the click hint
@@ -151,7 +158,7 @@ end
 local function addMarketLine(d)
   local mi = d.market
   if not mi then
-    GameTooltip:AddLine("No listing data. Scan market at the AH.", 0.6, 0.6, 0.6)
+    GameTooltip:AddLine("No listing data. Scan with CraftRank (AH tab).", 0.6, 0.6, 0.6)
     return
   end
   local right, poor
@@ -246,6 +253,7 @@ local function showRowTooltip(row)
     GameTooltip:AddDoubleLine(("  %s%s x %s|r"):format(color, fmtCount(p.count), ns.ItemName(p.itemID)), ns.Money(p.unit * p.count), 1, 1, 1, 1, 1, 1)
   end
   addMarketLine(d)
+  if d.via == "AH" then addPriceSource(d.recipe.output) end
   GameTooltip:AddLine("Right-click: shopping list", 0.5, 0.5, 0.5)
   GameTooltip:Show()
 end
@@ -444,8 +452,8 @@ local function checklist(flips)
   end
 
   local src = ns.Prices.SourceName()
-  step(src ~= nil, src and ("Price addon found: " .. src)
-    or "Install Auctioneer (or Auctionator). CraftRank reads AH prices from it.")
+  step(src ~= nil, src and ("Prices from: " .. src)
+    or "Scan the AH with CraftRank: open the auction house, click its CraftRank tab, press Scan auction house. (Auctioneer or Auctionator work too.)")
 
   local items = flips and ns.VendorDB.AllItems() or ns.RecipeItems()
   if #items == 0 then items = ns.VendorDB.AllItems() end
@@ -455,8 +463,7 @@ local function checklist(flips)
     step(true, recipeBased and ("AH prices found for %d of %d items your recipes use"):format(priced, #items)
       or "AH prices available")
   else
-    step(false, src and "No AH prices yet. Scan the auction house with Auctioneer, then press Refresh."
-      or "No AH prices yet. This needs a price addon first.")
+    step(false, "No AH prices yet. Scan the auction house with CraftRank (its tab at the auction house), then press Refresh.")
   end
 
   if flips then
@@ -670,7 +677,7 @@ function refilter()
     return
   end
   emptyText:Hide()
-  local src = ns.Prices.SourceName() or "|cffff4040no price addon found|r"
+  local src = ns.Prices.SourceName() or "|cffff4040no prices yet|r"
   local parts = { ("%d %s"):format(#data, flips and "vendor items" or "crafts"), "prices: " .. src }
   local age = ns.Prices.Age()
   if age and ns.Prices.SourceName() then
@@ -688,11 +695,11 @@ function refilter()
   if (not flips and (s.minListed or 0) > 0) or (flips and (s.flipMinListed or 0) > 0) then
     local unknown = 0
     for _, r in ipairs(data) do if r.listed == nil then unknown = unknown + 1 end end
-    if unknown > 0 then parts[#parts + 1] = ("%d without listing data: Scan market at the AH"):format(unknown) end
+    if unknown > 0 then parts[#parts + 1] = ("%d without listing data: Scan with CraftRank (AH tab)"):format(unknown) end
   end
   do
     local st = ns.Market.Stats()
-    parts[#parts + 1] = st.last and ("market scan " .. ns.FormatAge(ns.Now() - st.last)) or "no market scan"
+    parts[#parts + 1] = st.last and ("market scan " .. ns.FormatAge(ns.Now() - st.last)) or "no scan yet (CraftRank tab at the AH)"
   end
   if missing > 0 then parts[#parts + 1] = ("%d need more materials"):format(missing) end
   if ns.lastScan and not flips then parts[#parts + 1] = "last scan " .. ns.lastScan end

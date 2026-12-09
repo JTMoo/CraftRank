@@ -158,8 +158,12 @@ local N_ENTRIES, N_PRICED = 60000, 3000
 local sellers = {}
 for i = 1, 800 do sellers[i] = "Seller" .. i end
 local REPL = {}
+local setList = {}
+for id in pairs(M.Relevant(true)) do setList[#setList + 1] = id end
+table.sort(setList)
+print(string.format("relevant set: %d items (%d bundled recipe outputs and reagents, recipe items and every vendor item)", #setList, #setList))
 for i = 1, N_ENTRIES do
-  local id = math.random() < 0.5 and (10000 + math.random(1, N_PRICED)) or (30000 + math.random(1, 20000))
+  local id = math.random() < 0.7 and setList[math.random(1, #setList)] or (30000000 + math.random(1, 20000))
   REPL[i] = { "n", 1, math.random(1, 20), 1, true, 1, "", 0, 0, math.random(100, 90000), 0, nil, nil, sellers[math.random(1, 800)], "x", 0, id, true }
 end
 C_AuctionHouse = {
@@ -181,7 +185,7 @@ local function runFrames()
 end
 line("  Market.Relevant(force)", ms(function() M.Relevant(true) end, 3))
 local realRefresh = NS.RefreshUI
-for round = 1, 2 do
+for round = 1, 6 do
   NS.Market.CHUNK = 2500
   SERVERTIME = 1000000 + round * 6 * 3600
   NS.RefreshUI = function() end -- the ranking refresh after a scan is timed separately
@@ -194,8 +198,21 @@ NS.RefreshUI = realRefresh
 line("RefreshUI after a scan (ranking, as its own frame)", ms(function() NS.RefreshUI() end, 3))
 line("Rank with market data", ms(function() NS.Rank() end, 3))
 local snaps = M.Data().snaps
-local bytes = 0
-for _, sn in ipairs(snaps) do for _, e in pairs(sn.items) do bytes = bytes + 30 end end
-print(string.format("stored market numbers: %d snapshots, about %d KB of saved data", #snaps, math.floor(bytes / 1024)))
+-- SavedVariables size: serialize like the client does (key = value, nested tables), count the bytes
+local function size(v)
+  local t = type(v)
+  if t == "table" then
+    local n = 2
+    for k, x in pairs(v) do n = n + size(k) + 1 + size(x) + 1 end
+    return n
+  elseif t == "string" then return #v + 2
+  else return #tostring(v) end
+end
+local m = M.Data()
+print(string.format("saved data after 6 scans of 60k entries: market %d KB (snapshots %d KB, sellers %d KB, prices+history %d KB, times %d KB), whole CraftRankDB %d KB",
+  size(m) // 1024, size(m.snaps) // 1024, size(m.sellers) // 1024, size(m.px) // 1024, size(m.pt) // 1024, size(CraftRankDB) // 1024))
+local px, hist = 0, 0
+for _, e in pairs(m.px) do px = px + 1; hist = hist + #e.h // 2 end
+print(string.format("%d snapshots, last has %d items, %d priced items, %d history points", #snaps, M.Stats().items, px, hist))
 ''')
 print("\n".join(L.eval("PRINTS").values()))

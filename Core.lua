@@ -31,6 +31,7 @@ local defaults = {
     flipContinent = false, -- Vendor flips tab: only vendors on your continent
     flipMinProfit = 0,     -- Vendor flips tab: hide flips earning less than this many copper each (0 = off)
     flipMinListed = 0,     -- Vendor flips tab: hide flips with fewer than this many listed on the AH (0 = off; no data = shown)
+    preferScan = false, -- price source: false = a price addon first (Auctioneer, Auctionator), true = CraftRank's own scan first
     announceFlips = true,
     matsInBags = false, -- only crafts you can make once from bags and bank
     hideRare = false,  -- hide items the price source has seen fewer than minSeen times
@@ -279,8 +280,8 @@ local function debug()
   ns.Print(("%d vendor items from your own visits"):format(vi))
   if ns.Market then
     local st = ns.Market.Stats()
-    ns.Print(("Market: %d scans, last %s, %d items in it, sales records for %d items; mail subjects %s"):format(
-      st.snapshots, st.last and ns.FormatAge(ns.Now() - st.last) or "never", st.items, st.sales,
+    ns.Print(("Market: %d scans, last %s, %d of %d tracked items listed in it, prices for %d items, sales records for %d items; mail subjects %s"):format(
+      st.snapshots, st.last and ns.FormatAge(ns.Now() - st.last) or "never", st.items, st.tracked, st.priced, st.sales,
       ns.Market.MailFormats() and "known" or "|cffff4040missing|r"))
   end
   ns.Print(("Bundled vendor data: %s, TylesserData: %s"):format(ns.vendorDB and ns.vendorDB.built or "missing",
@@ -349,8 +350,19 @@ SlashCmdList.CRAFTRANK = ns.Safe(function(msg)
   elseif msg == "market" then
     local st = ns.Market and ns.Market.Stats()
     if not st then return end
-    ns.Print(("Market data: %d scans, %s, %d items in the last scan, sales records for %d items."):format(
-      st.snapshots, st.last and ("last " .. ns.FormatAge(ns.Now() - st.last)) or "never scanned", st.items, st.sales))
+    ns.Print(("Market data: %d scans, %s, %d of %d tracked items listed in the last scan, prices for %d items, sales records for %d items."):format(
+      st.snapshots, st.last and ("last " .. ns.FormatAge(ns.Now() - st.last)) or "never scanned (open the auction house, CraftRank tab)",
+      st.items, st.tracked, st.priced, st.sales))
+  elseif msg:match("^source") then
+    -- /crank source scan|addon: which prices come first
+    local arg, s = msg:match("^source%s+(%a+)"), ns.db.settings
+    if arg == "scan" or arg == "addon" then
+      s.preferScan = arg == "scan"
+      ns.Prices.ClearCache()
+      if ns.SettingsChanged then ns.SettingsChanged() end
+    end
+    ns.Print(("Prices: %s first. Sources found: %s. /crank source scan|addon changes it."):format(
+      s.preferScan and "CraftRank scan" or "a price addon", ns.Prices.SourceName() or "none"))
   elseif msg:match("^unlearned") then
     -- /crank unlearned: on or off; /crank unlearned mine|all: whose professions the unlearned recipes come from
     local s, arg = ns.db.settings, msg:match("^unlearned%s+(%a+)")
@@ -436,8 +448,9 @@ SlashCmdList.CRAFTRANK = ns.Safe(function(msg)
     ns.Print("/crank pin <n> - map pin on the vendor of flip n")
     ns.Print("/crank minseen <n> - what counts as rarely seen on the AH")
     ns.Print("/crank minlisted <n> - hide crafts with fewer than n listed on the AH (0 = off)")
-    ns.Print("/crank scanmarket - read the whole auction house list (auction house open) for volume and sales estimates")
+    ns.Print("/crank scanmarket - scan the whole auction house (auction house open): listed counts, sales estimates and CraftRank's own prices")
     ns.Print("/crank market - what the market data holds (scanmarket clear forgets it)")
+    ns.Print("/crank source scan|addon - which prices come first: CraftRank's own scan or Auctioneer/Auctionator")
     ns.Print("/crank unlearned [mine|all] - show recipes you have not learned, from your professions or all")
     ns.Print("/crank tooltip - toggle the CraftRank lines on item tooltips")
     ns.Print("/crank cooldown - toggle the login note for ready cooldown crafts")

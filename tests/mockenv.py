@@ -110,7 +110,7 @@ def load(pre=None):
     ''')
     if pre:
         L.execute(pre)
-    FILES = ["Core.lua","Data/Vendors.lua","Data/VendorKinds.lua","Data/Recipes.lua","VendorDB.lua","Prices.lua","Recipes.lua","Bundled.lua","Market.lua","Calc.lua","AuctionHouse.lua","ShopUI.lua","Tooltip.lua","Options.lua","UI.lua","Minimap.lua","SelfTest.lua"]
+    FILES = ["Core.lua","Data/Vendors.lua","Data/VendorKinds.lua","Data/Recipes.lua","VendorDB.lua","Prices.lua","Recipes.lua","Bundled.lua","Market.lua","Calc.lua","AuctionHouse.lua","AHTab.lua","ShopUI.lua","Tooltip.lua","Options.lua","UI.lua","Minimap.lua","SelfTest.lua"]
     for f in FILES:
         src = open(os.path.join(ROOT, f)).read()
         L.execute("NS = NS or {}; local src, name = ...; local fn = assert(load(src, \"@\" .. name)); fn('CraftRank', NS)", src, f)

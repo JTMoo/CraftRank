@@ -1,12 +1,12 @@
 # CraftRank
 
-Ranks every craft your character knows by profit, using Auctioneer prices,
+Ranks every craft your character knows by profit, using prices from its own auction house scan (or Auctioneer / Auctionator),
 and finds vendor items that sell for more on the auction house.
 For each reagent it picks the cheapest source: auction house, vendor, or crafting it yourself (sub-crafts, up to 4 levels deep).
 
 ## Quick start
 
-1. Copy the `CraftRank` folder into `World of Warcraft\_forever_\Interface\AddOns\` and scan the auction house with Auctioneer.
+1. Copy the `CraftRank` folder into `World of Warcraft\_forever_\Interface\AddOns\`. Open the auction house, click the **CraftRank** tab next to Auctions and press **Scan auction house**. (Auctioneer or Auctionator are optional.)
 2. Open each of your profession windows once (CraftRank reads the recipes).
 3. Type `/crank` (or click the minimap coin). Right-click a craft for its shopping list.
 
@@ -14,7 +14,7 @@ The first time you open the window, a quick-start strip above it shows these ste
 
 ## Use
 
-Two tabs below the window switch between **Crafts** and **Vendor flips**; the selected tab is remembered. If the list is empty, the window shows a checklist (price addon found, AH prices available, recipes stored, or vendor data on the flips tab) with what is done and what to do next.
+Two tabs below the window switch between **Crafts** and **Vendor flips**; the selected tab is remembered. If the list is empty, the window shows a checklist (prices found, AH prices available, recipes stored, or vendor data on the flips tab) with what is done and what to do next.
 Vendor data is bundled, so flips and vendor material costs work without visiting anyone.
 When you open a vendor that sells something worth flipping, a short note appears in chat.
 
@@ -26,7 +26,7 @@ In the window:
 - **Right-click a craft** to open the shopping list (see below).
 - The scroll bar or the mouse wheel moves through long lists.
 - **Mats in bags** keeps only crafts you can make once from your bags and bank (sub-crafts and owned intermediates count).
-- The status line shows how old the AH prices are ("2 days ago", orange after 2 days). Auctioneer does not say when it scanned, so CraftRank compares the prices of up to 300 relevant items whenever the auction house closes and when you log in, and notes the time they changed. Right after install it counts from the first look.
+- The status line shows how old the AH prices are ("2 days ago", orange after 2 days). With CraftRank's own prices that is the time of its last scan. Auctioneer does not say when it scanned, so CraftRank compares the prices of up to 300 relevant items whenever the auction house closes and when you log in, and notes the time they changed. Right after install it counts from the first look.
 - An orange **?** next to the Seen count marks an AH price over 10 times the vendor sell price with few sightings. Often a single overpriced listing; hover for the note.
 
 ## Item tooltips
@@ -47,17 +47,36 @@ The list shows **all professions and all crafts by default**: **Include unlearne
 - Hover a recipe item (Pattern, Plans, Formula, Recipe...) to see "Teaches: <craft>, profit <x> per craft" and whether one of your characters already knows it.
 - The recipe item for each craft comes from `Data/Recipes.lua` (about 880 crafts; the rest of the recipes have no known item) and the trainer costs from what Forever players saw (about 250 crafts). Matching by craft name only works on an English client; the spell-ID matches work everywhere. This works for every bundled craft, with or without Include unlearned. A sub-craft in the tree is always one you know.
 
+## Scanning the auction house (CraftRank tab)
+
+CraftRank needs its own scan. If you used Auctioneer's page-by-page scan, CraftRank does not read it: its Listed column and its own prices come from the scan below.
+
+Open the auction house: a **CraftRank** tab appears after the Blizzard tabs (Buy, Sell, Auctions). Click it for the scan page: a big **Scan auction house** button (a click is what lets the game send the list; CraftRank never scans by itself and never buys, bids or posts), a progress bar (entries read out of the total, then "Storing prices"), when the last scan was and how many of the items you use were on the auction house, and an **Open CraftRank** button. Any Blizzard tab brings the normal auction house back. The old **Scan market** button in the main window and `/crank scanmarket` do the same thing.
+
+The game decides how often it hands over the full list. The docs do not say how often, so CraftRank only reports what it sees: if the game refuses the request or sends nothing within 30 seconds, the page says so ("No answer from the auction house within 30 seconds. The game may limit how often a full scan is allowed") and you can try again later.
+
+**How the tab is attached** (for the curious, and to see why taint is unlikely): the tab is a separate button placed after the last Blizzard tab, and its page is a plain frame over the window's content. CraftRank does not add anything to Blizzard's `AuctionHouseFrame.Tabs` or its display modes. A Blizzard tab hides our page again through a post-hook (`hooksecurefunc` on `SetDisplayMode`), which runs after Blizzard's own code. If the tab template is missing, a plain button under the window opens the same page.
+
 ## Market volume: will it sell?
 
-A high profit means little if nobody buys. Open the auction house and click **Scan market** (bottom of the main window) or type `/crank scanmarket`. CraftRank asks the game for the whole auction list once (only when you click; it never buys or bids) and keeps, for the materials and crafts you use and your profitable vendor flips: how many are listed, by how many sellers, and the lowest buyout. A full scan that another addon (Auctioneer) starts while the house is open is read too. Searching an item also records how many are listed. The game may allow a full scan only once in a while; if it does not answer within 30 seconds, CraftRank says so.
+A high profit means little if nobody buys. One scan keeps, for everything CraftRank might need (the outputs and reagents of all recipes it ranks, including the bundled unlearned ones, the items teaching them, and every vendor item): how many are listed, by how many sellers, the lowest buyout, and the prices below. A full scan that another addon (Auctioneer) starts while the house is open is read too. Searching an item also records how many are listed.
 
-- **Listed** column: how many of the item are listed on the auction house, from the latest market scan (or a newer search of that item). `?` without data. Click the header to sort by it (rows without data stay last). More listed usually means more people want it.
-- **Min listed** box (main window, options page, or `/crank minlisted <n>`; default 100, 0 turns it off): crafts with fewer than that many listed are hidden. Crafts without listing data are never hidden, so the list is not empty before your first scan; the status line says how many have no data ("12 without listing data: Scan market at the AH"). The Crafts tab only; the Vendor flips tab has its own Min listed. The Seen column stays: it comes from the price addon and works without a scan.
+- **Listed** column: how many of the item are listed on the auction house, from the latest scan (or a newer search of that item). A scan reads the whole list, so an item that was not on it counts as **0 listed**. `?` only means no scan yet (the empty state says "Scan with CraftRank (AH tab)"). Click the header to sort by it. More listed usually means more people want it.
+- **Min listed** box (main window, options page, or `/crank minlisted <n>`; default 100, 0 turns it off): crafts with fewer than that many listed are hidden, including those with 0 listed. Before your first scan nothing is hidden, so the list is not empty; the status line says how many have no data. The Crafts tab only; the Vendor flips tab has its own Min listed. The Seen column stays: it comes from the price addon and works without a scan.
 - **Your own sell-through**: when you open your mailbox, CraftRank reads auction invoices (sold) and expired auction mails, once each, and keeps the counts per item for your characters on the realm. The row tooltip says "Listed 240 | you sold 3/8". With at least 5 items sold or expired and under 30% sold, a red `!` marks the Listed cell. Sold items are recognised by name among the items CraftRank tracks; expired ones by the item in the mail. This needs the game's own mail subject texts; `/crank selftest` says if they are missing.
 
-**Sales per day is only an info line.** The row tooltip and the item tooltip show "~4/day" on the Listed line (when you have no sales of your own). It is a guess: the auction house shows no sales history, so CraftRank compares two scans and counts what each seller lost (new listings are ignored). Auctions also leave by expiring or being cancelled, so only 70% counts, one seller counts at most 100 items per pair of scans, and only scans 1 to 48 hours apart are used. It is the total over the last 14 scans per realm divided by the hours they cover; with fewer than two scans there is no number. It does not affect the ranking or any filter.
+**Sales per day is only an info line.** The row tooltip and the item tooltip show "~4/day" on the Listed line (when you have no sales of your own). It is a guess: the auction house shows no sales history, so CraftRank compares two scans and counts what each seller lost (new listings are ignored). Auctions also leave by expiring or being cancelled, so only 70% counts, one seller counts at most 100 items per pair of scans, and only scans 1 to 48 hours apart are used. It is the total over the last 10 scans per realm divided by the hours they cover; with fewer than two scans there is no number. It does not affect the ranking or any filter.
 
-- `/crank market` shows what is stored, `/crank scanmarket clear` forgets this realm's market data. The saved data is small: 14 scans of only the items you use, about 5 numbers per item and scan.
+- `/crank market` shows what is stored, `/crank scanmarket clear` forgets this realm's market data.
+
+## Prices from the scan
+
+The same scan gives CraftRank its own prices, source **CraftRank scan**, so Auctioneer is optional. Per item and scan it computes the lowest buyout per unit and a **market price**: listings under 40% of the lower quartile price are treated as mistakes and dropped (a 1c bait listing, an unfinished stack), then the median of the cheapest 15% of the units is taken (a single bargain does not set the price and a dear tail does not either). Listings without a buyout are ignored. It keeps the last 6 scans of that price per item and a **smoothed** value (65% the new scan, 35% the old one; a new price more than 2.5 times above or below the old one replaces it at once). The smoothed value is the price CraftRank uses. A price older than 14 days is no longer used.
+
+- **Which source comes first**: by default a price addon (Auctioneer, then Auctionator), and the scan fills in what it does not know. Tick **Prices: CraftRank's own scan first** on the options page or type `/crank source scan` to put the scan first (`/crank source addon` goes back). With no price addon installed the scan is used automatically.
+- The row tooltip names the source ("Price: CraftRank scan, 2h ago" or "Price: Auctioneer (AucAdvanced API)"). The price age in the status line is the scan time when the scan is the first source.
+- The CraftRank scan has no "seen" count, so the Seen column shows a dash for its prices and the risky marker does not apply to them.
+- Saved data: the scan keeps one entry per listed item and scan (items that were not listed are not stored, they read as 0), 10 scans, the sellers of the last scan and the price history. On a busy realm with a 60,000 entry list and every bundled recipe tracked (about 3,700 items) that is roughly 1.5 MB of SavedVariables with 10 scans; `/crank scanmarket clear` empties it.
 
 ## Alts
 
@@ -107,7 +126,8 @@ Auctioneer's market value says little about items it rarely saw. The Seen column
 - `/crank tooltip` and `/crank cooldown` turn the item tooltip lines and the login cooldown note on or off
 - `/crank minseen 10` what counts as rarely seen (fewer sightings than this)
 - `/crank minlisted 100` hide crafts with fewer than 100 listed (0 = off)
-- `/crank scanmarket` read the whole auction house list (auction house open), `/crank market` what is stored, `/crank scanmarket clear` forget it
+- `/crank scanmarket` scan the whole auction house (auction house open; the same as the CraftRank tab's button), `/crank market` what is stored, `/crank scanmarket clear` forget it
+- `/crank source scan|addon` which prices come first: CraftRank's own scan or Auctioneer / Auctionator
 - `/crank announce` turn the vendor chat note on or off
 - `/crank debug` check client version, APIs, price source and the raw Auctioneer values
 - `/crank reset` forget this character's recipes
@@ -115,14 +135,15 @@ Auctioneer's market value says little about items it rarely saw. The Seen column
 ## Troubleshooting
 
 - **First, run `/crank selftest`.** It checks the price source, the Auctioneer return values, the windows and templates, the tooltip hook, the options page, the map pin API and (with a profession window open) the recipe data, and prints PASS or FAIL per line. If anything fails, send the output to the developer.
-- **No prices** ("No AH prices yet", or a red "no price addon found"): install and scan with Auctioneer (Auctionator also works), then press Refresh. `/crank debug` shows which price source was found and the raw values it returns.
+- **No prices** ("No AH prices yet", or a red "no prices yet"): open the auction house, click the CraftRank tab and press Scan auction house, then press Refresh (Auctioneer or Auctionator also work). `/crank debug` shows which price source was found and the raw values it returns.
+- **Listed shows "?"**: there is no CraftRank scan yet (Auctioneer's own scan is not read). After a scan an item that is not on the auction house shows 0.
 - **No recipes**: open each profession window once on every character, and wait a second. `/crank chars` shows what is stored and when it was read. Linked, guild and NPC crafting windows are ignored.
 - **Errors**: CraftRank catches its own errors so the default UI keeps working and tells you once per session ("CraftRank hit an error, /crank errors shows details"). `/crank errors` lists the last 20 with a short stack. Please report them with the output of `/crank debug`.
 - **Odd numbers**: check how old the prices are in the status line, and the Seen count. `/crank debug` prints the raw Auctioneer values for one item.
 
 ## How profit is calculated
 
-- Cost: sum of reagents, each at its cheapest source (AH market value, vendor price, or own craft cost).
+- Cost: sum of reagents, each at its cheapest source (AH market value from the price source, vendor price, or own craft cost).
 - Sale: AH market value minus 5% AH cut, times the average yield. If a vendor pays more, the vendor price is used (marked `V`).
 - Optional and finishing reagents are ignored. Recipes with no output item (enchants) are skipped.
 

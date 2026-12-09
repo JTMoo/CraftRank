@@ -9,7 +9,7 @@ local function typeName(v) return v == nil and "nil" or type(v) end
 
 local function checkPriceSource(out)
   local src = ns.Prices.SourceName()
-  if not src then out("FAIL", "price source: no price addon found (Auctioneer or Auctionator)"); return end
+  if not src then out("FAIL", "price source: no prices yet (scan the auction house with CraftRank, CraftRank tab at the AH, or install Auctioneer or Auctionator)"); return end
   ns.Prices.ClearCache()
   for _, id in ipairs(COMMON) do
     local p = ns.Prices.AH(id)
@@ -179,10 +179,20 @@ local function checkMarket(out)
   end
   local st = M.Stats()
   if st.last then
-    out("PASS", ("market data: %d scans, last %s, %d items in it, sales records for %d items"):format(
-      st.snapshots, ns.FormatAge(ns.Now() - st.last), st.items, st.sales))
+    out("PASS", ("market data: %d scans, last %s, %d of %d tracked items listed in it, prices for %d items, sales records for %d items"):format(
+      st.snapshots, ns.FormatAge(ns.Now() - st.last), st.items, st.tracked, st.priced, st.sales))
   else
-    out("SKIP", "market data: no scan yet (open the auction house and click Scan market)")
+    out("SKIP", "market data: no scan yet (open the auction house, CraftRank tab, Scan auction house)")
+  end
+  if ns.AHTab then
+    if not AuctionHouseFrame then
+      out("SKIP", "AH tab: the auction house window is not loaded yet (open the auction house once, then run this again)")
+    elseif ns.AHTab.Tab() and ns.AHTab.Page() then
+      local t = ns.AHTab.Tab()
+      out("PASS", ("AH tab: CraftRank %s exists (%s)"):format(t.panelTab and "tab" or "button", t.panelTab and "PanelTabButtonTemplate" or "plain button, the template was not available"))
+    else
+      out("FAIL", "AH tab: AuctionHouseFrame exists but the CraftRank tab was not created (/crank errors)")
+    end
   end
   if M.MailFormats() then
     out("PASS", "mail: auction mail subject formats known, sold and expired auctions are read when you open the mailbox")
