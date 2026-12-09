@@ -897,7 +897,7 @@ function build()
   emptyText:Hide()
 
   -- Quick-start strip, attached above the window.
-  local help = CreateFrame("Frame", nil, frame)
+  local help = CreateFrame("Frame", "CraftRankHelpStrip", frame)
   help:SetPoint("BOTTOMLEFT", frame, "TOPLEFT", 0, 2)
   help:SetPoint("BOTTOMRIGHT", frame, "TOPRIGHT", 0, 2)
   help:SetHeight(112)

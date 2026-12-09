@@ -88,8 +88,26 @@ widgetMethods.SetPoint = function(f, ...) table.insert(f._points, { ... }) end
 widgetMethods.GetPoint = function(f) local p = f._points[#f._points]; if p then return table.unpack(p, 1, 5) end end
 widgetMethods.ClearAllPoints = function(f) f._points = {} end
 widgetMethods.GetStringWidth = function(f) return #f._text * 6 end
-widgetMethods.CreateFontString = function(f, name) return new("FontString", name, f) end
-widgetMethods.CreateTexture = function(f, name) return new("Texture", name, f) end
+widgetMethods.CreateFontString = function(f, name, layer, template)
+  local fs = new("FontString", name, f); fs._layer, fs._font = layer, template; return fs
+end
+widgetMethods.CreateTexture = function(f, name, layer, template)
+  local t = new("Texture", name, f); t._layer = layer; return t
+end
+-- Layout facts the preview renderer (tools/render_preview.py) reads; the tests never look at them.
+widgetMethods.SetAllPoints = function(f, rel) f._allPoints = rel or true end
+widgetMethods.SetFrameStrata = function(f, v) f._strata = v end
+widgetMethods.SetFrameLevel = function(f, v) f._level = v end
+widgetMethods.SetFontObject = function(f, v) f._font = v end
+widgetMethods.SetJustifyH = function(f, v) f._justifyH = v end
+widgetMethods.SetJustifyV = function(f, v) f._justifyV = v end
+widgetMethods.SetWordWrap = function(f, v) f._wrap = v end
+widgetMethods.SetTextColor = function(f, r, g, b, a) f._textColor = { r, g, b, a } end
+widgetMethods.SetColorTexture = function(f, r, g, b, a) f._color = { r, g, b, a } end
+widgetMethods.SetTexture = function(f, v) f._texture = v end
+widgetMethods.SetAtlas = function(f, v) f._atlas = v end
+widgetMethods.SetVertexColor = function(f, r, g, b, a) f._vertex = { r, g, b, a } end
+widgetMethods.SetAlpha = function(f, v) f._alpha = v end
 widgetMethods.HasFocus = function() return false end
 widgetMethods.SetEnabled = function(f, e) f._enabled = e end
 widgetMethods.Enable = function(f) f._enabled = true end

@@ -148,6 +148,10 @@ Prices from layers 2 and 3 are base prices. With reputation you pay 5 to 20% les
 
 To refresh the snapshot, run `tools/make_vendor_data.py` with the cMaNGOS classic-db dump and a TylesserData folder (see the script header). `tools/make_recipe_data.py` does the same for `Data/Recipes.lua` (recipe items and trainer costs).
 
+## Development: UI preview
+
+`python3 tools/render_preview.py` renders the main window, shopping list, tooltips, options and chat output from sample data into `previews/<branch>/` (HTML plus PNG, needs Python with Pillow and lupa, and Node with Playwright). It is an approximation for spotting layout problems such as clipped or overlapping text: there is no Blizzard art and the font is a stand-in, so real widths differ a little. Check the game for the final look.
+
 ## Credits and licenses
 
 - Vendor and recipe item data: [cMaNGOS classic-db](https://github.com/cmangos/classic-db), GPL v3 (`licenses/classic-db-LICENSE.md`).
