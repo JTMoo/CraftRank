@@ -1,2 +1,142 @@
 # CraftRank
-Wow forever crafting addon 
+
+Ranks every craft your character knows by profit, using Auctioneer prices,
+and finds vendor items that sell for more on the auction house.
+For each reagent it picks the cheapest source: auction house, vendor, or crafting it yourself (sub-crafts, up to 4 levels deep).
+
+## Quick start
+
+1. Copy the `CraftRank` folder into `World of Warcraft\_forever_\Interface\AddOns\` and scan the auction house with Auctioneer.
+2. Open each of your profession windows once (CraftRank reads the recipes).
+3. Type `/crank` (or click the minimap coin). Right-click a craft for its shopping list.
+
+The first time you open the window, a quick-start strip above it shows these steps with live Done / To do marks. Click "Got it" to close it for good; `/crank help` shows it again.
+
+## Use
+
+The "Show" button switches between Crafts and Vendor flips. If the list is empty, the window shows a checklist (price addon found, AH prices available, recipes stored) with what is done and what to do next.
+Vendor data is bundled, so flips and vendor material costs work without visiting anyone.
+When you open a vendor that sells something worth flipping, a short note appears in chat.
+
+In the window:
+
+- Click a column header to sort by it, click again to reverse (A to Z first for text, high to low first for numbers). The choice is remembered.
+- The search box filters by item name, the profession dropdown (Crafts) by profession.
+- Hover a row to see the full material tree with the source and cost of each part. Shift-click links the item.
+- **Right-click a craft** to open the shopping list (see below).
+- The scroll bar or the mouse wheel moves through long lists.
+- **Mats in bags** keeps only crafts you can make once from your bags and bank (sub-crafts and owned intermediates count).
+- The status line shows how old the AH prices are ("2 days ago", orange after 2 days). Auctioneer does not say when it scanned, so CraftRank compares the prices of up to 300 relevant items whenever the auction house closes and when you log in, and notes the time they changed. Right after install it counts from the first look.
+- An orange **?** next to the Seen count marks an AH price over 10 times the vendor sell price with few sightings. Often a single overpriced listing; hover for the note.
+
+## Item tooltips
+
+Hover any item (bags, AH, merchants, chat links) and CraftRank adds up to five lines: what it costs to craft and what it sells for after the AH cut (naming the alt who can craft it), the nearest vendor and price, and the profit if it is a vendor flip. For a material you own, one more line reads **Best use: <craft> (+profit)**: the profitable craft that gains the most from it compared with selling it on the AH (per craft). It uses the last ranking only (login, or the last time the window refreshed), never ranks on hover, and is skipped when that ranking is over an hour old. Turn the lines off in the options or with `/crank tooltip`. The numbers are cached for two minutes, and dropped when you scan a profession, visit a vendor or change a setting.
+
+## Recipes you have not learned
+
+Tick **Include unlearned** to rank crafts you could learn (marked `*`). No profession window is needed: about 2300 crafts ship with the addon (`Data/Recipes.lua`: Leatherworking, Blacksmithing, Tailoring, Engineering, Cooking, First Aid and a few more; Enchanting is listed but enchants make no item, so they cannot be priced). CraftRank reads your professions at login (by skill line ID, so it works in every client language) and ranks the bundled recipes of your professions that nobody has learned. With alts on, their professions count too and the profession column says whose it is, e.g. "Tailoring (Bob)".
+
+- **Unlearned: all professions** (options page, or `/crank unlearned all`; `/crank unlearned mine` goes back, `/crank unlearned` toggles Include unlearned): also list crafts of professions none of your characters has.
+- The star is green when a character of yours already has the skill to learn the craft, red when not. The tooltip says "Needs Tailoring 125, you have 110". About 900 crafts have the exact learn skill from the data, 18 an estimate ("about") and the rest none, so those only show the profession.
+- What you know is found with `C_SpellBook.IsSpellKnown` at login, so known crafts rank before you open any window. A window scan, when you have one, wins over the bundled data (real reagents and counts). Alchemy and Herbalism are not in the bundled data: they rank once you open the window.
+- Names: the bundled names are English. The list and the shopping list use the client's own name of the item the craft makes, when it has it.
+
+- The craft's tooltip in the main list shows where to get the recipe (the same text the profession window shows: vendor, drop, trainer, quest), the recipe cost, and "Pays off after N crafts". The recipe cost is the cheapest of: the recipe item at a vendor (limited stock is flagged), on the auction house (marked when rarely seen) or from a trainer. Drops and quests have no price. The cost is never subtracted from the profit in the list.
+- The shopping list gets a **Learn first** group at the top. An auction house recipe has the same Search button as the other AH lines (and Search next starts with it). A vendor recipe joins that vendor's stop, so Pin route covers it. A trainer recipe shows the cost and "Any <profession> trainer". The totals show "Recipe (not in the profit)" with the payoff, and Print to chat includes it. If the recipe item is already in your bags the line is checked off.
+- Hover a recipe item (Pattern, Plans, Formula, Recipe...) to see "Teaches: <craft>, profit <x> per craft" and whether one of your characters already knows it.
+- The recipe item for each craft comes from `Data/Recipes.lua` (about 880 crafts; the rest of the recipes have no known item) and the trainer costs from what Forever players saw (about 250 crafts). Matching by craft name only works on an English client; the spell-ID matches work everywhere. This works for every bundled craft, with or without Include unlearned. A sub-craft in the tree is always one you know.
+
+## Alts
+
+With "Use alts' recipes" (on by default) the ranking and the sub-crafts also use the recipes of every other character on the same realm that has opened its professions with CraftRank installed. The Profession column then shows e.g. "Tailoring (Alt)", and the tooltips and shopping list say who crafts it. `/crank chars` lists the stored characters, `/crank forget <name>` drops one.
+
+## Cooldown crafts
+
+Crafts with a cooldown (transmutes, Mooncloth, ...) get a clock in the list. The tooltip says "ready" or "ready in 3h 20m". The game only reports a cooldown while it is running, so a cooldown craft is recognised once you have seen it on cooldown (or by its English name, for the common ones; those are shown as cooldown crafts without a ready time). At login, one chat line names the best cooldown craft of the logged-in character that is ready and profitable (`/crank cooldown` turns it off). The ranking value is unchanged: profit per craft.
+
+## Options
+
+Esc > Options > AddOns > CraftRank, or `/crank options`: minimap button, vendor chat note, login cooldown note, tooltip lines, alts, hide rarely seen with its count, Mats in bags, sub-craft depth. The checkboxes in the main window stay in sync. The window remembers its position.
+
+## Shopping list
+
+Right-click a craft row. A panel opens next to the window:
+
+- Set the number of crafts (type it or use + and -).
+- It uses the same cheapest-source plan as the ranking, decided per sub-craft: an intermediate that is cheaper on the AH is listed as an AH purchase (its own materials are not), otherwise it is crafted and its materials are listed (rounded up to whole batches).
+- The list is grouped by where to go: **Auction house**, then one group per **vendor** (name, zone), then **Craft first** (deepest sub-craft first, so ingredients come before the things made from them), then **Already in your bags**.
+- Per material: needed, already owned (bags and bank, the bank only counts what the game has cached from your last visit), still to buy and the cost.
+- Totals: what is still to buy, all materials at market price, what the crafts sell for after the AH cut, and the expected profit (owned materials are not treated as free).
+- The quantity is remembered per recipe. Escape closes the list first, the window on the next press.
+- A vendor that sells several of the items you need gets one group, so you make one stop for them (the vendor covering the most items wins, then the nearest; the other faction's vendors are only used when nobody else sells it).
+- **Pin route** (top right of the panel) pins the nearest vendor stop and prints the planned order to chat once. Open that vendor, or click again (the button then reads "Next stop"), and the next stop is pinned.
+- Vendor groups are ordered by distance from you ("~350 yd"), your faction first, other continents last with the continent name. Distances need your map position, so they are missing inside instances.
+- Click a vendor header or any item under it to put a map pin on that vendor. Shift-click links the item.
+- "Print to chat" writes the same groups, in the same order, to your chat window.
+
+### At the auction house
+
+While the auction house is open (Buy tab), each line in the Auction house group shows "Search". Click a line to put the item's name in the AH search box and run the search, or press **Search next** to step through the lines still to buy. A line turns into a green check once your bags (and bank) hold enough, and Search next skips it. CraftRank only searches when you click: it never buys or bids, and the AH search finds every item whose name contains the text (the browse query has no exact match). Opening the AH shortly after using a shopping list prints a one-line reminder. In the Vendor flips list, right-click a flip while the AH is open to search it and check the live price before you buy at the vendor.
+
+## How reliable is the price?
+
+Auctioneer's market value says little about items it rarely saw. The Seen column shows how many times the price source saw the item (a dash means the source gives no count, for example Auctionator). The count is the second value returned by `AucAdvanced.API.GetMarketValue`; this is assumed, so run `/crank debug` in game, which prints the raw values for one item, and check that #2 looks like a sighting count. Counts under the limit are orange. Tick "Hide rarely seen" to hide them (items with an unknown count are never hidden). The default limit is 5, change it with `/crank minseen <n>`.
+
+## Commands
+
+- `/crank` toggle the window, `/crank help` list the commands and show the quick-start strip again
+- `/crank top 10` print the top 10 crafts to chat
+- `/crank flips 10` print the top 10 vendor flips to chat
+- `/crank pin 3` map pin on the vendor of flip 3 from that list
+- `/crank minimap` show or hide the minimap button (drag it to move it)
+- `/crank options` open the options page
+- `/crank chars` list stored characters with their recipe counts and when each profession was last read (orange after 14 days), `/crank forget <name>` drops one
+- `/crank selftest` check the addon against this client, `/crank errors` show the last errors CraftRank caught, `/crank errors clear` wipes them
+- `/crank tooltip` and `/crank cooldown` turn the item tooltip lines and the login cooldown note on or off
+- `/crank minseen 10` what counts as rarely seen (fewer sightings than this)
+- `/crank announce` turn the vendor chat note on or off
+- `/crank debug` check client version, APIs, price source and the raw Auctioneer values
+- `/crank reset` forget this character's recipes
+
+## Troubleshooting
+
+- **First, run `/crank selftest`.** It checks the price source, the Auctioneer return values, the windows and templates, the tooltip hook, the options page, the map pin API and (with a profession window open) the recipe data, and prints PASS or FAIL per line. If anything fails, send the output to the developer.
+- **No prices** ("No AH prices yet", or a red "no price addon found"): install and scan with Auctioneer (Auctionator also works), then press Refresh. `/crank debug` shows which price source was found and the raw values it returns.
+- **No recipes**: open each profession window once on every character, and wait a second. `/crank chars` shows what is stored and when it was read. Linked, guild and NPC crafting windows are ignored.
+- **Errors**: CraftRank catches its own errors so the default UI keeps working and tells you once per session ("CraftRank hit an error, /crank errors shows details"). `/crank errors` lists the last 20 with a short stack. Please report them with the output of `/crank debug`.
+- **Odd numbers**: check how old the prices are in the status line, and the Seen count. `/crank debug` prints the raw Auctioneer values for one item.
+
+## How profit is calculated
+
+- Cost: sum of reagents, each at its cheapest source (AH market value, vendor price, or own craft cost).
+- Sale: AH market value minus 5% AH cut, times the average yield. If a vendor pays more, the vendor price is used (marked `V`).
+- Optional and finishing reagents are ignored. Recipes with no output item (enchants) are skipped.
+
+## Vendor flips
+
+- Profit: AH market value minus 5% AH cut, minus the vendor price.
+- The tooltip lists who sells the item with zone and coordinates: your faction first, then vendors in your zone, then on your continent.
+- Click a flip to put a map pin on the vendor, with the on-screen marker and distance (like a city guard's directions). Click again for the next vendor. If TomTom is installed, it gets a waypoint too.
+- Vendor positions come from TylesserData (where Forever players saw them) or, if not seen yet, from the classic spawn position.
+- Items with limited stock are marked `(L)`. Bound items are skipped.
+- Auctioneer's market value says nothing about how fast an item sells (the Seen column helps), so check the AH before buying a lot. The flip tooltip suggests an amount: the stock you saw at your last visit for limited items, otherwise half the sightings (at most 20), or "buy a few and test" when the count is unknown.
+- The vendor list in the tooltip is ordered by distance from you, with "~350 yd" or the continent name.
+
+## Vendor data
+
+Three layers, most trusted first:
+
+1. **Your own visits.** Exact prices, including your reputation discount.
+2. **TylesserData** (optional, install it from CurseForge). WoW Forever vendor data collected by players, updated weekly. CraftRank loads it automatically if it is installed.
+3. **Bundled snapshot** in `Data/Vendors.lua`: base prices from the classic database, with Forever changes and Forever-only items from TylesserData as of the build date.
+
+Prices from layers 2 and 3 are base prices. With reputation you pay 5 to 20% less, so the real profit is a bit higher.
+
+To refresh the snapshot, run `tools/make_vendor_data.py` with the cMaNGOS classic-db dump and a TylesserData folder (see the script header). `tools/make_recipe_data.py` does the same for `Data/Recipes.lua` (recipe items and trainer costs).
+
+## Credits and licenses
+
+- Vendor and recipe item data: [cMaNGOS classic-db](https://github.com/cmangos/classic-db), GPL v3 (`licenses/classic-db-LICENSE.md`).
+  If you publish CraftRank with the bundled data, publish it under GPL v3 too.
+- Forever vendor data, craft spell IDs and trainer costs: [TylesserData](https://tylesser.com/tylesserdata/), MIT (`licenses/TylesserData-LICENSE.txt`).

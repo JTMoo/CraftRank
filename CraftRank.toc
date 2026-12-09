@@ -1,0 +1,29 @@
+## Interface: 16001
+## Title: CraftRank
+## Notes: Ranks crafts (incl. sub-crafts) and vendor flips by profit using Auctioneer prices.
+## Author: Jonathan
+## Version: 0.11.0
+## IconTexture: Interface\Icons\INV_Misc_Coin_02
+## AddonCompartmentFunc: CraftRank_OnAddonCompartmentClick
+## AddonCompartmentFuncOnEnter: CraftRank_OnAddonCompartmentEnter
+## AddonCompartmentFuncOnLeave: CraftRank_OnAddonCompartmentLeave
+## SavedVariables: CraftRankDB
+## OptionalDeps: Auctioneer, Auc-Advanced, Auctionator, TomTom
+## X-License: GPL-3.0
+## X-Data-Credits: Vendor and recipe data from cMaNGOS classic-db and TylesserData (MIT)
+
+Core.lua
+Data\Vendors.lua
+Data\Recipes.lua
+VendorDB.lua
+Prices.lua
+Recipes.lua
+Bundled.lua
+Calc.lua
+AuctionHouse.lua
+ShopUI.lua
+Tooltip.lua
+Options.lua
+UI.lua
+Minimap.lua
+SelfTest.lua

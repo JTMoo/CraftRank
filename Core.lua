@@ -1,0 +1,387 @@
+local ADDON, ns = ...
+
+ns.name = ADDON
+ns.AH_CUT = 0.05 -- auction house cut on sales
+
+local defaults = {
+  settings = {
+    onlyProfitable = false,
+    useSubCrafts = true,
+    cooldownNote = true, -- login note when a profitable cooldown craft is ready
+    tooltipLines = true, -- CraftRank block on item tooltips
+    useAlts = true,    -- also use recipes of other characters on this realm
+    includeUnlearned = false,
+    unlearnedAll = false, -- with includeUnlearned: recipes of every profession, not only those of your characters
+    sortKey = "profit", -- column to sort by: item, prof, cost, sell, seen, profit, margin
+    sortDesc = true,
+    profFilter = "",    -- profession shown in Crafts mode, "" = all
+    mode = "crafts",   -- "crafts" | "flips"
+    announceFlips = true,
+    matsInBags = false, -- only crafts you can make once from bags and bank
+    hideRare = false,  -- hide items the price source has seen fewer than minSeen times
+    minSeen = 5,
+    maxDepth = 4,
+    minimap = { hide = false, angle = 200 },
+  },
+  shopQty = {},      -- [recipeID] = number of crafts last used in the shopping list
+  errors = {},       -- last 20 caught errors, see /crank errors
+  introSeen = false, -- true once the window was opened (stops the login hint)
+  helpDismissed = false, -- the quick-start strip above the window was closed (/crank help shows it again)
+  pricesAt = 0,      -- server time CraftRank last saw the AH prices change (0 = unknown)
+  priceSig = 0,      -- fingerprint of the prices at that moment
+  chars = {},   -- [charKey] = { recipes = { [recipeID] = recipe }, scanned = { [profession] = server time } }
+  vendor = {},  -- [itemID] = copper per single item bought from a vendor (unlimited stock)
+  vendorItems = {}, -- [itemID] = { price, vendor, zone, limited } for vendor flips
+}
+
+local function applyDefaults(dst, src)
+  for k, v in pairs(src) do
+    if type(v) == "table" then
+      if type(dst[k]) ~= "table" then dst[k] = {} end
+      applyDefaults(dst[k], v)
+    elseif dst[k] == nil then
+      dst[k] = v
+    end
+  end
+end
+
+function ns.Print(...)
+  print("|cff33ff99CraftRank|r:", ...)
+end
+
+function ns.CharKey()
+  return (UnitName("player") or "?") .. "-" .. (GetRealmName() or "?")
+end
+
+function ns.CharDB()
+  local key = ns.CharKey()
+  local c = CraftRankDB.chars[key]
+  if type(c) ~= "table" then c = {}; CraftRankDB.chars[key] = c end
+  if type(c.recipes) ~= "table" then c.recipes = {} end -- older or damaged saved data
+  return c
+end
+
+
+-- NPC id of a unit (from its GUID), or nil.
+function ns.UnitNpcID(unit)
+  local ok, id = pcall(function()
+    local guid = UnitGUID(unit)
+    return guid and tonumber((select(6, strsplit("-", guid))))
+  end)
+  return ok and id or nil
+end
+
+-- Error safety net. Every script, event handler, timer and slash command of the addon runs through
+-- ns.Safe: an error is stored (last 20, in CraftRankDB.errors), announced once per session, and
+-- swallowed, so a bug here never breaks the default UI. Return values and arguments pass through.
+local MAX_ERRORS = 20
+local pendingErrors = {} -- errors that happen before the saved variables are loaded
+
+function ns.ReportError(label, msg, stack)
+  local list = ns.db and ns.db.errors or pendingErrors
+  label = tostring(label or "?")
+  msg = tostring(msg):sub(1, 400)
+  local last = list[#list]
+  if last and last.label == label and last.msg == msg then
+    last.count = (last.count or 1) + 1
+  else
+    list[#list + 1] = { label = label, msg = msg, stack = stack, time = time and time() or 0, count = 1 }
+    while #list > MAX_ERRORS do table.remove(list, 1) end
+  end
+  if not ns.errorShown then
+    ns.errorShown = true
+    print("|cff33ff99CraftRank|r hit an error, /crank errors shows details")
+  end
+end
+
+local function errorHandler(msg)
+  local stack
+  if debugstack then
+    local ok, s = pcall(debugstack, 3, 8, 0)
+    if ok and type(s) == "string" then stack = s:sub(1, 600) end
+  end
+  return { msg = msg, stack = stack }
+end
+
+local function finish(label, ok, ...)
+  if ok then return ... end
+  local info = ...
+  ns.ReportError(label, info.msg, info.stack)
+  if CRAFTRANK_RAISE then error(tostring(info.msg), 0) end -- tests only: let failures show
+end
+
+function ns.Safe(fn, label)
+  if type(fn) ~= "function" then return fn end
+  return function(...) return finish(label, xpcall(fn, errorHandler, ...)) end
+end
+
+-- frame:SetScript / HookScript / C_Timer.After with the safety net.
+function ns.OnScript(frame, script, fn, label)
+  frame:SetScript(script, ns.Safe(fn, label or script))
+end
+function ns.OnHook(frame, script, fn, label)
+  frame:HookScript(script, ns.Safe(fn, label or script))
+end
+function ns.After(seconds, fn, label)
+  C_Timer.After(seconds, ns.Safe(fn, label or "timer"))
+end
+
+-- Returns a function that runs `fn` once, `delay` seconds after the first call of a burst.
+function ns.Debounce(delay, fn, label)
+  local pending = false
+  return function()
+    if pending then return end
+    pending = true
+    ns.After(delay, function() pending = false; fn() end, label)
+  end
+end
+
+-- Seconds since the game started (GetTime), 0 where it is missing.
+function ns.Clock()
+  return GetTime and GetTime() or 0
+end
+
+function ns.PrintErrors()
+  local list = ns.db and ns.db.errors or pendingErrors
+  if #list == 0 then ns.Print("No errors recorded."); return end
+  ns.Print(("%d error(s), newest last. /crank errors clear wipes them."):format(#list))
+  for i, e in ipairs(list) do
+    ns.Print(("%d. [%s]%s %s"):format(i, tostring(e.label or "?"), (e.count or 1) > 1 and (" x" .. e.count) or "", tostring(e.msg)))
+    if type(e.stack) == "string" then
+      for line in e.stack:gmatch("[^\n]+") do ns.Print("    " .. line) end
+    end
+  end
+end
+
+local f = CreateFrame("Frame")
+f:RegisterEvent("ADDON_LOADED")
+f:RegisterEvent("PLAYER_LOGIN")
+ns.OnScript(f, "OnEvent", function(self, event, name)
+  if event == "PLAYER_LOGIN" then
+    -- One hint until the window was opened once.
+    if ns.db and not ns.db.introSeen then
+      print("|cff33ff99CraftRank|r loaded. Click the minimap coin or type /crank.")
+    end
+    -- Give price addons a moment, then look for cooldown crafts that are ready.
+    if ns.db and ns.AnnounceCooldowns then
+      ns.After(5, ns.AnnounceCooldowns, "cooldown note")
+    end
+    return
+  end
+  if name ~= ADDON then return end
+  CraftRankDB = CraftRankDB or {}
+  -- Someone who already used the window does not need the quick-start strip.
+  if CraftRankDB.helpDismissed == nil and CraftRankDB.introSeen == true then CraftRankDB.helpDismissed = true end
+  applyDefaults(CraftRankDB, defaults)
+  for _, e in ipairs(pendingErrors) do CraftRankDB.errors[#CraftRankDB.errors + 1] = e end
+  wipe(pendingErrors)
+  -- Older versions had a Sort button (profit or margin).
+  local st = CraftRankDB.settings
+  if st.sortBy then st.sortKey = st.sortBy; st.sortBy = nil end
+  ns.db = CraftRankDB
+  self:UnregisterEvent("ADDON_LOADED")
+  -- Each part starts on its own, so one failing part does not stop the others.
+  for _, part in ipairs({ "OnLoad", "InitMinimap", "InitTooltip", "InitOptions" }) do
+    if ns[part] then ns.Safe(ns[part], part)() end
+  end
+end, "core event")
+
+local function debug()
+  local _, build, _, iface = GetBuildInfo()
+  ns.Print(("Client build %s, interface %s"):format(tostring(build), tostring(iface)))
+  ns.Print("Price source: " .. (ns.Prices.SourceName() or "|cffff4040none found|r"))
+  local checks = {
+    "C_TradeSkillUI.GetRecipeSchematic",
+    "C_TradeSkillUI.GetRecipeInfo",
+    "C_TradeSkillUI.GetBaseProfessionInfo",
+    "C_TradeSkillUI.GetAllRecipeIDs",
+    "C_TradeSkillUI.GetFilteredRecipeIDs",
+    "GetMerchantItemLink",
+  }
+  for _, path in ipairs(checks) do
+    local obj = _G
+    for part in path:gmatch("[^%.]+") do obj = obj and obj[part] end
+    ns.Print(("%s: %s"):format(path, obj and "|cff40ff40ok|r" or "|cffff4040missing|r"))
+  end
+  local n, profs = 0, {}
+  for _, r in pairs(ns.CharDB().recipes) do
+    n = n + 1
+    local p = type(r) == "table" and r.profession or "?"
+    profs[p] = (profs[p] or 0) + 1
+  end
+  ns.Print(("%d recipes stored for %s"):format(n, ns.CharKey()))
+  for p, c in pairs(profs) do ns.Print(("  %s: %d"):format(p, c)) end
+  -- Raw Auctioneer answer for one priced item, so you can confirm what the second value (Seen) is.
+  local sample
+  local ids = {}
+  for _, r in pairs(ns.CharDB().recipes) do
+    if type(r) == "table" and type(r.output) == "number" then ids[#ids + 1] = r.output end
+  end
+  table.sort(ids)
+  if #ids == 0 then ids = ns.VendorDB.AllItems(); table.sort(ids) end
+  for i = 1, math.min(#ids, 200) do
+    if ns.Prices.AH(ids[i]) then sample = ids[i]; break end
+  end
+  sample = sample or ids[1]
+  if sample then
+    local lines = ns.Prices.DescribeAuctioneer(sample)
+    if lines then
+      ns.Print(("AucAdvanced.API.GetMarketValue(\"item:%d\") for %s:"):format(sample, ns.ItemName(sample)))
+      for _, l in ipairs(lines) do ns.Print("  " .. l) end
+      ns.Print("  Value #1 should be the price in copper, #2 the seen count. Tell the author if it is not.")
+    else
+      ns.Print("AucAdvanced API not loaded: no seen counts (Seen column shows a dash).")
+    end
+  end
+  local vi = 0
+  for _ in pairs(ns.db.vendorItems) do vi = vi + 1 end
+  ns.Print(("%d vendor items from your own visits"):format(vi))
+  ns.Print(("Bundled vendor data: %s, TylesserData: %s"):format(ns.vendorDB and ns.vendorDB.built or "missing",
+    ns.VendorDB.HasLive() and "|cff40ff40loaded|r" or "not installed"))
+end
+
+SLASH_CRAFTRANK1 = "/craftrank"
+SLASH_CRAFTRANK2 = "/crank"
+SlashCmdList.CRAFTRANK = ns.Safe(function(msg)
+  msg = (msg or ""):lower():match("^%s*(.-)%s*$")
+  if not ns.db then
+    ns.Print("Saved data is not loaded yet. Try again in a moment, or /crank errors.")
+    return
+  end
+  if msg == "debug" then
+    debug()
+  elseif msg:match("^top") then
+    local n = tonumber(msg:match("top%s+(%d+)")) or 10
+    ns.PrintTop(n)
+  elseif msg:match("^flips") then
+    local n = tonumber(msg:match("flips%s+(%d+)")) or 10
+    ns.PrintFlips(n)
+  elseif msg:match("^pin%s+%d+") then
+    -- Pin the vendor of entry n from the last "/crank flips" list (profitable entries only).
+    local n = tonumber(msg:match("pin%s+(%d+)"))
+    local i = 0
+    for _, row in ipairs(ns.lastFlips or {}) do
+      if row.profit > 0 then
+        i = i + 1
+        if i == n then ns.VendorDB.Pin(row.where[1], ns.ItemName(row.itemID)); return end
+      end
+    end
+    ns.Print("Run /crank flips first, then /crank pin <number>.")
+  elseif msg == "selftest" then
+    ns.SelfTest()
+  elseif msg == "errors" then
+    ns.PrintErrors()
+  elseif msg == "errors clear" then
+    wipe(ns.db.errors)
+    ns.errorShown = false
+    ns.Print("Errors cleared.")
+  elseif msg == "options" or msg == "config" then
+    if ns.OpenOptions then ns.OpenOptions() end
+  elseif msg:match("^minseen") then
+    local n = tonumber(msg:match("minseen%s+(%d+)"))
+    if n then
+      ns.db.settings.minSeen = math.max(1, n)
+      if ns.SettingsChanged then ns.SettingsChanged() end
+    end
+    ns.Print(("Rarely seen means fewer than %d sightings. Set it with /crank minseen <n>."):format(ns.db.settings.minSeen))
+  elseif msg:match("^unlearned") then
+    -- /crank unlearned: on or off; /crank unlearned mine|all: whose professions the unlearned recipes come from
+    local s, arg = ns.db.settings, msg:match("^unlearned%s+(%a+)")
+    if arg == "all" or arg == "mine" then
+      s.unlearnedAll = arg == "all"
+      s.includeUnlearned = true
+    else
+      s.includeUnlearned = not s.includeUnlearned
+    end
+    if ns.SettingsChanged then ns.SettingsChanged() end
+    ns.Print(("Unlearned recipes: %s (%s). /crank unlearned mine|all picks the professions."):format(
+      s.includeUnlearned and "shown" or "hidden", s.unlearnedAll and "all professions" or "only your characters' professions"))
+  elseif msg == "tooltip" then
+    ns.db.settings.tooltipLines = not ns.db.settings.tooltipLines
+    if ns.SettingsChanged then ns.SettingsChanged() end
+    ns.Print("CraftRank lines on item tooltips: " .. (ns.db.settings.tooltipLines and "on" or "off"))
+  elseif msg == "cooldown" then
+    ns.db.settings.cooldownNote = not ns.db.settings.cooldownNote
+    if ns.SettingsChanged then ns.SettingsChanged() end
+    ns.Print("Login note for ready cooldown crafts: " .. (ns.db.settings.cooldownNote and "on" or "off"))
+  elseif msg == "announce" then
+    ns.db.settings.announceFlips = not ns.db.settings.announceFlips
+    if ns.SettingsChanged then ns.SettingsChanged() end
+    ns.Print("Vendor flip note in chat: " .. (ns.db.settings.announceFlips and "on" or "off"))
+  elseif msg == "minimap" then
+    ns.db.settings.minimap.hide = not ns.db.settings.minimap.hide
+    if ns.UpdateMinimapButton then ns.UpdateMinimapButton() end
+    if ns.SettingsChanged then ns.SettingsChanged() end
+    ns.Print("Minimap button: " .. (ns.db.settings.minimap.hide and "hidden" or "shown"))
+  elseif msg == "chars" then
+    local n = 0
+    for _, key in ipairs(ns.PoolKeys()) do
+      local data = type(ns.db.chars[key]) == "table" and ns.db.chars[key] or {}
+      local recipes = type(data.recipes) == "table" and data.recipes or {}
+      local count, profs, seen = 0, {}, {}
+      for _, r in pairs(recipes) do
+        count = count + 1
+        local p = type(r) == "table" and r.profession or "?"
+        if not seen[p] then seen[p] = true; profs[#profs + 1] = p end
+      end
+      table.sort(profs)
+      local scanned = type(data.scanned) == "table" and data.scanned or {}
+      for i, p in ipairs(profs) do
+        local at = scanned[p]
+        if at then
+          local age = ns.Now() - at
+          local text = ns.FormatAge(age)
+          profs[i] = p .. " " .. (age > 14 * 86400 and ("|cffff9933" .. text .. "|r") or text)
+        end
+      end
+      ns.Print(("  %s%s: %d recipes%s"):format(key, key == ns.CharKey() and " (this character)" or "", count,
+        #profs > 0 and (" (" .. table.concat(profs, ", ") .. ")") or ""))
+      n = n + 1
+    end
+    for key in pairs(ns.db.chars) do
+      local listed = false
+      for _, k in ipairs(ns.PoolKeys()) do if k == key then listed = true end end
+      if not listed then ns.Print(("  %s: not used (other realm or alts turned off)"):format(key)) end
+    end
+    ns.Print("/crank forget <name> drops a stored character.")
+  elseif msg:match("^forget") then
+    local name = msg:match("^forget%s+(.+)$")
+    if not name then ns.Print("Usage: /crank forget <character name>"); return end
+    local found
+    for key in pairs(ns.db.chars) do
+      if key:lower() == name or (key:match("^([^-]+)") or key):lower() == name then found = key end
+    end
+    if not found then ns.Print(("No stored character named %s. /crank chars lists them."):format(name))
+    elseif found == ns.CharKey() then ns.Print("That is this character. /crank reset clears its recipes.")
+    else
+      ns.db.chars[found] = nil
+      ns.Print(("Forgot %s."):format(found))
+      if ns.RefreshUI then ns.RefreshUI() end
+    end
+  elseif msg == "reset" then
+    ns.CharDB().recipes = {}
+    ns.Print("Recipes for this character cleared. Open your profession windows again.")
+  elseif msg == "help" then
+    ns.Print("/crank - toggle window")
+    ns.Print("/crank help - this list, and the quick-start strip again")
+    ns.Print("/crank top [n] - print top n crafts to chat")
+    ns.Print("/crank flips [n] - print top n vendor flips to chat")
+    ns.Print("/crank pin <n> - map pin on the vendor of flip n")
+    ns.Print("/crank minseen <n> - what counts as rarely seen on the AH")
+    ns.Print("/crank unlearned [mine|all] - show recipes you have not learned, from your professions or all")
+    ns.Print("/crank tooltip - toggle the CraftRank lines on item tooltips")
+    ns.Print("/crank cooldown - toggle the login note for ready cooldown crafts")
+    ns.Print("/crank announce - toggle the flip note when you open a vendor")
+    ns.Print("/crank options - open the options page")
+    ns.Print("/crank minimap - show or hide the minimap button")
+    ns.Print("/crank errors - show caught errors (errors clear wipes them)")
+    ns.Print("/crank selftest - check the addon against this client (send the output if something fails)")
+    ns.Print("/crank debug - check setup")
+    ns.Print("/crank chars - characters whose recipes are stored")
+    ns.Print("/crank forget <name> - drop a stored character")
+    ns.Print("/crank reset - forget this character's recipes")
+    if ns.ShowHelpStrip then ns.ShowHelpStrip() end
+  else
+    ns.ToggleUI()
+  end
+end, "slash command")

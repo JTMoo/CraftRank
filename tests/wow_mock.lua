@@ -1,0 +1,187 @@
+-- Minimal WoW API mock for running the CraftRank addon files under plain Lua (via lupa).
+wipe = function(t) for k in pairs(t) do t[k] = nil end return t end
+tinsert = table.insert
+strsplit = function(sep, s) local out = {}; for part in (s .. sep):gmatch("(.-)" .. sep:gsub("%p", "%%%0")) do out[#out + 1] = part end return table.unpack(out) end
+SlashCmdList = {}
+UISpecialFrames = {}
+Enum = { CraftingReagentType = { Modifying = 0, Basic = 1, Finishing = 2, Automatic = 3 } }
+
+-- Frames: every object is a table that records its parent and children so tests can walk the tree.
+-- Unknown methods are no-ops returning the object (SetPoint, SetSize, ...).
+ALL = {}
+local handlers = {}
+local widgetMethods = {}
+local function new(kind, name, parent, template)
+  local f = { _kind = kind, _name = name, _parent = parent, _template = template, _shown = true,
+              _text = "", _scripts = {}, _hooks = {}, _children = {}, _points = {}, _w = 0, _h = 0 }
+  setmetatable(f, { __index = function(t, k)
+    if widgetMethods[k] then return widgetMethods[k] end
+    -- Blizzard methods start with an uppercase letter; lowercase keys are plain fields (nil when unset).
+    if type(k) == "string" and k:match("^%u") then return function(self) return self end end
+  end })
+  if parent and parent._children then table.insert(parent._children, f) end
+  if name then _G[name] = f end
+  table.insert(ALL, f)
+  if template then
+    -- Children that Blizzard templates create through parentKey.
+    if template:find("FauxScrollFrameTemplate") then
+      f.ScrollBar = new("Slider", name and (name .. "ScrollBar"), f)
+      f.ScrollBar.ScrollUpButton = new("Button", nil, f.ScrollBar)
+      f.ScrollBar.ScrollDownButton = new("Button", nil, f.ScrollBar)
+      f.ScrollChildFrame = new("Frame", nil, f)
+      f.ScrollBar._min, f.ScrollBar._max, f.ScrollBar._value = 0, 0, 0
+      -- UIPanelScrollBar_OnValueChanged: the scroll bar drives the scroll frame.
+      f.ScrollBar._OnValueChanged = function(bar, v)
+        local fn = f._scripts.OnVerticalScroll; if fn then fn(f, v) end
+      end
+    end
+    if template:find("SearchBoxTemplate") then
+      f.Instructions = new("FontString", nil, f)
+      f.clearButton = new("Button", nil, f)
+      f.searchIcon = new("Texture", nil, f)
+    end
+  end
+  return f
+end
+local function setShown(f, shown)
+  shown = shown and true or false
+  if f._shown == shown then return end
+  f._shown = shown
+  local fn = f._scripts[shown and "OnShow" or "OnHide"]
+  if fn then fn(f) end
+  for _, h in ipairs(f._hooks[shown and "OnShow" or "OnHide"] or {}) do h(f) end
+end
+widgetMethods.Show = function(f) setShown(f, true) end
+widgetMethods.Hide = function(f) setShown(f, false) end
+widgetMethods.SetShown = function(f, s) setShown(f, s) end
+widgetMethods.IsShown = function(f) return f._shown end
+widgetMethods.IsVisible = function(f)
+  while f do if not f._shown then return false end f = f._parent end
+  return true
+end
+widgetMethods.SetText = function(f, t)
+  f._text = t == nil and "" or tostring(t)
+  local fn = f._scripts.OnTextChanged
+  if fn then fn(f, false) end
+  for _, h in ipairs(f._hooks.OnTextChanged or {}) do h(f, false) end
+end
+widgetMethods.GetText = function(f) return f._text end
+widgetMethods.SetNumber = function(f, n) widgetMethods.SetText(f, tostring(n)) end
+widgetMethods.GetNumber = function(f) return tonumber(f._text) or 0 end
+widgetMethods.SetChecked = function(f, c) f._checked = c and true or false end
+widgetMethods.GetChecked = function(f) return f._checked end
+widgetMethods.SetScript = function(f, s, fn) f._scripts[s] = fn end
+widgetMethods.GetScript = function(f, s) return f._scripts[s] end
+widgetMethods.HookScript = function(f, s, fn) f._hooks[s] = f._hooks[s] or {}; table.insert(f._hooks[s], fn) end
+widgetMethods.RegisterEvent = function(f, e) handlers[e] = handlers[e] or {}; table.insert(handlers[e], f) end
+widgetMethods.UnregisterEvent = function(f, e)
+  for i, h in ipairs(handlers[e] or {}) do if h == f then table.remove(handlers[e], i) break end end
+end
+widgetMethods.GetName = function(f) return f._name end
+widgetMethods.GetParent = function(f) return f._parent end
+widgetMethods.SetSize = function(f, w, h) f._w, f._h = w, h end
+widgetMethods.SetWidth = function(f, w) f._w = w end
+widgetMethods.SetHeight = function(f, h) f._h = h end
+widgetMethods.GetWidth = function(f) return f._w end
+widgetMethods.GetHeight = function(f) return f._h end
+widgetMethods.SetPoint = function(f, ...) table.insert(f._points, { ... }) end
+widgetMethods.GetPoint = function(f) local p = f._points[#f._points]; if p then return table.unpack(p, 1, 5) end end
+widgetMethods.ClearAllPoints = function(f) f._points = {} end
+widgetMethods.GetStringWidth = function(f) return #f._text * 6 end
+widgetMethods.CreateFontString = function(f, name) return new("FontString", name, f) end
+widgetMethods.CreateTexture = function(f, name) return new("Texture", name, f) end
+widgetMethods.HasFocus = function() return false end
+widgetMethods.SetEnabled = function(f, e) f._enabled = e end
+widgetMethods.Enable = function(f) f._enabled = true end
+widgetMethods.Disable = function(f) f._enabled = false end
+widgetMethods.IsEnabled = function(f) return f._enabled ~= false end
+-- Slider
+widgetMethods.SetMinMaxValues = function(f, a, b) f._min, f._max = a, b end
+widgetMethods.GetMinMaxValues = function(f) return f._min or 0, f._max or 0 end
+widgetMethods.SetValue = function(f, v)
+  if f._min then v = math.max(f._min, math.min(f._max, v)) end
+  if f._value == v then return end
+  f._value = v
+  if f._OnValueChanged_set ~= false and f._scripts.OnValueChanged then f._scripts.OnValueChanged(f, v) end
+  if f._OnValueChanged then f._OnValueChanged(f, v) end
+end
+widgetMethods.GetValue = function(f) return f._value or 0 end
+-- Click simulation: Click("RightButton") runs OnClick(self, button).
+widgetMethods.Click = function(f, button)
+  local fn = f._scripts.OnClick
+  if fn then fn(f, button or "LeftButton") end
+  for _, h in ipairs(f._hooks.OnClick or {}) do h(f, button or "LeftButton") end
+end
+-- Dropdown (WowStyle1DropdownTemplate)
+widgetMethods.SetupMenu = function(f, gen) f._menuGen = gen end
+widgetMethods.GenerateMenu = function(f) end
+
+function CreateFrame(kind, name, parent, template) return new(kind, name, parent, template) end
+-- Opens a dropdown's menu against a recording root description. Returns the list of radio/button entries.
+function OpenMenu(dd)
+  local entries = {}
+  local root = {}
+  function root:CreateRadio(text, isSelected, setSelected, data)
+    local e = { text = text, isSelected = isSelected, setSelected = setSelected, data = data }
+    entries[#entries + 1] = e
+    return e
+  end
+  root.CreateButton = root.CreateRadio
+  root.CreateCheckbox = root.CreateRadio
+  function root:CreateDivider() end
+  function root:SetTag() end
+  dd._menuGen(dd, root)
+  return entries
+end
+function Fire(e, ...) for _, f in ipairs(handlers[e] or {}) do if f._scripts.OnEvent then f._scripts.OnEvent(f, e, ...) end end end
+
+-- Walk helpers for tests
+function FindAll(pred, root)
+  local out = {}
+  local function walk(f) if pred(f) then out[#out + 1] = f end for _, c in ipairs(f._children) do walk(c) end end
+  walk(root)
+  return out
+end
+function FindByText(root, text)
+  for _, f in ipairs(FindAll(function(x) return x._text and x._text:find(text, 1, true) end, root)) do return f end
+end
+
+local timers = {}
+C_Timer = { After = function(_, fn) table.insert(timers, fn) end }
+-- Runs every pending timer, including ones queued by timers (chunked work), up to a safety limit.
+function RunTimers()
+  for _ = 1, 500 do
+    if #timers == 0 then return end
+    local t = timers; timers = {}
+    for _, fn in ipairs(t) do fn() end
+  end
+end
+function UnitName() return "Jon" end
+function UnitGUID() return nil end
+function GetRealmName() return "Realm" end
+function GetBuildInfo() return "1.60.1", "71309", "", 16001 end
+function GetMoneyString(c) return string.format("%dg%02ds%02dc", c//10000, (c//100)%100, c%100) end
+PRINTS = {}
+print = function(...) local t={...}; for i=1,#t do t[i]=tostring(t[i]) end; table.insert(PRINTS, table.concat(t," ")) end
+IsShiftKeyDown = function() return false end
+
+-- FauxScrollFrame helpers, ported from Blizzard_SharedXML/SecureScrollTemplates.lua
+function FauxScrollFrame_Update(frame, numItems, numToDisplay, buttonHeight)
+  local bar = frame.ScrollBar
+  local show
+  if numItems > numToDisplay then frame:Show(); show = 1 else bar:SetValue(0); frame:Hide() end
+  if frame:IsShown() then
+    local maxRange = math.max(0, (numItems - numToDisplay) * buttonHeight)
+    bar:SetMinMaxValues(0, maxRange)
+    bar:SetValueStep(buttonHeight)
+    frame.ScrollChildFrame:SetHeight(numItems * buttonHeight)
+  end
+  return show
+end
+function FauxScrollFrame_OnVerticalScroll(self, value, itemHeight, updateFunction)
+  self.ScrollBar:SetValue(value)
+  self.offset = math.floor((value / itemHeight) + 0.5)
+  if updateFunction then updateFunction(self) end
+end
+function FauxScrollFrame_GetOffset(frame) return frame.offset or 0 end
+function FauxScrollFrame_SetOffset(frame, offset) frame.offset = offset end
