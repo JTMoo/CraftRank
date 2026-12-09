@@ -297,14 +297,6 @@ function ONBOARD(frame)
   if o.why:IsShown() then t[#t + 1] = o.why._text end
   return (table.concat(t, "\n"):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))
 end
-function HELPTEXT()
-  local h = CraftRankFrame.help
-  local t = { h.title._text }
-  for _, b in ipairs(h.lines) do if b:IsShown() then t[#t + 1] = b.text._text end end
-  t[#t + 1] = h.note._text
-  return table.concat(t, "\n")
-end
-
 -- The entry of the open context menu with this text.
 function MenuEntry(text)
   for _, e in ipairs(MENU and MENU.entries or {}) do if e.text == text then return e end end

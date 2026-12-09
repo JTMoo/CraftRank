@@ -44,7 +44,8 @@ local defaults = {
   settingsVersion = 3, -- one-time settings migrations done (see ADDON_LOADED)
   errors = {},       -- last 20 caught errors, see /crank errors
   introSeen = false, -- true once the window was opened (stops the login hint)
-  helpDismissed = false, -- the quick-start strip above the window was closed (/crank help shows it again)
+  tourDone = false, -- the guided tour was finished or skipped once (the ? button and /crank tour replay it)
+  tourHint = false, -- one chat line about the tour is still to be shown (set once for users from before the tour)
   pricesAt = 0,      -- server time CraftRank last saw the AH prices change (0 = unknown)
   priceSig = 0,      -- fingerprint of the prices at that moment
   chars = {},   -- [charKey] = { recipes = { [recipeID] = recipe }, scanned = { [profession] = server time } }
@@ -63,6 +64,9 @@ local function applyDefaults(dst, src)
     end
   end
 end
+
+-- What Listed means and why Min listed exists (the Min listed hint, its tooltip and the tour say the same).
+ns.MIN_LISTED_HELP = "Listed = how many are on the AH now. Few listed usually means few buyers: such items may not sell. Min listed hides crafts below that number (default 100)."
 
 function ns.Print(...)
   print("|cff33ff99CraftRank|r:", ...)
@@ -181,6 +185,11 @@ ns.OnScript(f, "OnEvent", function(self, event, name)
     if ns.db and not ns.db.introSeen then
       print("|cff33ff99CraftRank|r loaded. Click the minimap coin or type /crank.")
     end
+    -- Users from before the tour hear about it once.
+    if ns.db and ns.db.tourHint then
+      ns.db.tourHint = false
+      ns.Print("New: a quick tour, click ? in the CraftRank window.")
+    end
     -- Give price addons a moment, then look for cooldown crafts that are ready.
     if ns.db and ns.AnnounceCooldowns then
       ns.After(5, ns.AnnounceCooldowns, "cooldown note")
@@ -189,8 +198,12 @@ ns.OnScript(f, "OnEvent", function(self, event, name)
   end
   if name ~= ADDON then return end
   CraftRankDB = CraftRankDB or {}
-  -- Someone who already used the window does not need the quick-start strip.
-  if CraftRankDB.helpDismissed == nil and CraftRankDB.introSeen == true then CraftRankDB.helpDismissed = true end
+  -- Someone who already used the window does not get the tour started for them, only one line about it.
+  if CraftRankDB.tourDone == nil and CraftRankDB.introSeen == true then
+    CraftRankDB.tourDone = true
+    CraftRankDB.tourHint = true
+  end
+  CraftRankDB.helpDismissed = nil -- the quick-start strip was replaced by the tour
   local priorVersion = CraftRankDB.settingsVersion or 0
   applyDefaults(CraftRankDB, defaults)
   for _, e in ipairs(pendingErrors) do CraftRankDB.errors[#CraftRankDB.errors + 1] = e end
@@ -479,9 +492,12 @@ SlashCmdList.CRAFTRANK = ns.Safe(function(msg)
   elseif msg == "reset" then
     ns.CharDB().recipes = {}
     ns.Print("Recipes for this character cleared. Open your profession windows again.")
+  elseif msg == "tour" then
+    if ns.Tour then ns.Tour.Start() end
   elseif msg == "help" then
     ns.Print("/crank - toggle window")
-    ns.Print("/crank help - this list, and the quick-start strip again")
+    ns.Print("/crank help - this list")
+    ns.Print("/crank tour - the guided tour of the window (also the ? button in its title bar)")
     ns.Print("/crank top [n] - print top n crafts to chat")
     ns.Print("/crank flips [n] - print top n vendor flips to chat")
     ns.Print("/crank pin <n> - map pin on the vendor of flip n")
@@ -506,7 +522,6 @@ SlashCmdList.CRAFTRANK = ns.Safe(function(msg)
     ns.Print("/crank forget <name> - drop a stored character")
     ns.Print("/crank unhide - show every item hidden with Hide this item (row right-click menu)")
     ns.Print("/crank reset - forget this character's recipes")
-    if ns.ShowHelpStrip then ns.ShowHelpStrip() end
   else
     ns.ToggleUI()
   end

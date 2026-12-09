@@ -81,7 +81,8 @@ local STALE = 2 * 86400 -- prices older than this show in orange
 local scroll, profDropdown, profNamesKey
 local checks = {} -- main window checkboxes, kept in step with the settings
 local search = "" -- lowercase text of the search box
-local build           -- defined below (the help strip needs it before that)
+local switchMode      -- (the tour switches tabs too)
+local build           -- defined below (the tour and the slash commands need it before that)
 
 local fmtCount = ns.FormatCount
 
@@ -714,7 +715,7 @@ local function actMarket()
 end
 
 -- The quick-start checklist: price addon, AH prices, stored recipes. Returns the steps, each { line, click, tip }, and
--- whether every step is done. Shared by the empty list and the help strip.
+-- whether every step is done. Used by the empty list (the tour's Prices step says the same in its own words).
 local function checklist(flips)
   local steps, allDone = {}, true
   local function step(done, text, click, tip)
@@ -854,27 +855,6 @@ local function showOnboarding(flips, raw, skipped, hidden, missing, quiet, cut)
   o:Show()
 end
 
--- Quick-start strip above the window: the checklist with live state plus two tips. Dismissed for good
--- with its button (CraftRankDB.helpDismissed); /crank help brings it back.
-local function updateHelpStrip()
-  if not (frame and frame.help) then return end
-  local show = not ns.db.helpDismissed
-  frame.help:SetShown(show)
-  if not show then return end
-  local steps = checklist(false)
-  fillStepLines(frame.help.lines, steps)
-  local note = ns.db.settings.includeUnlearned and ""
-    or "|cffffd100Tip|r   Tick Include unlearned to rank recipes you could still learn.\n"
-  frame.help.note:SetText(note .. "|cffb0b0b0Click a craft for its shopping list, right-click for more.  Hover items for profit lines.|r")
-end
-
-function ns.ShowHelpStrip()
-  ns.db.helpDismissed = false
-  ns.db.introSeen = true
-  if not frame then build() end
-  if frame:IsShown() then updateHelpStrip() else frame:Show() end
-end
-
 local function sortState(flips)
   local s = ns.db.settings
   if flips then return s.flipSortKey, s.flipSortDesc end
@@ -949,7 +929,6 @@ function ns.RefreshUI(keepPrices)
     if not keepPrices then ns.Prices.ClearCache() end
     ns.SetLevelMode(true)
     ns.LevelRefresh()
-    updateHelpStrip()
     return
   end
   ns.SetLevelMode(false)
@@ -960,7 +939,6 @@ function ns.RefreshUI(keepPrices)
   cache = { flips = flips, rows = rows, skipped = skipped, hidden = hidden, missing = missing or 0, quiet = quiet or 0,
             cut = cut, sortSig = sortSig(flips) }
   refilter()
-  updateHelpStrip() -- only here: search and sort changes do not need the checklist again
 end
 
 -- Display-only changes (search, sorting, profession filter) reuse the cached ranking.
@@ -1351,17 +1329,20 @@ function placeLayout(mode)
   end
 end
 
--- Escape (CloseSpecialWindows) hides every frame in UISpecialFrames at once. To close the shopping list
--- first and the main window on the next press, only one of the two is listed at a time.
+-- Escape (CloseSpecialWindows) hides every frame in UISpecialFrames at once. To close the tour first, then the shopping
+-- list, then the main window on the next presses, only one of the three is listed at a time.
 -- Changed one frame later because the list is being walked while frames hide.
+local ESCAPE_NAMES = { CraftRankFrame = true, CraftRankShopFrame = true, CraftRankTour = true }
 function ns.SyncEscape()
   ns.After(0, function()
     for i = #UISpecialFrames, 1, -1 do
-      local n = UISpecialFrames[i]
-      if n == "CraftRankFrame" or n == "CraftRankShopFrame" then table.remove(UISpecialFrames, i) end
+      if ESCAPE_NAMES[UISpecialFrames[i]] then table.remove(UISpecialFrames, i) end
     end
-    local shop = CraftRankShopFrame
-    tinsert(UISpecialFrames, (shop and shop:IsShown()) and "CraftRankShopFrame" or "CraftRankFrame")
+    local tour, shop = CraftRankTour, CraftRankShopFrame
+    local pick = "CraftRankFrame"
+    if tour and tour:IsShown() then pick = "CraftRankTour"
+    elseif shop and shop:IsShown() then pick = "CraftRankShopFrame" end
+    tinsert(UISpecialFrames, pick)
   end)
 end
 
@@ -1376,6 +1357,18 @@ function ns.ApplySavedPosition()
   if not p then return end
   frame:ClearAllPoints()
   frame:SetPoint(p.point, UIParent, p.relPoint, p.x, p.y)
+end
+
+-- Switches the tab (Crafts, Vendor flips, Leveling). False when it is already the selected one.
+function switchMode(mode)
+  if ns.db.settings.mode == mode then return false end
+  ns.db.settings.mode = mode
+  ns.HideShoppingList()
+  ns.ClearSelection()
+  ns.ResetTempShow()
+  scrollTo(0)
+  ns.RefreshUI(true)
+  return true
 end
 
 function build()
@@ -1400,6 +1393,18 @@ function build()
   local title = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
   title:SetPoint("TOP", 0, -5)
   title:SetText("CraftRank " .. ns.version)
+
+  -- ? in the title bar: starts the guided tour (Tour.lua) again.
+  local tourBtn = CreateFrame("Button", "CraftRankTourButton", frame, "UIPanelButtonTemplate")
+  tourBtn:SetSize(22, 20)
+  tourBtn:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -28, -3)
+  tourBtn:SetText("?")
+  ns.OnClick(tourBtn, function() if ns.Tour then ns.Tour.Start() end end)
+  ns.OnHover(tourBtn, function(tt)
+    tt:AddLine("Guided tour", 1, 1, 1)
+    tt:AddLine("Shows where everything is, step by step. /crank tour does the same.", 0.8, 0.8, 0.8, true)
+  end, "ANCHOR_BOTTOM")
+  frame.tourBtn = tourBtn
 
   makeCheck(frame, "Only profitable", "onlyProfitable", 12)
   craftOnly[#craftOnly + 1] = makeCheck(frame, "Use sub-crafts", "useSubCrafts", 125)
@@ -1448,12 +1453,29 @@ function build()
     ns.OnScript(box, "OnLeave", function() GameTooltip:Hide() end)
     group[#group + 1] = fs
     group[#group + 1] = box
+    box.labelFS = fs
     return box
   end
   local function asText(v) return tostring(v or 0) end
   frame.minListedBox = makeBox(craftOnly, "Min listed", 640, { key = "minListed", width = 52, numeric = true, letters = 6,
     parse = countParse, format = asText,
-    tip = "Hide crafts with fewer than this many listed on the AH (latest market scan). 0 turns it off. Crafts without listing data stay. The Vendor flips tab has its own." })
+    tip = "Hide crafts with fewer than this many listed on the AH (latest market scan). Few listed usually means few buyers, so such items may not sell. 0 turns it off. Crafts without listing data stay. The Vendor flips tab has its own." })
+  -- A permanent hint next to the box: why Min listed exists (few listed usually means few buyers).
+  do
+    local hint = CreateFrame("Frame", "CraftRankMinListedHint", frame)
+    hint:SetSize(20, 20)
+    hint:SetPoint("LEFT", frame.minListedBox, "RIGHT", 4, 0)
+    hint:EnableMouse(true)
+    local fs = hint:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    fs:SetPoint("CENTER")
+    fs:SetText("(?)")
+    ns.OnHover(hint, function(tt)
+      tt:AddLine("Listed and Min listed", 1, 1, 1)
+      tt:AddLine(ns.MIN_LISTED_HELP, 0.8, 0.8, 0.8, true)
+    end, "ANCHOR_TOP")
+    craftOnly[#craftOnly + 1] = hint
+    frame.minListedHint = hint
+  end
   frame.minProfitBox = makeBox(flipOnly, "Min profit", 200, { key = "flipMinProfit", width = 76, letters = 14,
     parse = ns.ParseMoney, format = ns.MoneyInput,
     tip = "Hide flips that earn less than this per item. Type money like 1g 50s, 30c or 2g; a plain number counts as silver (50 = 50 silver). 0 turns it off." })
@@ -1483,14 +1505,7 @@ function build()
       t:SetPoint("TOPLEFT", tabs[i - 1], "TOPRIGHT", t.panelTab and 3 or 4, 0) -- what PanelTemplates_SetNumTabs does too
     end
     ns.OnClick(t, function(self)
-      local mode = TAB_MODES[self:GetID()] or "crafts"
-      if ns.db.settings.mode == mode then return false end
-      ns.db.settings.mode = mode
-      ns.HideShoppingList()
-      ns.ClearSelection()
-      ns.ResetTempShow()
-      scrollTo(0)
-      ns.RefreshUI(true)
+      if not switchMode(TAB_MODES[self:GetID()] or "crafts") then return false end
       return "tab"
     end)
     tabs[i] = t
@@ -1587,36 +1602,6 @@ function build()
   onboard.why:SetJustifyV("TOP")
   frame.onboard = onboard
 
-  -- Quick-start strip, attached above the window.
-  local help = CreateFrame("Frame", "CraftRankHelpStrip", frame)
-  help:SetPoint("BOTTOMLEFT", frame, "TOPLEFT", 0, 2)
-  help:SetPoint("BOTTOMRIGHT", frame, "TOPRIGHT", 0, 2)
-  help:SetHeight(112)
-  local helpBg = help:CreateTexture(nil, "BACKGROUND")
-  helpBg:SetAllPoints()
-  helpBg:SetColorTexture(0, 0, 0, 0.8)
-  help.title = help:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  help.title:SetPoint("TOPLEFT", 12, -8)
-  help.title:SetText("|cffffd100Quick start|r")
-  help.lines = makeStepLines(help, 3, "GameFontHighlightSmall", 15, 8, -22, 90)
-  help.note = help:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  help.note:SetPoint("TOPLEFT", 12, -72)
-  help.note:SetPoint("TOPRIGHT", -90, -72)
-  help.note:SetJustifyH("LEFT")
-  help.note:SetJustifyV("TOP")
-  local dismiss = CreateFrame("Button", nil, help, "UIPanelButtonTemplate")
-  dismiss:SetSize(70, 20)
-  dismiss:SetPoint("TOPRIGHT", -8, -8)
-  dismiss:SetText("Got it")
-  ns.OnClick(dismiss, function()
-    ns.db.helpDismissed = true
-    help:Hide()
-  end)
-  ns.OnHover(dismiss, function(tt) tt:AddLine("Hides this strip for good. /crank help brings it back.", 1, 1, 1, true) end, "ANCHOR_BOTTOM")
-  help.dismiss = dismiss
-  frame.help = help
-  help:SetShown(not ns.db.helpDismissed)
-
   buildStatusBar(frame, width + 42 - 14 - 130)
 
   -- Scan market: only while the auction house is open, and only by clicking it.
@@ -1631,6 +1616,20 @@ function build()
     if ns.Market.Scanning() or ns.Market.Waiting() then tt:AddLine("A scan is running.", 1, 0.5, 0.25) end
   end, "ANCHOR_TOP")
   frame.scanBtn = scanBtn
+
+  -- Invisible frames the tour (Tour.lua) points at: groups of controls that are no single frame.
+  local function region(key, tl, tlPoint, br, brPoint, ox1, oy1, ox2, oy2)
+    local r = CreateFrame("Frame", nil, frame)
+    r:EnableMouse(false)
+    r:SetPoint("TOPLEFT", tl, tlPoint, ox1, oy1)
+    r:SetPoint("BOTTOMRIGHT", br, brPoint, ox2, oy2)
+    frame.tourRegions[key] = r
+  end
+  frame.tourRegions = {}
+  region("filters", frame, "TOPLEFT", frame, "TOPLEFT", 8, -26, 380, -80)
+  region("minListed", frame.minListedBox.labelFS, "TOPLEFT", frame.minListedHint, "BOTTOMRIGHT", -3, 6, 1, -4)
+  region("headers", frame, "TOPLEFT", frame, "TOPRIGHT", 10, -78, -30, -96)
+  region("rows", frame, "TOPLEFT", frame, "TOPRIGHT", 10, -96, -30, -96 - 3 * ROW_H)
 
   -- Item names load lazily; redraw once they arrive.
   local redraw = ns.Debounce(0.3, function() if frame:IsShown() then render() end end, "item info redraw")
@@ -1651,8 +1650,9 @@ function build()
     ns.RefreshUI(true)
     ns.SyncEscape()
     if ns.AHTabUpdate then ns.AHTabUpdate() end
+    if ns.Tour then ns.Tour.MaybeStart() end -- the first time the window opens
   end)
-  ns.OnScript(frame, "OnHide", function() ns.HideShoppingList(); ns.ClearSelection(); ns.ResetTempShow(); ns.SyncEscape(); if ns.AHTabUpdate then ns.AHTabUpdate() end end)
+  ns.OnScript(frame, "OnHide", function() if ns.Tour then ns.Tour.Stop() end; ns.HideShoppingList(); ns.ClearSelection(); ns.ResetTempShow(); ns.SyncEscape(); if ns.AHTabUpdate then ns.AHTabUpdate() end end)
   frame:Hide()
 end
 
@@ -1686,6 +1686,31 @@ ns.UI = {
   SyncTabs = function(i) return syncTabs(i) end,
   Width = function() local n = 0 for _, c in ipairs(FLIP_COLS) do n = n + c.w end return n end,
   actPrices = actPrices, actMarket = actMarket, actRecipes = actRecipes, openScanTab = openScanTab,
+  -- for the tour (Tour.lua)
+  Region = function(key) return frame and frame.tourRegions and frame.tourRegions[key] end,
+  Header = function(key) local h = headerObjs[key]; if h and h:IsShown() then return h end end,
+  Tab = function(i) return tabs[i] end,
+  ShowCrafts = function() return switchMode("crafts") end,
+  -- Selects the first craft row (what a left-click does) so its shopping list opens. True when the list is shown.
+  OpenFirstShoppingList = function()
+    if not frame then return false end
+    local panel = CraftRankShopFrame
+    if panel and panel:IsShown() then return true end
+    for _, row in ipairs(rowFrames) do
+      if row:IsShown() and row.data and row.data.kind == "craft" then
+        rowLeft(row)
+        return CraftRankShopFrame ~= nil and CraftRankShopFrame:IsShown()
+      end
+    end
+    return false
+  end,
+  HasCraftRows = function()
+    if ns.db.settings.mode ~= "crafts" then return cache ~= nil and not cache.flips and #cache.rows > 0 end
+    for _, row in ipairs(rowFrames) do
+      if row:IsShown() and row.data and row.data.kind == "craft" then return true end
+    end
+    return false
+  end,
 }
 
 -- Builds the window if needed and leaves it hidden (used by /crank selftest).

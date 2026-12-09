@@ -104,13 +104,13 @@ def load(pre=None):
     end
     -- A saved profile that already made its choices: the tests were written for crafts of scanned recipes only.
     -- New-user defaults and migrations are tested with an explicit CraftRankDB (or nil).
-    CraftRankDB = { settingsVersion = 2, settings = { includeUnlearned = false, unlearnedAll = false } }
+    CraftRankDB = { settingsVersion = 2, tourDone = true, settings = { includeUnlearned = false, unlearnedAll = false } }
     CRAFTRANK_RAISE = true -- the addon rethrows caught errors so tests fail loudly
     function ASSERT(cond, msg) if not cond then error("ASSERT FAILED: " .. tostring(msg), 2) end print("ok: " .. msg) end
     ''')
     if pre:
         L.execute(pre)
-    FILES = ["Core.lua","Interact.lua","Data/Vendors.lua","Data/VendorKinds.lua","Data/Recipes.lua","VendorDB.lua","Prices.lua","Recipes.lua","Bundled.lua","Market.lua","Calc.lua","Leveling.lua","AuctionHouse.lua","AHTab.lua","ShopUI.lua","Tooltip.lua","Options.lua","UI.lua","LevelUI.lua","Minimap.lua","SelfTest.lua"]
+    FILES = ["Core.lua","Interact.lua","Data/Vendors.lua","Data/VendorKinds.lua","Data/Recipes.lua","VendorDB.lua","Prices.lua","Recipes.lua","Bundled.lua","Market.lua","Calc.lua","Leveling.lua","AuctionHouse.lua","AHTab.lua","ShopUI.lua","Tooltip.lua","Options.lua","UI.lua","LevelUI.lua","Tour.lua","Minimap.lua","SelfTest.lua"]
     for f in FILES:
         src = open(os.path.join(ROOT, f)).read()
         L.execute("NS = NS or {}; local src, name = ...; local fn = assert(load(src, \"@\" .. name)); fn('CraftRank', NS)", src, f)
