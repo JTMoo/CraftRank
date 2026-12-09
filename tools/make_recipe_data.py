@@ -9,6 +9,10 @@ The classic database names a recipe item's *learning* spell, which is not the cr
 uses as recipeID. Items are therefore matched to crafts by name ("Pattern: Fine Leather Boots" teaches
 "Fine Leather Boots"), using the item's required skill to break ties between professions.
 
+Skill thresholds: TylesserData's recipes carry the skill at which a craft turns yellow, green and gray
+(mediumAt, easyAt, trivialAt, or a colour-by-skill table). They are written as ns.recipeDB.skill[id] = { y, g, t }
+(0 = that edge unknown); the Leveling tab estimates what is missing.
+
 Usage: python3 make_recipe_data.py <ClassicDB_*.sql.gz> <TylesserData folder> <output Recipes.lua>
 Rerun together with make_vendor_data.py when TylesserData updates.
 """
@@ -38,6 +42,28 @@ def load_tylesser_recipes(folder):
             return 0
         keys = sorted(colors.keys())
         return keys[0] if keys and colors[keys[0]] == "optimal" else 0
+    def color_edges(v):
+        """(yellow, green, gray) skill thresholds: the explicit mediumAt / easyAt / trivialAt where TylesserData has
+        them, else the skill at which the observed colour changed (only when the previous skill was seen in the
+        colour before, so a gap in the observations never counts as an edge). 0 = unknown."""
+        edges = [v["mediumAt"], v["easyAt"], v["trivialAt"]]
+        colors = v["colors"]
+        if colors is not None:
+            seen = {k: colors[k] for k in colors.keys()}
+            before = {"medium": ("optimal",), "easy": ("medium", "optimal"), "trivial": ("easy", "medium", "optimal")}
+            for i, col in enumerate(("medium", "easy", "trivial")):
+                if edges[i]:
+                    continue
+                for k in sorted(seen):
+                    if seen[k] == col and seen.get(k - 1) in before[col]:
+                        edges[i] = k
+                        break
+        edges = [int(e) if e else 0 for e in edges]
+        known = [e for e in edges if e]
+        if known != sorted(set(known)):  # not strictly rising: do not trust any of it
+            return (0, 0, 0)
+        return tuple(edges)
+
     recipes = {}
     for k, v in ns.data.recipes.items():
         reagents = []
@@ -45,7 +71,7 @@ def load_tylesser_recipes(folder):
             reagents.append((r["item"], r["count"]))
         recipes[k] = {"name": v["name"], "profession": v["profession"], "product": v["product"] or 0,
                       "min": v["makesMin"] or 1, "max": v["makesMax"] or 1, "reagents": reagents,
-                      "orange": lowest_optimal(v["colors"])}
+                      "orange": lowest_optimal(v["colors"]), "edges": color_edges(v)}
     names = {k: v["name"] for k, v in ns.data.npcs.items()}
     trainer = {}  # spellID -> (cost, skillRank, npcID, npc name), cheapest trainer
     for npc, t in ns.data.trainers.items():
@@ -103,8 +129,9 @@ def main(classic_path, tyl_folder, out_path):
         f.write("-- items[spellID] = recipe item ID (the item that teaches the craft; spellID is what the client calls recipeID)\n")
         f.write("-- names[lowercase craft name] = recipe item ID, for crafts without a known spell ID (English names only)\n")
         f.write("-- trainer[spellID] = { copper cost, skill needed, npcID, npc name } (cheapest trainer seen in WoW Forever)\n")
-        f.write("local _, ns = ...\nns.recipeDB = { built = %s, items = {}, names = {}, trainer = {}, all = {}, lines = {} }\n" % lua_str(date))
-        f.write("local I, M, T, A = ns.recipeDB.items, ns.recipeDB.names, ns.recipeDB.trainer, ns.recipeDB.all\n")
+        f.write("-- skill[spellID] = { yellow, green, gray }: the skill at which the craft turns yellow, green and gray (0 = not known, the addon estimates it; orange starts at the learn skill)\n")
+        f.write("local _, ns = ...\nns.recipeDB = { built = %s, items = {}, names = {}, trainer = {}, all = {}, lines = {}, skill = {} }\n" % lua_str(date))
+        f.write("local I, M, T, A, S = ns.recipeDB.items, ns.recipeDB.names, ns.recipeDB.trainer, ns.recipeDB.all, ns.recipeDB.skill\n")
         for sid in sorted(teaches):
             f.write("I[%d]=%d\n" % (sid, teaches[sid][0]))
         for name in sorted(loose):
@@ -123,6 +150,10 @@ def main(classic_path, tyl_folder, out_path):
             flat = ",".join("%d,%d" % (i, c) for i, c in r["reagents"])
             f.write("A[%d]={%d,%d,%d,%d,%d,%s,{%s}}\n" % (sid, line, r["product"], r["min"], r["max"],
                     learn_skill(sid, r, trainer, items_skill), lua_str(r["name"]), flat))
+        for sid in sorted(recipes):
+            r = recipes[sid]
+            if PROFESSION_LINE.get(r["profession"]) and any(r["edges"]):
+                f.write("S[%d]={%d,%d,%d}\n" % ((sid,) + r["edges"]))
         for sid in sorted(trainer):
             c, rank, npc, nm = trainer[sid]
             f.write("T[%d]={%d,%d,%d,%s}\n" % (sid, c, rank, npc, lua_str(nm)))
@@ -132,6 +163,12 @@ def main(classic_path, tyl_folder, out_path):
         v = learn_skill(sid, r, trainer, items_skill)
         counts["exact" if v > 0 else "estimate" if v < 0 else "unknown"] += 1
     print(f"{len(recipes)} bundled recipes, learn skill: {dict(counts)}")
+    cov = collections.Counter()
+    for r in recipes.values():
+        if PROFESSION_LINE.get(r["profession"]):
+            n = sum(1 for e in r["edges"] if e)
+            cov["all three thresholds" if n == 3 else "some thresholds" if n else "none (estimated by the addon)"] += 1
+    print(f"skill colour thresholds: {dict(cov)}")
     print(f"{len(items)} recipe items: {len(teaches)} crafts matched to an item by spell ID, "
           f"{unique_loose} more by name only, {len(trainer)} trainer costs")
 

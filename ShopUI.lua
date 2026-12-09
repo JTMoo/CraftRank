@@ -369,7 +369,13 @@ local function render()
   applyPlan()
   state.lastUsed = ns.Clock()
   local row = state.row
-  panel.head:SetText(("%sx |c%s%s|r"):format(ns.FormatCount(list.makes), ns.ItemColor(row.itemID), ns.ItemName(row.itemID)))
+  if row.plan then
+    panel.head:SetText("|cffffd100" .. (row.planTitle or "Leveling plan") .. "|r")
+  else
+    panel.head:SetText(("%sx |c%s%s|r"):format(ns.FormatCount(list.makes), ns.ItemColor(row.itemID), ns.ItemName(row.itemID)))
+  end
+  panel.title:SetText(row.plan and "Leveling shopping list" or "Shopping list")
+  panel.tSellLabel:SetText(row.plan and "Crafts sell for" or "Sells for")
 
   local entries = buildEntries(list)
   local shown = #entries > LINES and LINES - 1 or #entries
@@ -463,11 +469,13 @@ local function render()
     panel.tRecipe:SetText(text)
   end
   updateRouteButton()
-  panel.minus:SetEnabled(state.crafts > 1)
-  panel.plus:SetEnabled(state.crafts < MAX_CRAFTS)
+  panel.minus:SetEnabled(not row.plan and state.crafts > 1)
+  panel.plus:SetEnabled(not row.plan and state.crafts < MAX_CRAFTS)
+  panel.box:SetEnabled(not row.plan)
 end
 
 local function setCrafts(n)
+  if state.row and state.row.plan then return end
   state.crafts = math.max(1, math.min(MAX_CRAFTS, math.floor(n)))
   state.plan, state.cursor, state.route = nil, nil, nil
   -- Remembered per recipe (1 is the default, so it needs no entry).
@@ -504,6 +512,7 @@ local function build(parent)
     local l = panel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     l:SetPoint("TOPLEFT", 16, y)
     l:SetText(text)
+    panel[key .. "Label"] = l
     local v = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     v:SetPoint("TOPRIGHT", -16, y)
     v:SetJustifyH("RIGHT")
@@ -531,6 +540,11 @@ local function build(parent)
   end)
   panel.zSell = zone(-73, function(tt)
     if not list then return false end
+    if list.row.plan then
+      tt:AddLine("Crafts sell for", 1, 1, 1)
+      tt:AddLine(("Everything the planned crafts make, sold at today's AH prices after the 5%% AH cut: %s. Crafts that make something nobody buys count nothing."):format(ns.Money(list.revenue)), 0.8, 0.8, 0.8, true)
+      return
+    end
     tt:AddLine("Sells for", 1, 1, 1)
     tt:AddLine(("%sx %s at %s each after the 5%% AH cut%s."):format(ns.FormatCount(list.makes), ns.ItemName(list.row.itemID),
       ns.Money(list.row.net / math.max(1, list.row.yield)), list.row.via == "Vendor" and " (a vendor pays this)" or ""), 0.8, 0.8, 0.8, true)
@@ -561,7 +575,10 @@ local function build(parent)
   box:SetJustifyH("CENTER")
   box:SetText("1")
   panel.box = box
-  ns.OnHover(box, function(tt) tt:AddLine("Number of crafts", 1, 1, 1) end, "ANCHOR_TOP")
+  ns.OnHover(box, function(tt)
+    tt:AddLine("Number of crafts", 1, 1, 1)
+    if state.row and state.row.plan then tt:AddLine("The plan fixes how many of each craft to make.", 1, 0.5, 0.25, true) end
+  end, "ANCHOR_TOP")
 
   local plus = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
   plus:SetSize(24, 22)
@@ -569,10 +586,12 @@ local function build(parent)
   plus:SetText("+")
   panel.plus = plus
   ns.OnHover(minus, function(tt)
-    if state.crafts <= 1 then tt:AddLine("At least 1 craft.", 1, 0.5, 0.25) else tt:AddLine("One craft less", 1, 1, 1) end
+    if state.row and state.row.plan then tt:AddLine("The plan fixes how many of each craft to make.", 1, 0.5, 0.25, true)
+    elseif state.crafts <= 1 then tt:AddLine("At least 1 craft.", 1, 0.5, 0.25) else tt:AddLine("One craft less", 1, 1, 1) end
   end, "ANCHOR_TOP")
   ns.OnHover(plus, function(tt)
-    if state.crafts >= MAX_CRAFTS then tt:AddLine(("At most %d crafts."):format(MAX_CRAFTS), 1, 0.5, 0.25) else tt:AddLine("One craft more", 1, 1, 1) end
+    if state.row and state.row.plan then tt:AddLine("The plan fixes how many of each craft to make.", 1, 0.5, 0.25, true)
+    elseif state.crafts >= MAX_CRAFTS then tt:AddLine(("At most %d crafts."):format(MAX_CRAFTS), 1, 0.5, 0.25) else tt:AddLine("One craft more", 1, 1, 1) end
   end, "ANCHOR_TOP")
 
   local printBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
@@ -666,15 +685,29 @@ function ns.EnsureShoppingPanel(parent)
 end
 
 -- Opens the panel for a ranked craft row.
-function ns.ShowShoppingList(row, parent)
+function ns.ShowShoppingList(row, parent, qty)
   if not row or row.kind ~= "craft" then return end
   if not panel then build(parent) end
   state.row, state.plan, state.cursor, state.route = row, nil, nil, nil
-  state.crafts = math.max(1, math.min(MAX_CRAFTS, ns.db.shopQty[row.recipeID] or 1))
+  state.crafts = math.max(1, math.min(MAX_CRAFTS, math.floor(qty or ns.db.shopQty[row.recipeID] or 1)))
   panel.box:SetNumber(state.crafts)
   panel:Show()
   render()
 end
+
+-- Opens the panel for a leveling plan (ns.Leveling.PlanRow): every planned craft merged into one list.
+function ns.ShowPlanList(planRow, parent)
+  if not planRow then return end
+  if not panel then build(parent) end
+  state.row, state.plan, state.cursor, state.route = planRow, nil, nil, nil
+  state.crafts = 1
+  panel.box:SetNumber(1)
+  panel:Show()
+  render()
+end
+
+-- The list the panel shows now (nil when closed): the Leveling tab prints it.
+function ns.CurrentShoppingList() return panel and panel:IsShown() and list or nil end
 
 function ns.HideShoppingList()
   if panel then panel:Hide() end
@@ -710,7 +743,7 @@ end
 -- The auction house opened or closed: refresh the lines, and hint when a list was used recently.
 function ns.ShopAHChanged(opened)
   if panel and panel:IsShown() then render(); return end
-  if not (opened and state.row and state.lastUsed and ns.Clock() - state.lastUsed < HINT_MINUTES * 60) then return end
+  if not (opened and state.row and not state.row.plan and state.lastUsed and ns.Clock() - state.lastUsed < HINT_MINUTES * 60) then return end
   list = ns.ShoppingList(state.row, state.crafts)
   applyPlan()
   local n = #pendingAH()

@@ -211,7 +211,7 @@ local function tooRare(seen)
 end
 
 -- Prices one recipe of the pool. Returns a row (profit is per craft), or nil when a price is missing.
-local function evalRecipe(run, recipeID, e)
+local function evalRecipe(run, recipeID, e, lenient)
   local r = e.recipe
   local prof = r.profession or "?"
   local cost = craftCost(run, r, 0, { [r.output] = true })
@@ -221,6 +221,8 @@ local function evalRecipe(run, recipeID, e)
   local net, via
   if ah then net, via = ah * (1 - ns.AH_CUT) * y, "AH" end
   if vs and (not net or vs * y > net) then net, via = vs * y, "Vendor" end
+  -- lenient (the Leveling tab): a craft whose result nobody buys is still a way to level, it just costs its materials
+  if lenient and cost and not net then net, via = 0, nil end
   if not (cost and net and cost.total > 0) then return end
   local profit = net - cost.total
   if profit ~= profit or profit == math.huge or profit == -math.huge then return end
@@ -239,7 +241,7 @@ local function evalRecipe(run, recipeID, e)
     crafters = e.crafters, mine = e.mine, cd = r.cd,
     recipeID = recipeID, recipe = r, cost = cost, net = net, via = via,
     seen = via == "AH" and ns.Prices.AHSeen(r.output) or nil,
-    profit = profit, margin = profit / cost.total, yield = y,
+    profit = profit, margin = profit / cost.total, yield = y, noSale = lenient and via == nil or nil,
   }
   row.risky = via == "AH" and riskyRatio(r.output, ah, row.seen) or nil
   if ns.Market then ns.Market.Annotate(row) end
@@ -549,6 +551,29 @@ function canMakeNow(row, counts)
   return true
 end
 
+-- How many crafts of a ranked row the bags and bank can supply (sub-crafts and owned intermediates count), at most `cap`.
+function ns.CraftsFromBags(row, cap)
+  cap = cap or 99
+  local function can(n)
+    for _, m in ipairs((expandTree(row.cost.parts, n, ownedCount))) do
+      if m.buy > 0 then return false end
+    end
+    return true
+  end
+  if not can(1) then return 0 end
+  local lo, hi = 1, 2
+  while hi <= cap and can(hi) do lo, hi = hi, hi * 2 end
+  if hi > cap then
+    if can(cap) then return cap end
+    hi = cap
+  end
+  while hi - lo > 1 do
+    local mid = math.floor((lo + hi) / 2)
+    if can(mid) then lo = mid else hi = mid end
+  end
+  return lo
+end
+
 -- Splits a shopping list into the order you would do it in:
 --   { kind = "ah",     title, cost, items = mats }      buy at the auction house
 --   { kind = "vendor", title, zone, where, cost, items } one group per vendor (where = pin target)
@@ -652,10 +677,12 @@ local function learnEntry(row)
   return L
 end
 
-local function buildGroups(mats, steps, learn)
+local function buildGroups(mats, steps, learns)
   local ah, vendors, order, unknown, owned = { kind = "ah", title = "Auction house", cost = 0, items = {} }, {}, {}, nil, {}
   local vmats, commons = {}, {} -- common items (many vendors sell them) are placed after the specific stops
-  if learn and learn.mat then vmats[1] = { m = learn.mat, cands = vendorCandidates(learn.mat) } end
+  for _, learn in ipairs(learns or {}) do
+    if learn.mat then vmats[#vmats + 1] = { m = learn.mat, cands = vendorCandidates(learn.mat) } end
+  end
   for _, m in ipairs(mats) do
     if m.buy <= 0 then
       if m.need > 0 then owned[#owned + 1] = m end
@@ -745,7 +772,7 @@ local function buildGroups(mats, steps, learn)
   if unknown then order[#order + 1] = unknown end
 
   local groups = {}
-  if learn then groups[1] = { kind = "learn", title = "Learn first", items = { learn } } end
+  if learns and #learns > 0 then groups[1] = { kind = "learn", title = "Learn first", items = learns } end
   if #ah.items > 0 then groups[#groups + 1] = ah end
   for _, g in ipairs(order) do groups[#groups + 1] = g end
   if #steps > 0 then
@@ -787,14 +814,23 @@ function ns.ShoppingList(row, crafts)
   end
   for _, m in ipairs(allMats) do totalCost = totalCost + m.cost end
   local revenue = row.net * crafts
-  local learn = learnEntry(row)
+  -- A leveling plan (ns.PlanRow) can need several recipes: row.learnRows lists the unlearned ones.
+  local learns = {}
+  for _, lr in ipairs(row.learnRows or { row }) do
+    local L = learnEntry(lr)
+    if L then learns[#learns + 1] = L end
+  end
+  local learn = learns[1]
   -- The recipe is a one-time cost: reported next to the totals, never part of the profit.
-  local recipeCost = learn and not learn.done and learn.cost or nil
+  local recipeCost
+  for _, L in ipairs(learns) do
+    if not L.done and L.cost then recipeCost = (recipeCost or 0) + L.cost end
+  end
   local planned = row.yield * crafts
-  return { row = row, crafts = crafts, makes = planned, mats = mats, steps = steps, learn = learn,
-           marketInfo = ns.Market and ns.Market.Info(row.itemID) or nil,
-           groups = buildGroups(mats, steps, learn), buyCost = buyCost, totalCost = totalCost, revenue = revenue, profit = revenue - totalCost,
-           recipeCost = recipeCost, payoff = ns.PaysOffAfter(recipeCost, row.profit) }
+  return { row = row, crafts = crafts, makes = planned, mats = mats, steps = steps, learn = learn, learns = learns,
+           marketInfo = (not row.plan and ns.Market) and ns.Market.Info(row.itemID) or nil,
+           groups = buildGroups(mats, steps, learns), buyCost = buyCost, totalCost = totalCost, revenue = revenue, profit = revenue - totalCost,
+           recipeCost = recipeCost, payoff = not row.plan and ns.PaysOffAfter(recipeCost, row.profit) or nil }
 end
 
 -- "3h 20m", "2d 4h", "5m", "under 1m".
@@ -845,9 +881,13 @@ ns.ChatItem = chatItem
 -- crafts to make first and, only when the craft is not learned, the recipe.
 local MAX_STOPS, MAX_AH_ITEMS = 3, 6
 function ns.PrintShoppingList(list)
-  ns.Print(("%sx %s: buy %s, sells %s, profit %s"):format(ns.FormatCount(list.makes), chatItem(list.row.itemID),
-    ns.Money(list.buyCost), ns.Money(list.revenue), ns.SignedMoney(list.profit)))
-  local stops, crafts, learn = {}, nil, nil
+  if list.row.plan then
+    ns.Print(("%s: buy %s, sells %s, profit %s"):format(list.row.planTitle or "Leveling plan", ns.Money(list.buyCost), ns.Money(list.revenue), ns.SignedMoney(list.profit)))
+  else
+    ns.Print(("%sx %s: buy %s, sells %s, profit %s"):format(ns.FormatCount(list.makes), chatItem(list.row.itemID),
+      ns.Money(list.buyCost), ns.Money(list.revenue), ns.SignedMoney(list.profit)))
+  end
+  local stops, crafts, learns = {}, nil, nil
   for _, g in ipairs(list.groups) do
     if g.kind == "ah" then
       local parts, extra = {}, 0
@@ -866,7 +906,7 @@ function ns.PrintShoppingList(list)
     elseif g.kind == "craft" then
       crafts = g
     elseif g.kind == "learn" then
-      learn = g.items[1]
+      learns = g.items
     end
   end
   for i, g in ipairs(stops) do
@@ -895,15 +935,18 @@ function ns.PrintShoppingList(list)
     end
     ns.Print("Craft first: " .. table.concat(parts, ", "))
   end
-  if learn and not learn.done then
-    local how
-    if learn.kind == "vendor" then
-      local w = learn.mat and learn.mat.where and learn.mat.where[1]
-      how = "at vendor " .. (w and w.name or "?")
-    elseif learn.kind == "ah" then how = "from the auction house"
-    elseif learn.kind == "trainer" then how = "from any " .. (learn.profession or "") .. " trainer"
-    else how = (learn.plain or ""):match("^[^\n]+") or "source unknown" end
-    ns.Print(("Learn: %s %s%s"):format(learn.name, how, learn.cost and (" " .. ns.Money(learn.cost)) or ""))
+  for i, learn in ipairs(learns or {}) do
+    if i > 3 then ns.Print(("+%d more recipe%s to learn"):format(#learns - 3, #learns - 3 == 1 and "" or "s")); break end
+    if not learn.done then
+      local how
+      if learn.kind == "vendor" then
+        local w = learn.mat and learn.mat.where and learn.mat.where[1]
+        how = "at vendor " .. (w and w.name or "?")
+      elseif learn.kind == "ah" then how = "from the auction house"
+      elseif learn.kind == "trainer" then how = "from any " .. (learn.profession or "") .. " trainer"
+      else how = (learn.plain or ""):match("^[^\n]+") or "source unknown" end
+      ns.Print(("Learn: %s %s%s"):format(learn.name, how, learn.cost and (" " .. ns.Money(learn.cost)) or ""))
+    end
   end
 end
 

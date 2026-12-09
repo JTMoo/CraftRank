@@ -110,6 +110,32 @@ line("Rank, all professions, fresh prices", best(function() NS.Rank() end))
 line("Rank, all professions, bundled rows cached", best(function() NS.Rank(true) end))
 line("RefreshUI(true), all professions", best(function() NS.RefreshUI(true) end))
 line("RefreshUI, profession filter set", best(function() s.profFilter = "Tailoring"; NS.RefreshUI(true); s.profFilter = "" end))
+s.includeUnlearned, s.unlearnedAll = true, true
+-- Leveling: every Tailoring craft evaluated once (candidates), then the ranking and the plan; the tab itself
+do
+  local cd = NS.db.chars[NS.CharKey()]
+  cd.professions = { { line = 197, name = "Tailoring", rank = 118, max = 150 } }
+  PROFS = { { name = "Tailoring", line = 197, rank = 118, max = 150 } }
+  GetProfessions = function() return 1 end
+  GetProfessionInfo = function(i) local p = PROFS[i]; return p.name, 1, p.rank, p.max, 0, 0, p.line end
+  NS.RefreshProfessions(); RunTimers()
+  -- price every output and reagent of the bundled Tailoring crafts
+  for _, id in ipairs(NS.BundledLine(197)) do
+    local a = NS.recipeDB.all[id]
+    if a[2] ~= 0 then
+      AH[a[2]] = AH[a[2]] or math.random(100, 20000); NAMES[a[2]] = NAMES[a[2]] or a[6]
+      for i = 1, #a[7] - 1, 2 do local m = a[7][i]; AH[m] = AH[m] or math.random(10, 3000); NAMES[m] = NAMES[m] or ("Mat " .. m) end
+    end
+  end
+  NS.Prices.ClearCache()
+  local st = NS.Leveling.Compute()
+  print(string.format("leveling: %d candidates, %d rows, plan %d steps, nodata %d noprice %d", #st.cands, #st.rows, st.plan and #st.plan.steps or 0, st.stats.nodata, st.stats.noprice))
+  line("Leveling: candidates + rows + plan, fresh", best(function() NS.Leveling.Forget(); NS.Leveling.Compute() end))
+  line("Leveling: rows + plan, candidates kept", best(function() NS.Leveling.Compute(true) end))
+  s.mode = "level"
+  line("RefreshUI, Leveling tab", best(function() NS.RefreshUI(true) end))
+  s.mode = "crafts"
+end
 s.includeUnlearned, s.unlearnedAll = false, false
 
 local box = CraftRankFrame.searchBox
