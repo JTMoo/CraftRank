@@ -20,7 +20,7 @@ local _, ns = ...
 ns.Market = {}
 local M = ns.Market
 
-M.MAX_SNAPS = 14       -- snapshots kept per realm
+M.MAX_SNAPS = 10       -- snapshots kept per realm (14 made the saved file about 2 MB with every bundled recipe tracked)
 M.MAX_GAP_H = 48       -- drops between snapshots further apart than this are not used
 M.MIN_GAP_H = 1        -- and scans closer than this are too noisy to tell sales
 M.DISCOUNT = 0.7       -- share of a seller's drop that counts as sold (the rest: expired or cancelled)
