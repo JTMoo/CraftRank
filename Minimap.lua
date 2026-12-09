@@ -9,7 +9,7 @@ local button
 
 local function showTooltip(owner)
   GameTooltip:SetOwner(owner, "ANCHOR_LEFT")
-  GameTooltip:AddLine("CraftRank")
+  GameTooltip:AddLine("CraftRank " .. ns.version)
   GameTooltip:AddLine("Click: open or close the window", 1, 1, 1)
   GameTooltip:AddLine("Drag: move this button", 1, 1, 1)
   GameTooltip:AddLine("/crank minimap hides it", 0.6, 0.6, 0.6)

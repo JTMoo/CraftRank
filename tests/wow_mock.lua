@@ -128,7 +128,7 @@ function OpenMenu(dd)
   end
   root.CreateButton = root.CreateRadio
   root.CreateCheckbox = root.CreateRadio
-  function root:CreateDivider() end
+  function root:CreateDivider() entries.dividerAt = #entries end
   function root:SetTag() end
   dd._menuGen(dd, root)
   return entries

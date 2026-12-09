@@ -133,7 +133,7 @@ function resolveItem(run, itemID, depth, visiting)
       local e = run.pool[recipeID]
       local c = craftCost(run, e.recipe, depth, visiting)
       if c and (not best or c.perUnit < best.unit) then
-        c.recipeID, c.crafters, c.mine = recipeID, e.crafters, e.mine
+        c.recipeID, c.crafters, c.mine, c.recipe = recipeID, e.crafters, e.mine, e.recipe
         best = { itemID = itemID, unit = c.perUnit, source = "Craft", craft = c }
       end
     end
@@ -151,8 +151,7 @@ local SORT_VALUE = {
   cost = function(r) return r.costTotal end,
   sell = function(r) return r.net end,
   seen = function(r) return r.seen end,
-  market = function(r) return r.perDay end,
-  gold = function(r) return r.goldDay end,
+  listed = function(r) return r.listed end,
   profit = function(r) return r.profit end,
   margin = function(r) return r.margin end,
 }
@@ -239,15 +238,38 @@ ns.EvalRecipe = evalRecipe
 
 local canMakeNow -- needs expandTree, defined further down
 
--- Items whose estimated sales per day are under the limit. Unknown volume is never hidden.
-local function lowVolume(row)
+-- Items with fewer listed on the AH than the Min listed setting (0 = off). Without listing data they stay.
+local function belowMinListed(row)
+  local min = ns.db.settings.minListed or 0
+  return min > 0 and row.listed ~= nil and row.listed < min
+end
+
+-- Rows of recipes nobody knows (the bundled ones, over 2000 in all) are priced again only when something they
+-- depend on changed: prices, the learned recipes (sub-crafts), the skills of the characters, the pooled
+-- characters or the sub-craft settings. A refresh that only moved a filter or the market numbers reuses them
+-- (Market.Annotate still runs on every row).
+local bundledCache = { sig = nil, rows = {} }
+
+local function bundledSignature(run)
   local s = ns.db.settings
-  return s.hideLowVolume and row.perDay ~= nil and row.perDay < (s.minPerDay or 1)
+  local n, sum, sq = 0, 0, 0
+  for id, e in pairs(run.pool) do
+    if e.learned then n = n + 1; sum = sum + id; sq = (sq + id * id) % 2147483647 end
+  end
+  local parts = { ns.Prices.Epoch(), s.useSubCrafts and 1 or 0, s.maxDepth or 4, n, sum, sq }
+  for _, key in ipairs(ns.PoolKeys()) do
+    local cd = ns.db.chars[key]
+    parts[#parts + 1] = key
+    for _, p in ipairs(type(cd) == "table" and type(cd.professions) == "table" and cd.professions or {}) do
+      if type(p) == "table" then parts[#parts + 1] = tostring(p.line) .. ":" .. tostring(p.rank) end
+    end
+  end
+  return table.concat(parts, "|")
 end
 
 -- Builds the ranked list. Returns rows, number of recipes skipped for missing prices,
 -- number hidden as rarely seen, number hidden because their materials are not in your bags, number hidden
--- for low volume. Prices are looked up fresh unless keepPrices is set (then the
+-- below Min listed. Prices are looked up fresh unless keepPrices is set (then the
 -- price cache of a recent run is reused, which saves the price addon calls).
 function ns.Rank(keepPrices)
   if not keepPrices then ns.Prices.ClearCache() end
@@ -255,17 +277,32 @@ function ns.Rank(keepPrices)
   local run = newRun()
   local rows, skipped, hidden, missing, quiet = {}, 0, 0, 0, 0
   local counts = {}
+  local sig = bundledSignature(run)
+  if not keepPrices or sig ~= bundledCache.sig then bundledCache.sig, bundledCache.rows = sig, {} end
+  local cached = bundledCache.rows
 
   for recipeID, e in pairs(run.pool) do
     if e.learned or s.includeUnlearned then
-      local row = evalRecipe(run, recipeID, e)
+      local row
+      if e.bundled and not e.learned then
+        row = cached[recipeID]
+        if row == nil then
+          row = evalRecipe(run, recipeID, e) or false
+          cached[recipeID] = row
+        elseif row and ns.Market then
+          ns.Market.Annotate(row)
+        end
+        row = row or nil
+      else
+        row = evalRecipe(run, recipeID, e)
+      end
       if not row then
         skipped = skipped + 1
       elseif s.onlyProfitable and row.profit <= 0 then
         -- not shown
       elseif tooRare(row.seen) then
         hidden = hidden + 1
-      elseif lowVolume(row) then
+      elseif belowMinListed(row) then
         quiet = quiet + 1
       elseif s.matsInBags and not canMakeNow(row, counts) then
         missing = missing + 1
@@ -424,7 +461,7 @@ local function expandTree(parts, crafts, have)
     local batches = math.ceil(remaining / nodes[id].sub.yield - 1e-9)
     steps[#steps + 1] = { itemID = id, need = required, have = owned, make = remaining, batches = batches,
                           output = batches * nodes[id].sub.yield, crafters = nodes[id].sub.crafters,
-                          mine = nodes[id].sub.mine, depth = nodes[id].depth }
+                          mine = nodes[id].sub.mine, depth = nodes[id].depth, recipe = nodes[id].sub.recipe }
     add(nodes[id].sub.parts, batches)
   end
 
@@ -564,6 +601,10 @@ local function buildGroups(mats, steps, learn)
       ah.cost = ah.cost + m.cost
     end
   end
+  table.sort(ah.items, function(a, b)
+    if a.cost ~= b.cost then return a.cost > b.cost end
+    return a.itemID < b.itemID
+  end)
   mergeVendors(vmats, function(w, m)
     local g
     if w then
@@ -640,7 +681,6 @@ function ns.ShoppingList(row, crafts)
   local recipeCost = learn and not learn.done and learn.cost or nil
   local planned = row.yield * crafts
   return { row = row, crafts = crafts, makes = planned, mats = mats, steps = steps, learn = learn,
-           market = ns.Market and ns.Market.PlanNote(row.itemID, planned) or nil,
            marketInfo = ns.Market and ns.Market.Info(row.itemID) or nil,
            groups = buildGroups(mats, steps, learn), buyCost = buyCost, totalCost = totalCost, revenue = revenue, profit = revenue - totalCost,
            recipeCost = recipeCost, payoff = ns.PaysOffAfter(recipeCost, row.profit) }
@@ -682,45 +722,75 @@ function ns.FormatCount(n)
   return ("%.2f"):format(n)
 end
 
+-- Item link for chat when the client knows the item, else the plain name.
+local function chatItem(itemID)
+  local ok, _, link = pcall(C_Item.GetItemInfo, itemID)
+  if ok and type(link) == "string" and link ~= "" then return link end
+  return ns.ItemName(itemID)
+end
+ns.ChatItem = chatItem
+
+-- Print to chat: about five lines. Summary, auction house, one line per vendor stop (three at most), the
+-- crafts to make first and, only when the craft is not learned, the recipe.
+local MAX_STOPS, MAX_AH_ITEMS = 3, 6
 function ns.PrintShoppingList(list)
-  ns.Print(("Shopping list: %d x %s (makes about %s)"):format(list.crafts, ns.ItemName(list.row.itemID),
-    ns.FormatCount(list.makes)))
+  ns.Print(("%sx %s: buy %s, sells %s, profit %s"):format(ns.FormatCount(list.makes), chatItem(list.row.itemID),
+    ns.Money(list.buyCost), ns.Money(list.revenue), ns.SignedMoney(list.profit)))
+  local stops, crafts, learn = {}, nil, nil
   for _, g in ipairs(list.groups) do
-    if g.kind == "vendor" then
-      local place = ns.VendorDB.Place(g.where, ", ")
-      ns.Print(("%s%s, buy for %s"):format(g.title, place and (" (" .. place .. ")") or "", ns.Money(g.cost)))
-    elseif g.kind == "ah" then
-      ns.Print(("Auction house, buy for %s"):format(ns.Money(g.cost)))
-    else
-      ns.Print(g.title)
+    if g.kind == "ah" then
+      local parts, extra = {}, 0
+      for _, m in ipairs(g.items) do
+        if m.buy > 0 and not m.done then
+          if #parts < MAX_AH_ITEMS then
+            parts[#parts + 1] = ("%s %s %s"):format(ns.FormatCount(m.buy), chatItem(m.itemID), ns.Money(m.cost))
+          else
+            extra = extra + 1
+          end
+        end
+      end
+      if #parts > 0 then ns.Print("AH: " .. table.concat(parts, ", ") .. (extra > 0 and (" +" .. extra .. " more") or "")) end
+    elseif g.kind == "vendor" then
+      stops[#stops + 1] = g
+    elseif g.kind == "craft" then
+      crafts = g
+    elseif g.kind == "learn" then
+      learn = g.items[1]
     end
-    for _, e in ipairs(g.items) do
-      if g.kind == "learn" then
-        local how = e.done and "the recipe item is in your bags"
-          or (e.cost and (ns.DescribeAcquire(e.acq.best) .. ", " .. ns.Money(e.cost)) or "price unknown")
-        ns.Print(("  learn %s: %s"):format(e.name, how))
-        if e.plain and e.plain ~= "" then ns.Print("    " .. e.plain:gsub("\n", ", ")) end
-      elseif g.kind == "craft" then
-        local who = (not e.mine and e.crafters and e.crafters[1]) and (" by " .. table.concat(e.crafters, "/")) or ""
-        ns.Print(("  craft%s %s x %s (%d batch%s, have %s of %s)"):format(who, ns.FormatCount(e.output),
-          ns.ItemName(e.itemID), e.batches, e.batches == 1 and "" or "es", ns.FormatCount(e.have), ns.FormatCount(e.need)))
-      elseif g.kind == "owned" or e.done then
-        ns.Print(("  %s x %s (have %s)"):format(ns.FormatCount(e.need), ns.ItemName(e.itemID), ns.FormatCount(e.have)))
-      else
-        ns.Print(("  %s x %s: have %s, buy %s for %s"):format(ns.FormatCount(e.need), ns.ItemName(e.itemID),
-          ns.FormatCount(e.have), ns.FormatCount(e.buy), ns.Money(e.cost)))
+  end
+  for i, g in ipairs(stops) do
+    if i > MAX_STOPS then
+      ns.Print(("+%d more stop%s"):format(#stops - MAX_STOPS, #stops - MAX_STOPS == 1 and "" or "s"))
+      break
+    end
+    local parts = {}
+    for _, m in ipairs(g.items) do
+      if not m.recipe then
+        parts[#parts + 1] = ("%s %s %s"):format(ns.FormatCount(m.buy), chatItem(m.itemID), ns.Money(m.cost))
       end
     end
+    if #parts > 0 then
+      ns.Print(("Vendor %s%s: %s"):format(g.title, g.zone and (" (" .. g.zone .. ")") or "", table.concat(parts, ", ")))
+    end
   end
-  ns.Print(("Buy now %s. All materials at market %s. Sells for %s. Profit %s."):format(
-    ns.Money(list.buyCost), ns.Money(list.totalCost), ns.Money(list.revenue), ns.Money(list.profit)))
-  if list.market then
-    ns.Print(("Market: %d listed, ~%s/day. %s%s"):format(list.market.info.listed, ns.Market.Rate(list.market.info.perDay),
-      list.market.text, list.market.warn and " That is more than it takes." or ""))
+  if crafts then
+    local parts = {}
+    for _, st in ipairs(crafts.items) do
+      local name = st.recipe and ns.RecipeName(st.recipe) or ns.ItemName(st.itemID)
+      local who = (not st.mine and st.crafters and st.crafters[1]) and (" (" .. st.crafters[1] .. ")") or ""
+      parts[#parts + 1] = ("%sx %s%s"):format(ns.FormatCount(st.batches), name, who)
+    end
+    ns.Print("Craft first: " .. table.concat(parts, ", "))
   end
-  if list.recipeCost then
-    ns.Print(("Plus the recipe %s (not in the profit above)%s."):format(ns.Money(list.recipeCost),
-      list.payoff and (", pays off after " .. list.payoff .. " craft" .. (list.payoff == 1 and "" or "s")) or ""))
+  if learn and not learn.done then
+    local how
+    if learn.kind == "vendor" then
+      local w = learn.mat and learn.mat.where and learn.mat.where[1]
+      how = "at vendor " .. (w and w.name or "?")
+    elseif learn.kind == "ah" then how = "from the auction house"
+    elseif learn.kind == "trainer" then how = "from any " .. (learn.profession or "") .. " trainer"
+    else how = (learn.plain or ""):match("^[^\n]+") or "source unknown" end
+    ns.Print(("Learn: %s %s%s"):format(learn.name, how, learn.cost and (" " .. ns.Money(learn.cost)) or ""))
   end
 end
 
@@ -757,7 +827,7 @@ end
 function ns.RankFlips(only, keepPrices)
   if not keepPrices then ns.Prices.ClearCache() end
   local s = ns.db.settings
-  local rows, skipped, hidden, quiet = {}, 0, 0, 0
+  local rows, skipped, hidden = {}, 0, 0
   for _, itemID in ipairs(only or ns.VendorDB.AllItems()) do
     local v = ns.VendorDB.Get(itemID)
     local ah, net, profit, seen = ns.FlipEconomics(itemID, v)
@@ -774,14 +844,14 @@ function ns.RankFlips(only, keepPrices)
           risky = riskyRatio(itemID, ah, seen),
         }
         if ns.Market then ns.Market.Annotate(row) end
-        if lowVolume(row) and not only then quiet = quiet + 1 else rows[#rows + 1] = row end
+        rows[#rows + 1] = row -- Min listed does not apply to flips
       end
     elseif v then
       skipped = skipped + 1
     end
   end
   ns.SortRows(rows)
-  return rows, skipped, hidden, quiet
+  return rows, skipped, hidden
 end
 
 -- Chat note at login: the best cooldown craft of this character that is ready and profitable.

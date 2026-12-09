@@ -1,6 +1,14 @@
 local ADDON, ns = ...
 
 ns.name = ADDON
+
+-- The installed version, read from the .toc so no Lua file repeats it. "?" when the client will not say.
+do
+  local get = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
+  local ok, v = false, nil
+  if get then ok, v = pcall(get, ADDON, "Version") end
+  ns.version = (ok and type(v) == "string" and v ~= "") and v or "?"
+end
 ns.AH_CUT = 0.05 -- auction house cut on sales
 
 local defaults = {
@@ -10,11 +18,10 @@ local defaults = {
     cooldownNote = true, -- login note when a profitable cooldown craft is ready
     tooltipLines = true, -- CraftRank block on item tooltips
     useAlts = true,    -- also use recipes of other characters on this realm
-    includeUnlearned = false,
-    unlearnedAll = false, -- with includeUnlearned: recipes of every profession, not only those of your characters
-    sortKey = "gold", -- column to sort by: item, prof, cost, sell, market, gold, profit, margin
-    hideLowVolume = false, -- hide items whose estimated sales per day are under minPerDay (unknown volume stays)
-    minPerDay = 1,
+    includeUnlearned = true, -- also list recipes nobody has learned (the bundled ones; see Bundled.lua)
+    unlearnedAll = true, -- with includeUnlearned: recipes of every profession, not only those of your characters
+    sortKey = "profit", -- column to sort by: item, prof, cost, sell, seen, listed, profit, margin
+    minListed = 100, -- Crafts mode: hide crafts with fewer than this many listed on the AH (0 = off; no data = shown)
     sortDesc = true,
     profFilter = "",    -- profession shown in Crafts mode, "" = all
     mode = "crafts",   -- "crafts" | "flips"
@@ -26,6 +33,7 @@ local defaults = {
     minimap = { hide = false, angle = 200 },
   },
   shopQty = {},      -- [recipeID] = number of crafts last used in the shopping list
+  settingsVersion = 2, -- one-time settings migrations done (see ADDON_LOADED)
   errors = {},       -- last 20 caught errors, see /crank errors
   introSeen = false, -- true once the window was opened (stops the login hint)
   helpDismissed = false, -- the quick-start strip above the window was closed (/crank help shows it again)
@@ -175,19 +183,21 @@ ns.OnScript(f, "OnEvent", function(self, event, name)
   CraftRankDB = CraftRankDB or {}
   -- Someone who already used the window does not need the quick-start strip.
   if CraftRankDB.helpDismissed == nil and CraftRankDB.introSeen == true then CraftRankDB.helpDismissed = true end
+  local priorVersion = CraftRankDB.settingsVersion or 0
   applyDefaults(CraftRankDB, defaults)
   for _, e in ipairs(pendingErrors) do CraftRankDB.errors[#CraftRankDB.errors + 1] = e end
   wipe(pendingErrors)
   -- Older versions had a Sort button (profit or margin).
   local st = CraftRankDB.settings
   if st.sortBy then st.sortKey = st.sortBy; st.sortBy = nil end
-  -- 0.12.0: the Seen column became Market, and "profit" stopped being the default sort. Someone still on the
-  -- old default moves to Gold/day once; a later explicit choice of profit stays.
-  if st.sortKey == "seen" then st.sortKey = "gold" end
-  if not CraftRankDB.marketSortDone then
-    CraftRankDB.marketSortDone = true
-    if st.sortKey == "profit" and st.sortDesc ~= false then st.sortKey = "gold" end
+  -- 0.13.0: everyone starts with all professions and all recipes listed, once. Their later choice stays.
+  if priorVersion < 2 then
+    st.includeUnlearned, st.unlearnedAll = true, true
+    CraftRankDB.settingsVersion = 2
   end
+  -- 0.13.0: Gold/day and Hide low volume (0.12.0) are gone; the Market column became Listed.
+  if st.sortKey == "gold" then st.sortKey = "profit" elseif st.sortKey == "market" then st.sortKey = "listed" end
+  st.hideLowVolume, st.minPerDay, CraftRankDB.marketSortDone = nil, nil, nil
   ns.db = CraftRankDB
   self:UnregisterEvent("ADDON_LOADED")
   -- Each part starts on its own, so one failing part does not stop the others.
@@ -197,6 +207,7 @@ ns.OnScript(f, "OnEvent", function(self, event, name)
 end, "core event")
 
 local function debug()
+  ns.Print("Version " .. ns.version)
   local _, build, _, iface = GetBuildInfo()
   ns.Print(("Client build %s, interface %s"):format(tostring(build), tostring(iface)))
   ns.Print("Price source: " .. (ns.Prices.SourceName() or "|cffff4040none found|r"))
@@ -286,6 +297,8 @@ SlashCmdList.CRAFTRANK = ns.Safe(function(msg)
       end
     end
     ns.Print("Run /crank flips first, then /crank pin <number>.")
+  elseif msg == "version" then
+    ns.Print("Version " .. ns.version)
   elseif msg == "selftest" then
     ns.SelfTest()
   elseif msg == "errors" then
@@ -303,6 +316,15 @@ SlashCmdList.CRAFTRANK = ns.Safe(function(msg)
       if ns.SettingsChanged then ns.SettingsChanged() end
     end
     ns.Print(("Rarely seen means fewer than %d sightings. Set it with /crank minseen <n>."):format(ns.db.settings.minSeen))
+  elseif msg:match("^minlisted") then
+    local n = tonumber(msg:match("minlisted%s+(%d+)"))
+    if n then
+      ns.db.settings.minListed = math.min(n, 999999)
+      if ns.SettingsChanged then ns.SettingsChanged() end
+    end
+    local v = ns.db.settings.minListed
+    ns.Print(v > 0 and ("Crafts with fewer than %d listed on the AH are hidden (crafts without listing data stay). /crank minlisted 0 turns it off."):format(v)
+      or "Min listed is off. /crank minlisted <n> hides crafts with fewer than n listed.")
   elseif msg == "scanmarket" then
     if ns.Market then ns.Market.RequestScan() end
   elseif msg == "scanmarket clear" then
@@ -396,6 +418,7 @@ SlashCmdList.CRAFTRANK = ns.Safe(function(msg)
     ns.Print("/crank flips [n] - print top n vendor flips to chat")
     ns.Print("/crank pin <n> - map pin on the vendor of flip n")
     ns.Print("/crank minseen <n> - what counts as rarely seen on the AH")
+    ns.Print("/crank minlisted <n> - hide crafts with fewer than n listed on the AH (0 = off)")
     ns.Print("/crank scanmarket - read the whole auction house list (auction house open) for volume and sales estimates")
     ns.Print("/crank market - what the market data holds (scanmarket clear forgets it)")
     ns.Print("/crank unlearned [mine|all] - show recipes you have not learned, from your professions or all")
@@ -406,6 +429,7 @@ SlashCmdList.CRAFTRANK = ns.Safe(function(msg)
     ns.Print("/crank minimap - show or hide the minimap button")
     ns.Print("/crank errors - show caught errors (errors clear wipes them)")
     ns.Print("/crank selftest - check the addon against this client (send the output if something fails)")
+    ns.Print("/crank version - the installed version")
     ns.Print("/crank debug - check setup")
     ns.Print("/crank chars - characters whose recipes are stored")
     ns.Print("/crank forget <name> - drop a stored character")

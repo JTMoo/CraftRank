@@ -8,8 +8,7 @@ local COLS = {
   { key = "cost",   title = "Cost",       w = 84,  justify = "RIGHT" },
   { key = "sell",   title = "Sells for",  w = 84,  justify = "RIGHT" },
   { key = "seen",   title = "Seen",       w = 40,  justify = "RIGHT" },
-  { key = "market", title = "Market",     w = 84,  justify = "RIGHT" },
-  { key = "gold",   title = "Gold/day",   w = 88,  justify = "RIGHT" },
+  { key = "listed", title = "Listed",     w = 70,  justify = "RIGHT" },
   { key = "profit", title = "Profit",     w = 88,  justify = "RIGHT" },
   { key = "margin", title = "Margin",     w = 50,  justify = "RIGHT" },
 }
@@ -32,55 +31,30 @@ local function seenText(d)
   return color .. fmtCount(d.seen) .. "|r" .. (d.risky and " |cffff9933?|r" or "")
 end
 
--- "Market" cell: listed quantity and estimated sales per day ("40 · 4/d"). Orange when under 1 a day or flooded
--- (more listed than a week of sales). "?" without any data.
-local function marketText(d)
-  local mi = d.market
-  if not mi then return "|cff808080?|r" end
-  local listed = fmtCount(mi.listed)
-  if not d.perDay then return "|cffb0b0b0" .. listed .. " \194\183 ?/d|r" end
-  local color = (d.perDay < 1 or d.flooded) and "|cffff8040" or "|cffffffff"
-  return ("%s%s \194\183 %s/d|r"):format(color, listed, ns.Market.Rate(d.perDay))
+-- "Listed" cell: quantity on the AH from the latest scan (or a newer search). "?" without data.
+-- A red ! marks a poor own sell-through (under 30% sold of at least 5 sold or expired).
+local function listedText(d)
+  if not d.listed then return "|cff808080?|r" end
+  return fmtCount(d.listed) .. (d.poorSell and " |cffff4040!|r" or "")
 end
 
--- "Gold/day" cell: estimated gold a day. A red ! marks a poor own sell-through (the estimate is lowered).
-local function goldText(d)
-  if not d.goldDay then return "|cff808080?|r" end
-  return ns.Money(d.goldDay) .. (d.poorSell and " |cffff4040!|r" or "")
-end
-
--- Market lines of the row tooltip: what is listed, the sales estimate and how it was made, your sell-through.
+-- Market lines of the row tooltip: what is listed, the sales estimate (a guess), your sell-through.
 local function addMarketLines(d)
   local mi = d.market
   if not mi then
-    GameTooltip:AddLine("No market data yet. Open the auction house and click Scan market.", 0.7, 0.7, 0.7, true)
-    if d.seen ~= nil then GameTooltip:AddLine("Until then only the Seen count tells how common the item is.", 0.7, 0.7, 0.7, true) end
+    GameTooltip:AddLine("No listing data yet. Open the auction house and click Scan market.", 0.7, 0.7, 0.7, true)
     return
   end
-  local head = ("%d listed"):format(mi.listed)
+  local head = ("%d"):format(mi.listed)
   if mi.auctions then head = head .. (" in %d auctions by %d sellers"):format(mi.auctions, mi.sellers or 0) end
-  GameTooltip:AddDoubleLine("Market", head, 1, 0.82, 0, 1, 1, 1)
-  if mi.low then GameTooltip:AddDoubleLine("Lowest buyout (each)", ns.Money(mi.low), 1, 0.82, 0, 1, 1, 1) end
-  if d.perDay then
-    GameTooltip:AddDoubleLine("Estimated sales", ("~%s/day (%d scans, %d h)"):format(ns.Market.Rate(d.perDay), mi.scans, math.floor(mi.hours + 0.5)),
-      1, 0.82, 0, 1, 1, 1)
-    if d.flooded then
-      GameTooltip:AddLine(("Flooded: %d listed is about %d days of sales."):format(mi.listed, math.floor(mi.listed / math.max(d.perDay, 0.01) + 0.5)), 1, 0.5, 0.25, true)
-    elseif d.perDay < 1 then
-      GameTooltip:AddLine("Slow seller: under 1 a day.", 1, 0.5, 0.25, true)
-    end
-    GameTooltip:AddLine(("Gold/day = profit per item x sales per day x your share (1 of %d sellers plus you = %d%%)."):format(
-      mi.sellers or 0, math.floor(d.share * 100 + 0.5)), 0.7, 0.7, 0.7, true)
-  elseif mi.scans > 0 then
-    GameTooltip:AddLine("No sales estimate yet: needs a second scan 1 to 48 hours after the first.", 0.7, 0.7, 0.7, true)
-  else
-    GameTooltip:AddLine("Quantity from a search you made; no scan yet, so no sales estimate.", 0.7, 0.7, 0.7, true)
+  GameTooltip:AddDoubleLine("Listed", head, 1, 0.82, 0, 1, 1, 1)
+  if mi.perDay then
+    GameTooltip:AddDoubleLine("Sold per day (guess)", ("~%s from %d scans"):format(ns.Market.Rate(mi.perDay), mi.scans), 1, 0.82, 0, 0.7, 0.7, 0.7)
   end
-  GameTooltip:AddDoubleLine("Last seen", ns.Market.Age(mi), 1, 0.82, 0, 0.7, 0.7, 0.7)
   if d.sales then
     local text = ns.Market.SoldText(d.sales)
     if d.poorSell then
-      GameTooltip:AddLine(text .. ": under 30%, so the gold estimate is lowered.", 1, 0.25, 0.25, true)
+      GameTooltip:AddLine(text .. ": under 30% sold.", 1, 0.25, 0.25, true)
     else
       GameTooltip:AddLine(text .. ".", 0.7, 0.9, 1, true)
     end
@@ -99,24 +73,6 @@ local function addSeenLine(d)
     end
     if d.risky then
       GameTooltip:AddLine(("Risky price (?): the AH price is about %dx what a vendor pays and few sales were seen. It may be a single overpriced listing."):format(math.floor(d.risky + 0.5)), 1, 0.6, 0.2, true)
-    end
-  end
-end
-
--- Adds the reagent tree of one craft to the tooltip. `batches` scales counts for sub-crafts.
-local function addTree(parts, batches, indent)
-  for _, p in ipairs(parts) do
-    local qty = p.count * batches
-    local color = p.source == "Craft" and "|cff66ccff" or (p.source == "Vendor" and "|cffffd100" or "|cffffffff")
-    local label = p.source
-    if p.sub and not p.sub.mine and p.sub.crafters and p.sub.crafters[1] then
-      label = "Craft: " .. table.concat(p.sub.crafters, ", ")
-    end
-    GameTooltip:AddDoubleLine(
-      ("%s%s x %s %s(%s)|r"):format(indent, fmtCount(qty), ns.ItemName(p.itemID), color, label),
-      ns.Money(p.unit * qty), 1, 1, 1, 1, 1, 1)
-    if p.sub then
-      addTree(p.sub.parts, qty / p.sub.yield, indent .. "    ")
     end
   end
 end
@@ -157,67 +113,106 @@ local function showFlipTooltip(row, d)
   GameTooltip:Show()
 end
 
+-- One compact line about the market: "Listed 240" on the left, your own sales or the guessed rate on the right.
+local function addMarketLine(d)
+  local mi = d.market
+  if not mi then
+    GameTooltip:AddLine("No listing data. Scan market at the AH.", 0.6, 0.6, 0.6)
+    return
+  end
+  local right, poor
+  if d.sales then
+    right, poor = ("you sold %d/%d"):format(d.sales.sold, d.sales.attempts), d.poorSell
+  elseif mi.perDay then
+    right = "~" .. ns.Market.Rate(mi.perDay) .. "/day"
+  end
+  local left = "Listed " .. fmtCount(mi.listed)
+  if right then
+    if poor then
+      GameTooltip:AddDoubleLine(left, right, 1, 0.82, 0, 1, 0.25, 0.25)
+    else
+      GameTooltip:AddDoubleLine(left, right, 1, 0.82, 0, 1, 1, 1)
+    end
+  else
+    GameTooltip:AddLine(left, 1, 0.82, 0)
+  end
+end
+
+-- What an unlearned craft needs, in two lines at most: skill and where it stands, then the recipe cost.
+local function addLearnLines(d)
+  local sk = d.skill
+  if sk and sk.need then
+    local need = (sk.approx and "about " or "") .. sk.need
+    if not sk.have then
+      GameTooltip:AddLine(("No character has this profession (needs %s %s)."):format(sk.name, need), 1, 0.5, 0.25, true)
+    else
+      local who = sk.mine and ("you have %d"):format(sk.have) or ("%s has %d"):format(sk.who or "an alt", sk.have)
+      if sk.ok then
+        GameTooltip:AddLine(("Needs %s %s, %s: learnable now."):format(sk.name, need, who), 0.4, 1, 0.4, true)
+      else
+        GameTooltip:AddLine(("Needs %s %s, %s."):format(sk.name, need, who), 1, 0.82, 0, true)
+      end
+    end
+  elseif sk and sk.have == nil then
+    GameTooltip:AddLine("No character has this profession.", 1, 0.5, 0.25, true)
+  end
+  local acq = ns.RecipeAcquire(d.recipeID, d.recipe)
+  local where = acq.plain and acq.plain ~= "" and (acq.plain:gsub("\n", ", ")) or nil
+  if acq.cost then
+    GameTooltip:AddDoubleLine("Recipe " .. ns.Money(acq.cost), where or ns.DescribeAcquire(acq.best), 1, 0.82, 0, 0.7, 0.9, 1)
+    local n = ns.PaysOffAfter(acq.cost, d.profit)
+    if n then GameTooltip:AddLine(("Pays off after %d craft%s."):format(n, n == 1 and "" or "s"), 0.4, 1, 0.4) end
+  else
+    GameTooltip:AddLine("Recipe: " .. (where or "no gold price known"), 0.7, 0.7, 0.7, true)
+  end
+end
+
+local TOP_MATS = 3
+
 local function showRowTooltip(row)
   local d = row.data
   if not d then return end
   if d.kind == "flip" then return showFlipTooltip(row, d) end
   GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
-  GameTooltip:SetItemByID(d.recipe.output)
-  GameTooltip:AddLine(" ")
-  GameTooltip:AddLine(("Recipe: %s%s"):format(ns.RecipeName(d.recipe),
-    d.learned and "" or " |cffff4040(not learned)|r"))
-  if not d.learned then
-    local sk = d.skill
-    if sk and sk.need then
-      local need = (sk.approx and "about " or "") .. sk.need
-      if not sk.have then
-        GameTooltip:AddLine(("Needs %s %s (nobody here has the profession)."):format(sk.name, need), 1, 0.5, 0.25, true)
-      else
-        local who = sk.mine and ("you have %d"):format(sk.have) or ("%s has %d"):format(sk.who or "an alt", sk.have)
-        if sk.ok then
-          GameTooltip:AddLine(("Needs %s %s, %s: learnable now."):format(sk.name, need, who), 0.4, 1, 0.4, true)
-        else
-          GameTooltip:AddLine(("Needs %s %s, %s."):format(sk.name, need, who), 1, 0.82, 0, true)
-        end
-      end
-    elseif sk and sk.have == nil then
-      GameTooltip:AddLine(("Needs %s (nobody here has the profession)."):format(sk.name), 1, 0.5, 0.25, true)
-    end
-    local acq = ns.RecipeAcquire(d.recipeID, d.recipe)
-    if acq.plain and acq.plain ~= "" then
-      GameTooltip:AddLine("Get it: " .. acq.plain:gsub("\n", ", "), 0.7, 0.9, 1, true)
-    end
-    if acq.cost then
-      GameTooltip:AddDoubleLine("Recipe cost", ns.Money(acq.cost) .. " (" .. ns.DescribeAcquire(acq.best) .. ")", 1, 0.82, 0, 1, 1, 1)
-      local n = ns.PaysOffAfter(acq.cost, d.profit)
-      if n then GameTooltip:AddLine(("Pays off after %d craft%s."):format(n, n == 1 and "" or "s"), 0.4, 1, 0.4) end
-    else
-      GameTooltip:AddLine("Recipe cost unknown (drop, quest or not sold for gold).", 0.7, 0.7, 0.7)
-    end
-  end
-  if #d.crafters > 0 then
-    GameTooltip:AddDoubleLine("Crafted by", table.concat(d.crafters, ", ") .. (d.mine and "" or " (alt)"),
-      1, 0.82, 0, 0.7, 0.9, 1)
-  end
-  GameTooltip:AddDoubleLine("Yield per craft", fmtCount(d.yield), 1, 1, 1, 1, 1, 1)
+  -- name (with the yield when it is not 1)
+  local name = ns.ItemName(d.recipe.output)
+  if d.yield ~= 1 then name = name .. " x" .. fmtCount(d.yield) end
+  GameTooltip:AddLine(("|c%s%s|r%s"):format(ns.ItemColor(d.recipe.output), name, d.learned and "" or " |cffff4040(not learned)|r"))
+  -- profession and who crafts it
+  local who = #d.crafters > 0 and (table.concat(d.crafters, ", ") .. (d.mine and "" or " (alt)")) or "not learned"
+  GameTooltip:AddDoubleLine(d.profession or "?", who, 0.8, 0.8, 0.8, 0.7, 0.9, 1)
   local state, left = ns.CooldownState(d.cd)
   if state == "ready" then
     GameTooltip:AddDoubleLine("Cooldown", "ready", 1, 0.82, 0, 0.25, 1, 0.25)
   elseif state == "wait" then
     GameTooltip:AddDoubleLine("Cooldown", "ready in " .. ns.FormatDuration(left), 1, 0.82, 0, 1, 0.5, 0.25)
   elseif state == "unknown" then
-    GameTooltip:AddDoubleLine("Cooldown", "craft has a cooldown (open the profession to read it)", 1, 0.82, 0, 0.7, 0.7, 0.7)
+    GameTooltip:AddDoubleLine("Cooldown", "open the profession to read it", 1, 0.82, 0, 0.7, 0.7, 0.7)
   end
-  GameTooltip:AddLine("Materials (cheapest source each):", 1, 0.82, 0)
-  addTree(d.cost.parts, 1, "  ")
-  GameTooltip:AddDoubleLine("Total cost", ns.Money(d.cost.total), 1, 0.82, 0, 1, 1, 1)
-  GameTooltip:AddDoubleLine(d.via == "AH" and "Sells for (after 5% AH cut)" or "Sells to vendor for",
-    ns.Money(d.net), 1, 0.82, 0, 1, 1, 1)
-  addSeenLine(d)
-  addMarketLines(d)
-  GameTooltip:AddDoubleLine("Profit per craft", ns.Money(d.profit), 1, 0.82, 0, 1, 1, 1)
-  GameTooltip:AddLine("Right-click: shopping list.", 0.4, 1, 0.4)
-  GameTooltip:AddLine("Shift-click to link the item.", 0.5, 0.5, 0.5)
+  if not d.learned then addLearnLines(d) end
+  -- cost, sells, profit
+  GameTooltip:AddDoubleLine("Cost", ns.Money(d.cost.total), 1, 0.82, 0, 1, 1, 1)
+  local sells = d.via == "AH" and "Sells (after cut)" or "Sells to vendor"
+  if d.via == "AH" and d.seen and d.seen < (ns.db.settings.minSeen or 5) then sells = sells .. " |cffff8040rarely seen|r" end
+  GameTooltip:AddDoubleLine(sells, ns.Money(d.net), 1, 0.82, 0, 1, 1, 1)
+  GameTooltip:AddDoubleLine("Profit", ns.SignedMoney(d.profit), 1, 0.82, 0, 1, 1, 1)
+  if d.risky then
+    GameTooltip:AddLine(("Risky price (?): about %dx the vendor price with few sales seen."):format(math.floor(d.risky + 0.5)), 1, 0.6, 0.2, true)
+  end
+  -- the three dearest materials, then how many more
+  local mats = {}
+  for i, p in ipairs(d.cost.parts) do mats[i] = p end
+  table.sort(mats, function(a, b) return a.unit * a.count > b.unit * b.count end)
+  for i, p in ipairs(mats) do
+    if i > TOP_MATS then
+      GameTooltip:AddLine(("  +%d more"):format(#mats - TOP_MATS), 0.6, 0.6, 0.6)
+      break
+    end
+    local color = p.source == "Craft" and "|cff66ccff" or (p.source == "Vendor" and "|cffffd100" or "|cffffffff")
+    GameTooltip:AddDoubleLine(("  %s%s x %s|r"):format(color, fmtCount(p.count), ns.ItemName(p.itemID)), ns.Money(p.unit * p.count), 1, 1, 1, 1, 1, 1)
+  end
+  addMarketLine(d)
+  GameTooltip:AddLine("Right-click: shopping list", 0.5, 0.5, 0.5)
   GameTooltip:Show()
 end
 
@@ -234,9 +229,9 @@ local function render()
       local name = ns.ItemName(d.itemID)
       if d.yield ~= 1 then name = name .. " x" .. fmtCount(d.yield) end
       if d.recipe and not d.learned then
-        -- red: not learnable by anyone here yet; green: learnable now
-        local ok = d.skill and d.skill.ok
-        name = name .. (ok and " |cff40ff40*|r" or " |cffff4040*|r")
+        -- only for professions a character has: green = learnable now, red = not yet
+        local sk = d.skill
+        if sk and sk.have then name = name .. (sk.ok and " |cff40ff40*|r" or " |cffff4040*|r") end
       end
       if d.vendor and d.vendor.limited then name = name .. " |cffff8040(L)|r" end
       if d.cd then name = name .. " |A:worldquest-icon-clock:12:12|a" end
@@ -245,8 +240,7 @@ local function render()
       row.cells.cost:SetText(ns.Money(d.costTotal))
       row.cells.sell:SetText(ns.Money(d.net) .. (d.via == "Vendor" and " |cffffd100V|r" or ""))
       row.cells.seen:SetText(seenText(d))
-      row.cells.market:SetText(marketText(d))
-      row.cells.gold:SetText(goldText(d))
+      row.cells.listed:SetText(listedText(d))
       row.cells.profit:SetText(ns.Money(d.profit))
       local m = math.floor(d.margin * 100 + 0.5)
       row.cells.margin:SetText((m >= 0 and "|cff40ff40" or "|cffff4040") .. m .. "%|r")
@@ -270,17 +264,52 @@ local function scrollTo(newOffset)
 end
 
 -- Professions found in the stored recipes: sorted list, set, and recipe count per profession.
+-- Professions for the dropdown: those of the pooled characters first, then the rest (every profession in
+-- the bundled data and every scanned one), each group sorted by name. Returns the names in menu order,
+-- a set of them, the recipe count per name, labels ("Tailoring (yours)", "Tailoring (Bob)") and how many
+-- names are owned (the first `owned` entries).
 local function professionNames()
-  local set, list, per = {}, {}, {}
+  local set, per, owner = {}, {}, {}
   for _, e in pairs(ns.PooledRecipes()) do
     local p = e.recipe.profession
     if p then
-      if not set[p] then set[p] = true; list[#list + 1] = p end
+      set[p] = true
       per[p] = (per[p] or 0) + 1
     end
   end
-  table.sort(list)
-  return list, set, per
+  -- every bundled profession is offered, whatever the Include unlearned setting says
+  for line in pairs(ns.recipeDB and ns.recipeDB.lines or {}) do set[ns.ProfessionName(line)] = true end
+  local me = ns.CharKey()
+  for _, key in ipairs(ns.PoolKeys()) do
+    local cd = ns.db.chars[key]
+    for _, p in ipairs(type(cd) == "table" and type(cd.professions) == "table" and cd.professions or {}) do
+      if type(p) == "table" and p.name then
+        set[p.name] = true
+        local o = owner[p.name]
+        if not o then o = { who = {} }; owner[p.name] = o end
+        if key == me then o.mine = true else o.who[#o.who + 1] = key:match("^([^-]+)") or key end
+      end
+    end
+  end
+  local mine, rest, labels = {}, {}, {}
+  for name in pairs(set) do
+    local o = owner[name]
+    if o then
+      mine[#mine + 1] = name
+      local who = o.mine and "yours" or o.who[1]
+      if o.mine and #o.who > 0 then who = "yours, " .. o.who[1] .. (#o.who > 1 and (" +" .. (#o.who - 1)) or "") end
+      if not o.mine and #o.who > 1 then who = who .. " +" .. (#o.who - 1) end
+      labels[name] = name .. " (" .. who .. ")"
+    else
+      rest[#rest + 1] = name
+      labels[name] = name
+    end
+  end
+  table.sort(mine); table.sort(rest)
+  local list = {}
+  for _, n in ipairs(mine) do list[#list + 1] = n end
+  for _, n in ipairs(rest) do list[#list + 1] = n end
+  return list, set, per, labels, #mine
 end
 
 local function setProfession(value)
@@ -290,15 +319,20 @@ local function setProfession(value)
 end
 
 -- Rebuilds the profession dropdown when the set of professions changed.
-local function updateProfessionList(list)
-  local key = table.concat(list, "\1")
+local function updateProfessionList(list, labels, owned)
+  local parts = {}
+  for i, n in ipairs(list) do parts[i] = labels[n] end
+  local key = table.concat(parts, "\1") .. "\2" .. owned
   if key == profNamesKey then return end
   profNamesKey = key
   if profDropdown and profDropdown.SetupMenu then
     profDropdown:SetupMenu(function(_, root)
       local function selected(value) return (ns.db.settings.profFilter or "") == value end
       root:CreateRadio("All professions", selected, setProfession, "")
-      for _, name in ipairs(list) do root:CreateRadio(name, selected, setProfession, name) end
+      for i, name in ipairs(list) do
+        if i == owned + 1 and owned > 0 then root:CreateDivider() end
+        root:CreateRadio(labels[name], selected, setProfession, name)
+      end
     end)
   end
 end
@@ -374,7 +408,16 @@ local function checklist(flips)
   end
 
   if not flips then
-    local names, _, per = professionNames()
+    -- recipes your characters know (scanned, or recognised from the spell book), not the bundled unlearned ones
+    local per, names = {}, {}
+    for _, e in pairs(ns.PooledRecipes()) do
+      local p = e.learned and e.recipe.profession
+      if p then
+        if not per[p] then names[#names + 1] = p end
+        per[p] = (per[p] or 0) + 1
+      end
+    end
+    table.sort(names)
     if #names > 0 then
       local bits = {}
       for _, n in ipairs(names) do bits[#bits + 1] = ("%s %d"):format(n, per[n]) end
@@ -401,7 +444,7 @@ local function onboardingText(flips, raw, skipped, hidden, missing, quiet)
     elseif (missing or 0) > 0 then
       why = ("No craft can be made from your bags and bank (%d need more materials). Untick Mats in bags to see them."):format(missing)
     elseif hidden > 0 then why = ("%d hidden as rarely seen. Untick Hide rarely seen to show them."):format(hidden)
-    elseif (quiet or 0) > 0 then why = ("%d hidden for low volume. Untick Hide low volume to show them."):format(quiet)
+    elseif (quiet or 0) > 0 then why = ("%d hidden by Min listed (%d). Set it to 0 to show them."):format(quiet, ns.db.settings.minListed or 0)
     elseif ns.db.settings.onlyProfitable then why = "Nothing profitable right now. Untick Only profitable to see everything."
     else why = "Nothing to show yet." end
     lines[#lines + 1] = ""
@@ -480,7 +523,7 @@ function ns.RefreshUI(keepPrices)
   keepPrices = keepPrices and ns.Prices.CacheAge() < 60
   local flips = ns.db.settings.mode == "flips"
   local rows, skipped, hidden, missing, quiet
-  if flips then rows, skipped, hidden, quiet = ns.RankFlips(nil, keepPrices) else rows, skipped, hidden, missing, quiet = ns.Rank(keepPrices) end
+  if flips then rows, skipped, hidden = ns.RankFlips(nil, keepPrices) else rows, skipped, hidden, missing, quiet = ns.Rank(keepPrices) end
   ns.MarketChanged()
   cache = { flips = flips, rows = rows, skipped = skipped, hidden = hidden, missing = missing or 0, quiet = quiet or 0,
             sortSig = sortSig() }
@@ -507,18 +550,16 @@ function refilter()
   end
   local raw = #cache.rows
 
-  local profs, profSet = professionNames()
+  local profs, profSet, _, profLabels, profOwned = professionNames()
   if (s.profFilter or "") ~= "" and not profSet[s.profFilter] then s.profFilter = "" end
-  updateProfessionList(profs)
+  updateProfessionList(profs, profLabels, profOwned)
   updateProfessionButton()
   data = applyFilters(cache.rows, flips)
 
   if frame.rareLabel then
     frame.rareLabel:SetText(("Hide rarely seen (under %d)"):format(s.minSeen or 5))
   end
-  if frame.volumeLabel then
-    frame.volumeLabel:SetText(("Hide low volume (under %s/day)"):format(ns.Market.Rate(s.minPerDay or 1)))
-  end
+  if frame.minListedBox then frame.minListedBox:SetText(tostring(s.minListed or 0)) end
   offset = math.max(0, math.min(offset, #data - ROWS))
   if scroll and FauxScrollFrame_Update then
     FauxScrollFrame_Update(scroll, #data, ROWS, ROW_H)
@@ -547,7 +588,12 @@ function refilter()
   end
   if skipped > 0 then parts[#parts + 1] = ("%d skipped (no price)"):format(skipped) end
   if hidden > 0 then parts[#parts + 1] = ("%d hidden (rarely seen)"):format(hidden) end
-  if quiet > 0 then parts[#parts + 1] = ("%d hidden (low volume)"):format(quiet) end
+  if quiet > 0 then parts[#parts + 1] = ("%d hidden (under %d listed)"):format(quiet, s.minListed or 0) end
+  if not flips and (s.minListed or 0) > 0 then
+    local unknown = 0
+    for _, r in ipairs(data) do if r.listed == nil then unknown = unknown + 1 end end
+    if unknown > 0 then parts[#parts + 1] = ("%d without listing data: Scan market at the AH"):format(unknown) end
+  end
   do
     local st = ns.Market.Stats()
     parts[#parts + 1] = st.last and ("market scan " .. ns.FormatAge(ns.Now() - st.last)) or "no market scan"
@@ -711,7 +757,7 @@ function build()
 
   local title = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
   title:SetPoint("TOP", 0, -5)
-  title:SetText("CraftRank")
+  title:SetText("CraftRank " .. ns.version)
 
   makeCheck(frame, "Only profitable", "onlyProfitable", 12)
   craftOnly[#craftOnly + 1] = makeCheck(frame, "Use sub-crafts", "useSubCrafts", 125)
@@ -719,7 +765,41 @@ function build()
   frame.rareLabel = makeCheck(frame, "", "hideRare", 380).label
   craftOnly[#craftOnly + 1] = makeCheck(frame, "Use alts' recipes", "useAlts", 385, -54)
   craftOnly[#craftOnly + 1] = makeCheck(frame, "Mats in bags", "matsInBags", 520, -54)
-  frame.volumeLabel = makeCheck(frame, "", "hideLowVolume", 640, -54).label
+  -- Min listed: crafts with fewer than this many listed on the AH are hidden (0 = off). Crafts mode only.
+  local mlLabel = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  mlLabel:SetPoint("TOPLEFT", frame, "TOPLEFT", 640, -59)
+  mlLabel:SetText("Min listed")
+  local mlBox = CreateFrame("EditBox", nil, frame, "InputBoxTemplate")
+  mlBox:SetSize(52, 20)
+  mlBox:SetPoint("LEFT", mlLabel, "RIGHT", 10, 0)
+  mlBox:SetAutoFocus(false)
+  mlBox:SetNumeric(true)
+  mlBox:SetMaxLetters(6)
+  mlBox:SetText(tostring(ns.db.settings.minListed or 0))
+  local function commitMinListed(self)
+    local n = tonumber(self:GetText())
+    if n and n >= 0 then
+      n = math.min(math.floor(n), 999999)
+      if n ~= ns.db.settings.minListed then
+        ns.db.settings.minListed = n
+        ns.SettingsChanged()
+      end
+    end
+    self:SetText(tostring(ns.db.settings.minListed or 0)) -- invalid input goes back to the saved value
+    self:ClearFocus()
+  end
+  ns.OnScript(mlBox, "OnEnterPressed", commitMinListed)
+  ns.OnScript(mlBox, "OnEditFocusLost", commitMinListed)
+  ns.OnScript(mlBox, "OnEscapePressed", function(self) self:SetText(tostring(ns.db.settings.minListed or 0)); self:ClearFocus() end)
+  local function mlTip(self)
+    GameTooltip:SetOwner(self, "ANCHOR_TOP")
+    GameTooltip:AddLine("Min listed", 1, 1, 1)
+    GameTooltip:AddLine("Crafts mode: hide crafts with fewer than this many listed on the AH (latest market scan). 0 turns it off. Crafts without listing data stay. Not applied to vendor flips.", 0.8, 0.8, 0.8, true)
+    GameTooltip:Show()
+  end
+  ns.OnScript(mlBox, "OnEnter", mlTip)
+  ns.OnScript(mlBox, "OnLeave", function() GameTooltip:Hide() end)
+  frame.minListedBox = mlBox
 
   local modeBtn = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
   modeBtn:SetSize(140, 22)

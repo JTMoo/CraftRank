@@ -118,10 +118,15 @@ function ns.Prices.DescribeAuctioneer(itemID)
   return lines
 end
 
+local epoch = 0
 function ns.Prices.ClearCache()
   wipe(cache)
   cacheTime = nil
+  epoch = epoch + 1
 end
+
+-- Changes whenever the price cache was dropped, so results computed from it can be reused until then.
+function ns.Prices.Epoch() return epoch end
 
 -- Seconds since the price cache was started (0 when empty).
 function ns.Prices.CacheAge()
