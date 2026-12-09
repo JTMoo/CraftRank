@@ -54,7 +54,8 @@ local function columnHelp(key, mode)
   return v
 end
 local layouts, curLayout -- layouts[mode] = { cols = { {key, title, w, x, justify}, ... }, byKey = { [key] = col } }
-local TAB_TITLES = { "Crafts", "Vendor flips" }
+local TAB_TITLES = { "Crafts", "Vendor flips", "Leveling" }
+local TAB_MODES = { "crafts", "flips", "level" }
 
 local function computeLayouts()
   local function sum(cols) local n = 0 for _, c in ipairs(cols) do n = n + c.w end return n end
@@ -74,6 +75,7 @@ local function computeLayouts()
 end
 
 local frame, rowFrames, data, offset = nil, {}, {}, 0
+local levelOn = false -- the Leveling tab is showing (see ns.SetLevelMode)
 local headers, headerButtons, craftOnly, flipOnly, tabs = {}, {}, {}, {}, {}
 local STALE = 2 * 86400 -- prices older than this show in orange
 local scroll, profDropdown, profNamesKey
@@ -299,6 +301,7 @@ end
 
 -- Called when the shopping list closes or the tab changes: nothing is selected any more.
 function ns.ClearSelection()
+  if ns.LevelClearSelection then ns.LevelClearSelection() end
   if selKey == nil then return end
   selKey = nil
   paintSelection()
@@ -467,7 +470,7 @@ local function fillFlip(row, d)
 end
 
 local function render()
-  if not frame then return end
+  if not frame or levelOn then return end
   for i = 1, ROWS do
     local row = rowFrames[i]
     local idx = i + offset
@@ -942,6 +945,14 @@ function ns.RefreshUI(keepPrices)
   if ns.InvalidateTipCache then ns.InvalidateTipCache() end
   if not frame or not frame:IsShown() then cache = nil; return end
   keepPrices = keepPrices and ns.Prices.CacheAge() < 60
+  if ns.db.settings.mode == "level" and ns.LevelRefresh then
+    if not keepPrices then ns.Prices.ClearCache() end
+    ns.SetLevelMode(true)
+    ns.LevelRefresh()
+    updateHelpStrip()
+    return
+  end
+  ns.SetLevelMode(false)
   local flips = ns.db.settings.mode == "flips"
   local rows, skipped, hidden, missing, quiet, cut
   if flips then rows, skipped, hidden, cut = ns.RankFlips(nil, keepPrices) else rows, skipped, hidden, missing, quiet = ns.Rank(keepPrices) end
@@ -954,6 +965,7 @@ end
 
 -- Display-only changes (search, sorting, profession filter) reuse the cached ranking.
 function ns.Refilter()
+  if ns.db.settings.mode == "level" then ns.RefreshUI(true); return end
   if cache and frame and frame:IsShown() and cache.flips == (ns.db.settings.mode == "flips") then
     refilter()
   else
@@ -1471,7 +1483,7 @@ function build()
       t:SetPoint("TOPLEFT", tabs[i - 1], "TOPRIGHT", t.panelTab and 3 or 4, 0) -- what PanelTemplates_SetNumTabs does too
     end
     ns.OnClick(t, function(self)
-      local mode = self:GetID() == 2 and "flips" or "crafts"
+      local mode = TAB_MODES[self:GetID()] or "crafts"
       if ns.db.settings.mode == mode then return false end
       ns.db.settings.mode = mode
       ns.HideShoppingList()
@@ -1628,7 +1640,8 @@ function build()
   frame:RegisterEvent("BAG_UPDATE_DELAYED")
   ns.OnScript(frame, "OnEvent", function(_, event)
     if event == "BAG_UPDATE_DELAYED" then
-      if ns.db.settings.matsInBags and frame:IsShown() and ns.db.settings.mode ~= "flips" then bagRefresh() end
+      local mode = ns.db.settings.mode
+      if frame:IsShown() and (mode == "level" or (ns.db.settings.matsInBags and mode ~= "flips")) then bagRefresh() end
       return
     end
     if frame:IsShown() then redraw() end
@@ -1642,6 +1655,38 @@ function build()
   ns.OnScript(frame, "OnHide", function() ns.HideShoppingList(); ns.ClearSelection(); ns.ResetTempShow(); ns.SyncEscape(); if ns.AHTabUpdate then ns.AHTabUpdate() end end)
   frame:Hide()
 end
+
+-- The Leveling tab (LevelUI.lua) replaces the list area: everything the Crafts and Vendor flips tabs show there is hidden
+-- while it is selected and comes back with the next refresh of those tabs.
+function ns.SetLevelMode(on)
+  on = on and true or false
+  if not frame or on == levelOn then return end
+  levelOn = on
+  if on then
+    for _, obj in pairs(headerObjs) do obj:Hide() end
+    for _, row in ipairs(rowFrames) do row:Hide() end
+    if scroll then scroll:Hide() end
+    frame.onboard:Hide()
+    for _, cb in ipairs(checks) do cb:Hide() end
+    for _, w in ipairs(craftOnly) do w:Hide() end
+    for _, w in ipairs(flipOnly) do w:Hide() end
+    if frame.searchBox then frame.searchBox:Hide() end
+  else
+    for _, cb in ipairs(checks) do cb:Show() end
+    if frame.searchBox then frame.searchBox:Show() end
+    curLayout = nil -- headers and zones are placed (and shown) again by the next refresh
+    if ns.LevelHide then ns.LevelHide() end
+  end
+end
+
+-- What LevelUI.lua needs from this file.
+ns.UI = {
+  Frame = function() return frame end,
+  SetStatus = function(parts) return setStatus(parts) end,
+  SyncTabs = function(i) return syncTabs(i) end,
+  Width = function() local n = 0 for _, c in ipairs(FLIP_COLS) do n = n + c.w end return n end,
+  actPrices = actPrices, actMarket = actMarket, actRecipes = actRecipes, openScanTab = openScanTab,
+}
 
 -- Builds the window if needed and leaves it hidden (used by /crank selftest).
 function ns.EnsureUI()

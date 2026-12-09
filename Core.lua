@@ -24,7 +24,7 @@ local defaults = {
     minListed = 100, -- Crafts mode: hide crafts with fewer than this many listed on the AH (0 = off; no data = shown)
     sortDesc = true,
     profFilter = "",    -- profession shown in Crafts mode, "" = all
-    mode = "crafts",   -- the selected tab: "crafts" | "flips"
+    mode = "crafts",   -- the selected tab: "crafts" | "flips" | "level"
     flipSortKey = "profit", -- Vendor flips tab: item, vendor, dist, cost, sell, profit, margin, listed, stock
     flipSortDesc = true,
     flipFaction = true,    -- Vendor flips tab: only vendors of your faction (and neutral ones)
@@ -339,6 +339,17 @@ SlashCmdList.CRAFTRANK = ns.Safe(function(msg)
   elseif msg:match("^flips") then
     local n = tonumber(msg:match("flips%s+(%d+)")) or 10
     ns.PrintFlips(n)
+  elseif msg:match("^level") then
+    -- /crank level [skill]: the Leveling tab, optionally with a target skill; /crank level print: the plan in chat
+    if msg:match("^level%s+print") then
+      if ns.LevelPrint then ns.LevelPrint() end
+      return
+    end
+    local target = tonumber(msg:match("^level%s+(%d+)"))
+    if target then ns.db.settings.levelTarget = target end
+    ns.db.settings.mode = "level"
+    local f = ns.EnsureUI()
+    if f:IsShown() then ns.RefreshUI(true) else ns.ToggleUI() end
   elseif msg:match("^pin%s+%d+") then
     -- Pin the vendor of entry n from the last "/crank flips" list (profitable entries only).
     local n = tonumber(msg:match("pin%s+(%d+)"))
@@ -465,6 +476,7 @@ SlashCmdList.CRAFTRANK = ns.Safe(function(msg)
     ns.Print("/crank tooltip - toggle the CraftRank lines on item tooltips")
     ns.Print("/crank cooldown - toggle the login note for ready cooldown crafts")
     ns.Print("/crank announce - toggle the flip note when you open a vendor")
+    ns.Print("/crank level [skill] - the Leveling tab (a target skill is optional), /crank level print - the plan in chat")
     ns.Print("/crank options - open the options page")
     ns.Print("/crank minimap - show or hide the minimap button")
     ns.Print("/crank errors - show caught errors (errors clear wipes them)")

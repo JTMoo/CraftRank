@@ -14,7 +14,7 @@ The first time you open the window, a quick-start strip above it shows these ste
 
 ## Use
 
-Two tabs below the window switch between **Crafts** and **Vendor flips**; the selected tab is remembered. If the list is empty, the window shows a checklist (prices found, AH prices available, recipes stored, or vendor data on the flips tab) with what is done and what to do next.
+Three tabs below the window switch between **Crafts**, **Vendor flips** and **Leveling**; the selected tab is remembered. If the list is empty, the window shows a checklist (prices found, AH prices available, recipes stored, or vendor data on the flips tab) with what is done and what to do next.
 Vendor data is bundled, so flips and vendor material costs work without visiting anyone.
 When you open a vendor that sells something worth flipping, a short note appears in chat.
 
@@ -86,6 +86,28 @@ With "Use alts' recipes" (on by default) the ranking and the sub-crafts also use
 
 Crafts with a cooldown (transmutes, Mooncloth, ...) get a clock in the list. The tooltip says "ready" or "ready in 3h 20m". The game only reports a cooldown while it is running, so a cooldown craft is recognised once you have seen it on cooldown (or by its English name, for the common ones; those are shown as cooldown crafts without a ready time). At login, one chat line names the best cooldown craft of the logged-in character that is ready and profitable (`/crank cooldown` turns it off). The ranking value is unchanged: profit per craft.
 
+## Leveling: level a profession and earn gold
+
+The **Leveling** tab (or `/crank level`) lists the crafts that still raise a profession's skill and ranks them by **how few crafts a skill point takes**, and earns the most gold inside that. It then plans the whole way from your skill to a target.
+
+Top strip: the **profession** dropdown (the professions of every pooled character, yours first, "(Bob)" for an alt's), the current skill ("Skill 118 / 150"), the **target skill** box (default skill + 25, never above the profession's maximum; type a number and press Enter) and **Learned recipes only**.
+
+Table columns, best first:
+
+- **Skill-up**: the colour the craft has at your skill (orange, yellow, green) and the chance that one craft raises the skill. A grey **~** marks colours that were worked out, not seen (see below).
+- **Net/craft**: what the product sells for after the AH cut minus the materials (red when negative). **Crafts/pt**: 1 / chance, the crafts one skill point takes on average (1.0, 1.9, ...). The tooltip also shows the gold per skill point (net / chance) for information.
+- **Mats**: how many crafts your bags and bank cover. **Listed**: how many of the product are on the AH (the same number, and the same **Min listed** setting, as the Crafts tab). **Recipe**: "learned", or what it costs to learn and where (trainer, vendor, auction house), or "drop or quest". **Gray at**: the skill where it stops giving points.
+- Ranking: by expected crafts per point in bands: **orange** (1.0) first, then **yellow** (chance 50% and up, at most 2.0), then green; inside a band a craft that loses gold comes after those that do not, then crafts whose Listed reaches Min listed, those without scan data and thin ones, and the best net per craft first. Tick **Cheapest gold-wise** (off by default) to rank by gold per skill point instead. Click a header to sort by it (again: reverse, a third time: the ranking again). Unlearned recipes show only when you could learn them at your current skill.
+
+**Skill-up chance** is an approximation of the classic rule, not the client's own number: orange crafts always raise the skill; from yellow to gray the chance falls on a straight line from 100% to 0%, `chance = (gray - skill) / (gray - yellow)` (the same for yellow and green); gray crafts never do. The three thresholds come from `Data/Recipes.lua` (what Forever players saw, from TylesserData) and, when the data lacks them, are estimated from the skill needed to learn the craft (yellow 30 above it, green 45, gray 60, adjusted around any threshold that is known). A profession window you open stores the colour the client shows at your skill (`diff`), and that corrects the thresholds for crafts you have scanned. Of about 2,300 bundled crafts, 85 have all three thresholds, 352 some, and the rest are estimated or, when nothing is known about a craft (about half of them), left out of the table and counted in the status line ("254 without skill data"; click it for the first ten).
+
+**The plan** below the table goes one skill point at a time: at each point the best usable craft by the ranking above, with an expected `1 / chance` crafts per point, so it reaches the target in few crafts. A craft under 25% chance is never planned while a likelier one can be used (unless Cheapest gold-wise is ticked). The title and the first line show the expected number of crafts. Consecutive points of one recipe merge into steps like "118-123: ~5x Greater Adept's Robe, +1g 20s". A recipe you have not learned counts its price spread over the points it can still give, and is bought before its first step. **No craft is planned for more than half of what is listed** (selling more would push the price down); when nothing else is left the step is shown with an orange "over half of what is listed" note and the plan still goes on. A plan stops, and says where, when no craft gives skill-ups any more. The summary shows the expected crafts, what they earn, the recipe costs, the expected total and the materials to buy, and the recipes to learn first.
+
+- Click a plan step to open that step's shopping list with its crafts. **Shopping list** opens the whole plan as one list (materials merged over all steps, every recipe to learn under Learn first; the quantity controls are off because the plan decides them). **Print to chat** prints at most six lines: the summary, the steps two to a line, the recipes to learn.
+- Click a table row for its shopping list (with the planned crafts when it is in the plan), right-click for the menu, Shift-click links the item, Ctrl-click opens the dressing room. Hover a row for the chance (formula and thresholds), crafts per point, net per craft, gold per point (information), Listed and the recipe.
+
+Limits: the colours come from data players recorded, not from the client, so check the colour in the profession window before a big batch; prices and Listed are only as fresh as your last scan.
+
 ## Click map
 
 Every clickable thing highlights under the mouse and gives feedback when pressed: something changes on screen, or the click sound plays, or a short chat line says what happened. Disabled buttons say why in their tooltip. Nothing here buys, bids or posts.
@@ -109,6 +131,13 @@ Every clickable thing highlights under the mouse and gives feedback when pressed
 | Shopping list: Learn first line | where the recipe comes from | explains it | |
 | Shopping list: "Already have" | the covered materials | lists them in chat | |
 | Shopping list: totals | the breakdown (buy, sell after the AH cut, profit) | | |
+| Leveling: row, or its Skill-up, Net/craft, Crafts/pt, Listed, Recipe cells | the chance with its formula and thresholds, crafts per point, net per craft, gold per point, Listed | select the row and open its shopping list (with the planned crafts); Shift links, Ctrl dresses | menu: Shopping list, Search the AH, Link in chat, Link the recipe |
+| Leveling: column header | what the column is | sort, again: reverse, a third time: the ranking | |
+| Leveling: plan step | crafts, chance falling over the step, net, step total | open that step's shopping list | |
+| Leveling: "and N more steps" | what it prints | Print to chat | |
+| Leveling: Shopping list, Print to chat | what they do (or why they are off) | the whole plan as one list, or six lines in chat | |
+| Leveling: profession dropdown, target box, Learned recipes only, Cheapest gold-wise | what each sets | pick the profession, apply the target with Enter, switch the filters | |
+| Leveling: status line (prices, without price, without skill data, estimated colours, market scan) | what it means | explains it (prints the first 10 crafts for the two counts) | |
 
 Hide this item hides it from the crafts and flips lists and from `/crank top` and `/crank flips` until you press Unhide all on the options page or type `/crank unhide`. The hidden items are saved. While some are hidden the status line says how many; click it to show them for now.
 
@@ -143,6 +172,7 @@ Auctioneer's market value says little about items it rarely saw. The Seen column
 - `/crank` toggle the window, `/crank help` list the commands and show the quick-start strip again
 - `/crank top 10` print the top 10 crafts to chat
 - `/crank flips 10` print the top 10 vendor flips to chat
+- `/crank level` open the Leveling tab, `/crank level 150` with a target skill, `/crank level print` print the plan to chat
 - `/crank pin 3` map pin on the vendor of flip 3 from that list
 - `/crank minimap` show or hide the minimap button (drag it to move it)
 - `/crank options` open the options page
@@ -219,7 +249,7 @@ Three layers, most trusted first:
 
 Prices from layers 2 and 3 are base prices. With reputation you pay 5 to 20% less, so the real profit is a bit higher.
 
-`Data/VendorKinds.lua` holds the vendor titles (cMaNGOS `SubName`, TylesserData titles) and the common items with their sellers; rebuild it with `tools/make_vendor_kinds.py`. To refresh the snapshot, run `tools/make_vendor_data.py` with the cMaNGOS classic-db dump and a TylesserData folder (see the script header). `tools/make_recipe_data.py` does the same for `Data/Recipes.lua` (recipe items and trainer costs).
+`Data/VendorKinds.lua` holds the vendor titles (cMaNGOS `SubName`, TylesserData titles) and the common items with their sellers; rebuild it with `tools/make_vendor_kinds.py`. To refresh the snapshot, run `tools/make_vendor_data.py` with the cMaNGOS classic-db dump and a TylesserData folder (see the script header). `tools/make_recipe_data.py` does the same for `Data/Recipes.lua` (recipe items, trainer costs, the learn skill and the skill thresholds yellow, green and gray that the Leveling tab uses).
 
 ## Development: UI preview
 

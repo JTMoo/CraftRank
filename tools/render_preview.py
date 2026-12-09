@@ -650,9 +650,11 @@ def paint_frame(page, L, n, rect, root, label):
     elif "UICheckButtonTemplate" in tpl:
         page.add('<div class="check" style="%s">%s</div>' % (st, "&#10003;" if n.get("checked") else ""))
     elif "WowStyle1DropdownTemplate" in tpl or n["kind"] == "DropdownButton":
+        par = L.nodes.get(n.get("parent")) or {}
+        dd_label = "Tailoring (yours)" if par.get("name") == "CraftRankLevelPanel" else "All professions"  # the selected entry of the Leveling tab's profession menu
         page.add('<div class="dd" style="%s"></div>' % st)
         page.add('<div class="ddarrow" style="left:%.1fpx;top:%.1fpx">v</div>' % (x + w - 16, y + 2))
-        page.add('<div class="tx" style="left:%.1fpx;top:%.1fpx;width:%.1fpx;height:%.1fpx;font-size:%.1fpx;line-height:%.1fpx;color:#fff">All professions</div>' % (x + 8, y, w - 24, h, 12 * FONT_SCALE, h))
+        page.add('<div class="tx" style="left:%.1fpx;top:%.1fpx;width:%.1fpx;height:%.1fpx;font-size:%.1fpx;line-height:%.1fpx;color:#fff">%s</div>' % (x + 8, y, w - 24, h, 12 * FONT_SCALE, h, dd_label))
     elif n["kind"] == "Slider":
         page.add('<div class="slider" style="%s"></div>' % st)
 
@@ -1352,6 +1354,107 @@ def s_shop_line_hover(L, ctx):
         if hit then hit._scripts.OnEnter(hit); break end
       end""")
     return {"roots": ["CraftRankFrame"], "tip": True}
+
+
+LEVEL_LUA = """
+-- A Tailoring apprentice at skill 118 with some recipes known; the bundled Tailoring crafts get stable made-up prices
+local me = NS.CharKey()
+local cd = NS.db.chars[me]
+PROFS[1].rank = 118; PROFS[1].max = 150
+NS.RefreshProfessions()
+RunTimers()
+cd.known = {}
+local nknown = 0
+local ids = {}
+for id, a in pairs(NS.recipeDB.all) do if a[1] == 197 and a[2] ~= 0 then ids[#ids + 1] = id end end
+table.sort(ids)
+local mats = {}
+for _, id in ipairs(ids) do
+  local a = NS.recipeDB.all[id]
+  local learn = math.abs(a[5])
+  if learn > 0 and learn <= 118 and nknown < 14 then cd.known[id] = true; nknown = nknown + 1 end
+  NAMES[a[2]] = a[6]
+  local flat = a[7]
+  for i = 1, #flat - 1, 2 do
+    local item = flat[i]
+    if not mats[item] then
+      mats[item] = true
+      AH[item] = 20 + (item * 7919) % 380
+      NAMES[item] = NAMES[item] or ("Cloth " .. item)
+    end
+  end
+end
+NS.db.settings.includeUnlearned = true
+NS.Prices.ClearCache()
+local listed = {}
+local tracked = {}
+for _, id in ipairs(ids) do
+  local a = NS.recipeDB.all[id]
+  local cost = 0
+  local flat = a[7]
+  for i = 1, #flat - 1, 2 do cost = cost + AH[flat[i]] * flat[i + 1] end
+  local out = a[2]
+  if not AH[out] then AH[out] = math.floor(cost * (0.55 + ((out * 31) % 100) / 100)) + 10 end
+  if (out * 13) % 7 ~= 0 then
+    listed[out] = { n = 5, q = 10 + (out * 13) % 300, ns = 3, low = AH[out], sellers = { A = 10 } }
+    tracked[out] = true
+  end
+end
+NS.Market.Ingest(listed, tracked, 1000000 - 3600)
+NS.Prices.ClearCache()
+NS.db.settings.minListed = 100
+"""
+
+
+@state("leveling", "Leveling tab: Tailoring 118, fewest crafts per skill point first, plan to 143")
+def s_level(L, ctx):
+    L.execute(LEVEL_LUA + """SlashCmdList.CRAFTRANK("level"); RunTimers()""")
+    return {"roots": ["CraftRankFrame"]}
+
+
+@state("leveling_plan_list", "Leveling tab with the whole plan as a shopping list")
+def s_level_list(L, ctx):
+    L.execute(LEVEL_LUA + """SlashCmdList.CRAFTRANK("level"); RunTimers()
+      for _, b in ipairs(FindAll(function(f) return f._kind == "Button" and f._text == "Shopping list" and f:IsShown() end, CraftRankLevelPanel)) do b:Click("LeftButton") end
+      RunTimers()""")
+    return {"roots": ["CraftRankFrame"]}
+
+
+@state("leveling_row_tooltip", "Hovering a craft of the Leveling tab: chance, gold per point, thresholds")
+def s_level_tip(L, ctx):
+    L.execute(LEVEL_LUA + """SlashCmdList.CRAFTRANK("level"); RunTimers()
+      local rows = FindAll(function(f) return f.cells ~= nil and f.data ~= nil and f.data.kind == "level" and f:IsShown() end, CraftRankLevelPanel)
+      rows[1]._scripts.OnEnter(rows[1])""")
+    return {"roots": ["CraftRankFrame"], "tip": True}
+
+
+@state("leveling_step_hover", "Hovering a step of the plan")
+def s_level_step(L, ctx):
+    L.execute(LEVEL_LUA + """SlashCmdList.CRAFTRANK("level"); RunTimers()
+      for _, b in ipairs(FindAll(function(f) return f.step ~= nil and f:IsShown() end, CraftRankLevelPanel)) do b._scripts.OnEnter(b); break end""")
+    return {"roots": ["CraftRankFrame"], "tip": True}
+
+
+@state("leveling_menu", "Right-click menu of a craft in the Leveling tab")
+def s_level_menu(L, ctx):
+    L.execute(LEVEL_LUA + """SlashCmdList.CRAFTRANK("level"); RunTimers()
+      local rows = FindAll(function(f) return f.cells ~= nil and f.data ~= nil and f.data.kind == "level" and f:IsShown() end, CraftRankLevelPanel)
+      rows[2]:Click("RightButton")""")
+    return {"roots": ["CraftRankFrame"], "menu": True}
+
+
+@state("leveling_max", "Leveling tab for a profession at its maximum skill")
+def s_level_max(L, ctx):
+    L.execute(LEVEL_LUA + """PROFS[1].rank = 150; NS.RefreshProfessions(); RunTimers()
+      SlashCmdList.CRAFTRANK("level"); RunTimers()""")
+    return {"roots": ["CraftRankFrame"]}
+
+
+@state("leveling_chat", "Print to chat of the plan (six lines at most)")
+def s_level_chat(L, ctx):
+    L.execute(LEVEL_LUA + """SlashCmdList.CRAFTRANK("level"); RunTimers(); PRINTS = {}
+      for _, b in ipairs(FindAll(function(f) return f._kind == "Button" and f._text == "Print to chat" and f:IsShown() end, CraftRankLevelPanel)) do b:Click("LeftButton") end""")
+    return {"roots": ["CraftRankFrame"], "chat": True}
 
 
 def render_state(name, doc, fn, outdir):
