@@ -10,7 +10,7 @@ For each reagent it picks the cheapest source: auction house, vendor, or craftin
 2. Open each of your profession windows once (CraftRank reads the recipes).
 3. Type `/crank` (or click the minimap coin). Click a craft for its shopping list, right-click it for more.
 
-The first time you open the window, a quick-start strip above it shows these steps with live Done / To do marks. Click "Got it" to close it for good; `/crank help` shows it again.
+The first time you open the window a short **guided tour** starts: a gold box with a glow marks the real element, an arrow and a callout explain it ("Step N of M", Back, Next, Skip tour). It covers prices and the scan, the crafts list and its columns, **Listed and Min listed** (few listed usually means few buyers, so such items may not sell: that is why Min listed hides crafts below a number, default 100), the filters, the rows (click and right-click), the shopping list, the Vendor flips and Leveling tabs, the options page, the minimap button and the commands. The Prices step shows live whether prices were found. Steps whose target is missing become text at the window (auction house closed) or are skipped (no crafts yet to open a shopping list for). Escape, Skip tour or closing the window ends it; it is only shown by itself once per account (saved in `CraftRankDB`). Replay it any time with the **?** button in the window's title bar or `/crank tour`. If you used CraftRank before the tour existed you get one chat line about it, and the tour does not start by itself. The empty list still shows its "Getting started" checklist.
 
 ## Use
 
@@ -62,7 +62,7 @@ The game decides how often it hands over the full list. The docs do not say how 
 A high profit means little if nobody buys. One scan keeps, for everything CraftRank might need (the outputs and reagents of all recipes it ranks, including the bundled unlearned ones, the items teaching them, and every vendor item): how many are listed, by how many sellers, the lowest buyout, and the prices below. A full scan that another addon (Auctioneer) starts while the house is open is read too. Searching an item also records how many are listed.
 
 - **Listed** column: how many of the item are listed on the auction house, from the latest scan (or a newer search of that item). A scan reads the whole list, so an item that was not on it counts as **0 listed**. `?` only means no scan yet (the empty state says "Scan with CraftRank (AH tab)"). Click the header to sort by it. More listed usually means more people want it.
-- **Min listed** box (main window, options page, or `/crank minlisted <n>`; default 100, 0 turns it off): crafts with fewer than that many listed are hidden, including those with 0 listed. Before your first scan nothing is hidden, so the list is not empty; the status line says how many have no data. The Crafts tab only; the Vendor flips tab has its own Min listed. The Seen column stays: it comes from the price addon and works without a scan.
+- **Min listed** box (main window, options page, or `/crank minlisted <n>`; default 100, 0 turns it off; a hover hint, the **(?)** beside the box, says why): few listed usually means few buyers, so such items may not sell. Crafts with fewer than that many listed are hidden, including those with 0 listed. Before your first scan nothing is hidden, so the list is not empty; the status line says how many have no data. The Crafts tab only; the Vendor flips tab has its own Min listed. The Seen column stays: it comes from the price addon and works without a scan.
 - **Your own sell-through**: when you open your mailbox, CraftRank reads auction invoices (sold) and expired auction mails, once each, and keeps the counts per item for your characters on the realm. The row tooltip says "Listed 240 | you sold 3/8". With at least 5 items sold or expired and under 30% sold, a red `!` marks the Listed cell. Sold items are recognised by name among the items CraftRank tracks; expired ones by the item in the mail. This needs the game's own mail subject texts; `/crank selftest` says if they are missing.
 
 **Sales per day is only an info line.** The row tooltip and the item tooltip show "~4/day" on the Listed line (when you have no sales of your own). It is a guess: the auction house shows no sales history, so CraftRank compares two scans and counts what each seller lost (new listings are ignored). Auctions also leave by expiring or being cancelled, so only 70% counts, one seller counts at most 100 items per pair of scans, and only scans 1 to 48 hours apart are used. It is the total over the last 10 scans per realm divided by the hours they cover; with fewer than two scans there is no number. It does not affect the ranking or any filter.
@@ -124,7 +124,10 @@ Every clickable thing highlights under the mouse and gives feedback when pressed
 | Status line: "N skipped (no price)" | what skipped means | prints the first 10 and why | |
 | Status line: "N hidden (under N listed)" and other hidden counts | what hid them | shows them for now (click again to hide); closes with the tab or the window | |
 | Status line: prices, market scan, last scan, vendor data | the source and its age | explains it, or opens CraftRank's AH tab when the AH is open | |
-| Checklist and quick-start steps | what a click does | performs or explains the step | |
+| Checklist steps (empty list) | what a click does | performs or explains the step | |
+| **?** button in the title bar | what it does | starts the guided tour again (also `/crank tour`) | |
+| **(?)** next to the Min listed box | what Listed and Min listed mean | | |
+| Tour: Back, Next / Done, Skip tour | what the button does | previous step, next step, end the tour (Escape ends it too) | |
 | Shopping list: AH line | search the item | search the AH while it is open, otherwise a note to open it | |
 | Shopping list: vendor header or line | the stop | pin the vendor | |
 | Shopping list: craft step | the recipe | prints the recipe link | |
@@ -169,7 +172,7 @@ Auctioneer's market value says little about items it rarely saw. The Seen column
 
 ## Commands
 
-- `/crank` toggle the window, `/crank help` list the commands and show the quick-start strip again
+- `/crank` toggle the window, `/crank help` list the commands, `/crank tour` the guided tour (same as the **?** button in the title bar)
 - `/crank top 10` print the top 10 crafts to chat
 - `/crank flips 10` print the top 10 vendor flips to chat
 - `/crank level` open the Leveling tab, `/crank level 150` with a target skill, `/crank level print` print the plan to chat

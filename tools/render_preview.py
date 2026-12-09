@@ -164,7 +164,7 @@ NS.Market.Data().sales[91202] = { sold = 1, expired = 8, by = { Jon = { sold = 1
 SERVERTIME = now + 3600
 Fire("TRADE_SKILL_SHOW"); RunTimers()
 NS.RefreshProfessions()
-NS.db.helpDismissed = true
+NS.db.tourDone = true
 NS.db.introSeen = true
 -- a ready-made stock in the bags so "(have 4)" shows
 BAGS = { [91002] = 20, [91004] = 4, [91210] = 4 }
@@ -403,7 +403,7 @@ class Layout:
         self.uiparent = next((n["id"] for n in nodes if n.get("name") == "UIParent"), None)
         self.busy = set()
 
-    WINDOWS = ("CraftRankFrame", "CraftRankShopFrame", "CraftRankOptionsFrame", "CraftRankHelpStrip")
+    WINDOWS = ("CraftRankFrame", "CraftRankShopFrame", "CraftRankOptionsFrame")
 
     def window_of(self, nid):
         """The window a node belongs to: the nearest ancestor that is a CraftRank window (attached panels count
@@ -1107,11 +1107,44 @@ def s_item_vendor(L, ctx):
     return {"roots": [], "tip": True, "plain_tip_item": True}
 
 
-@state("help_strip", "Quick-start strip above the window (first run)")
-def s_help(L, ctx):
-    L.execute('''NS.db.helpDismissed = false; NS.db.introSeen = false; CraftRankDB.helpDismissed = false
-      SlashCmdList.CRAFTRANK(""); if NS.ShowHelpStrip then NS.ShowHelpStrip() end; NS.RefreshUI()''')
-    return {"roots": ["CraftRankFrame"]}
+TOUR_ROOTS = ["CraftRankFrame", "CraftRankTourGlow1", "CraftRankTourGlow2", "CraftRankTourArrow", "CraftRankTour"]
+
+
+def tour_at(title):
+    """Opens the window, starts the tour and clicks Next until the step with this title is shown."""
+    return '''SlashCmdList.CRAFTRANK(""); NS.RefreshUI(); NS.Tour.Start()
+      for _ = 1, 12 do
+        if CraftRankTour.title._text == "%s" then break end
+        CraftRankTour.next:Click("LeftButton")
+      end
+      assert(CraftRankTour.title._text == "%s", "no tour step %s")
+      RunTimers()''' % (title, title, title)
+
+
+@state("tour_welcome", "Guided tour, step 1: welcome (new users get it on the first window open)")
+def s_tour_welcome(L, ctx):
+    L.execute(tour_at("Welcome to CraftRank"))
+    return {"roots": TOUR_ROOTS}
+
+
+@state("tour_min_listed", "Guided tour: Listed and Min listed (few listed usually means few buyers)")
+def s_tour_listed(L, ctx):
+    L.execute(tour_at("Listed and Min listed"))
+    return {"roots": TOUR_ROOTS}
+
+
+@state("tour_shopping", "Guided tour: the shopping list (opened by the tour)")
+def s_tour_shopping(L, ctx):
+    L.execute(tour_at("Shopping list"))
+    return {"roots": TOUR_ROOTS}
+
+
+@state("tour_final", "Guided tour, last step: options, minimap button, commands, replay with ?")
+def s_tour_final(L, ctx):
+    L.execute(tour_at("That is it"))
+    # the mock minimap has no position: put its button where the real one sits, top right
+    L.execute('''if CraftRankMinimapButton then CraftRankMinimapButton._points = { { "TOPRIGHT", UIParent, "TOPRIGHT", -60, -60 } }; CraftRankMinimapButton:SetSize(31, 31) end''')
+    return {"roots": TOUR_ROOTS}
 
 
 @state("empty_checklist", "Empty list: the onboarding checklist")
@@ -1119,7 +1152,7 @@ def s_empty(L, ctx):
     L.execute('''for k in pairs(NS.db.chars) do NS.db.chars[k] = nil end
       NS.db.chars[NS.CharKey()] = { recipes = {} }
       NS.db.settings.includeUnlearned = false; NS.db.settings.unlearnedAll = false
-      NS.db.helpDismissed = true
+      NS.db.tourDone = true
       AH = {}; NS.Prices.ClearCache()
       SlashCmdList.CRAFTRANK(""); NS.RefreshUI()''')
     return {"roots": ["CraftRankFrame"]}

@@ -198,6 +198,8 @@ class Audit:
                     continue
                 if gid in anc or nid in self.ancestors(gid):
                     continue
+                if g.get("name") == "CraftRankTour":
+                    continue  # the tour callout is a temporary overlay the player steps through or closes with Escape
                 if z.get(gid, (0, 0, 0)) <= z.get(nid, (0, 0, 0)):
                     continue
                 gr = self.lay.rect(gid)

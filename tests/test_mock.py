@@ -1684,45 +1684,195 @@ BAGS = {}
 """)
 print("\n".join(L.eval("PRINTS").values()))
 
-# ---- R5.4 first-run help strip
+# ---- R13 guided tour (replaced the first-run help strip)
 L5 = mockenv.load()
 L5.execute(r"""
-print("=== round 5: help strip")
+print("=== round 13: guided tour")
+CraftRankDB = {} -- a new user
 Fire("ADDON_LOADED", "CraftRank")
-ASSERT(NS.db.helpDismissed == false, "fresh data: the strip has not been dismissed")
-SlashCmdList.CRAFTRANK("")
-local help = CraftRankFrame.help
-ASSERT(help and help:IsShown(), "the first window open shows the help strip")
-local text = HELPTEXT()
-ASSERT(text:find("Quick start", 1, true) and text:find("Click a craft for its shopping list", 1, true)
-  and text:find("Hover items for profit lines", 1, true), "strip has the checklist and both tips: " .. text)
-ASSERT(text:find("Prices from", 1, true), "live state: prices found")
-ASSERT(text:find("No recipes stored", 1, true) and text:find("To do", 1, true), "live state: recipes still to do")
--- the state follows the data
+Fire("PLAYER_LOGIN")
+ASSERT(NS.db.tourDone == false and NS.db.tourHint == false, "a new user has not seen the tour and gets no chat line")
+local lineCount = 0
+for _, l in ipairs(PRINTS) do if l:find("quick tour", 1, true) then lineCount = lineCount + 1 end end
+ASSERT(lineCount == 0, "no tour line for a new user")
+ASSERT(NS.db.helpDismissed == nil, "the quick-start strip flag is gone")
 Fire("TRADE_SKILL_SHOW"); RunTimers()
-ASSERT(HELPTEXT():find("Recipes stored", 1, true), "after a profession scan the recipes step is done")
-local addon = AucAdvanced
-AucAdvanced = nil
-NS.Prices.ClearCache()
-NS.RefreshUI()
-ASSERT(HELPTEXT():find("Scan the AH with CraftRank", 1, true), "without prices the first step asks for a CraftRank scan")
-AucAdvanced = addon
-NS.Prices.ClearCache()
--- dismiss
-help.dismiss:Click()
-ASSERT(not help:IsShown() and NS.db.helpDismissed == true, "Got it hides the strip and remembers it")
-CraftRankFrame:Hide(); CraftRankFrame:Show()
-ASSERT(not CraftRankFrame.help:IsShown(), "the strip stays away when the window opens again")
--- /crank help brings it back
+NS.db.settings.includeUnlearned = false; NS.db.settings.unlearnedAll = false
+local function specials()
+  local out = {}
+  for _, n in ipairs(UISpecialFrames) do if n:find("CraftRank") then out[#out + 1] = n end end
+  return table.concat(out, ",")
+end
+local function glowCount() local n = 0; for _, g in ipairs(NS.Tour.Glows() or {}) do if g:IsShown() then n = n + 1 end end return n end
+local function titleOf() return CraftRankTour.title._text end
+
+-- first window open starts it, a moment later
+SlashCmdList.CRAFTRANK("")
+ASSERT(CraftRankFrame:IsShown() and not NS.Tour.active, "the window opens first")
+RunTimers()
+ASSERT(NS.Tour.active and CraftRankTour:IsShown(), "the first window open starts the tour")
+ASSERT(titleOf() == "Welcome to CraftRank" and CraftRankTour.counter._text == "Step 1 of 10", "starts at step 1 of 10: " .. CraftRankTour.counter._text)
+ASSERT(glowCount() == 0 and not CraftRankTour.back:IsShown(), "the welcome step is text only and has no Back")
+RunTimers()
+ASSERT(specials() == "CraftRankTour", "only the tour is on the Escape list while it runs: " .. specials())
+ASSERT(NS.db.tourDone == false, "not marked done before it ended")
+
+-- every step in order, each with its own title, counter and a target (or text only where there is none)
+local expect = { "Welcome to CraftRank", "Prices", "The crafts list", "Listed and Min listed", "Filters", "Rows", "Shopping list",
+  "Vendor flips", "Leveling", "That is it" }
+local seen, glows = {}, {}
+local guard = 0
+while NS.Tour.active and guard < 20 do
+  guard = guard + 1
+  local i, n = NS.Tour.Index()
+  seen[#seen + 1] = titleOf()
+  glows[#glows + 1] = glowCount()
+  ASSERT(CraftRankTour.counter._text == ("Step %d of %d"):format(i, n), "counter matches the step")
+  ASSERT(#CraftRankTour.body._text > 20, "every step has text")
+  CraftRankTour.next:Click("LeftButton")
+end
+ASSERT(table.concat(seen, "|") == table.concat(expect, "|"), "step order: " .. table.concat(seen, "|"))
+ASSERT(glows[1] == 0 and glows[2] == 0, "welcome and prices (auction house closed) are text only at the window")
+ASSERT(glows[3] == 1 and glows[4] == 2 and glows[5] == 1 and glows[6] == 1 and glows[7] == 1 and glows[8] == 1 and glows[9] == 1, "steps with a target highlight it: " .. table.concat(glows, ","))
+ASSERT(not NS.Tour.active and not CraftRankTour:IsShown() and glowCount() == 0, "Done hides everything")
+ASSERT(NS.db.tourDone == true, "completion is saved")
+RunTimers()
+ASSERT(specials() == "CraftRankFrame", "the main window is on the Escape list again")
+ASSERT(CraftRankFrame:IsShown(), "the window stays open after the tour")
+ASSERT(not CraftRankShopFrame:IsShown(), "the shopping list the tour opened is closed again")
+CraftRankFrame:Hide(); CraftRankFrame:Show(); RunTimers()
+ASSERT(not NS.Tour.active, "a finished tour does not start again by itself")
+
+-- the texts the user asked for
+NS.Tour.Start()
+local function goTo(title)
+  for _ = 1, 12 do
+    if titleOf() == title then return end
+    CraftRankTour.next:Click("LeftButton")
+  end
+  error("no step " .. title)
+end
+goTo("Prices")
+ASSERT(CraftRankTour.body._text:find("Scan auction house", 1, true) and CraftRankTour.body._text:find("Right now: prices from", 1, true), "prices step: scan instruction and live state")
+goTo("Listed and Min listed")
+ASSERT(CraftRankTour.body._text == "Listed = how many are on the AH now. Few listed usually means few buyers: such items may not sell. Min listed hides crafts below that number (default 100).", "the Min listed step: " .. CraftRankTour.body._text)
+goTo("Filters")
+ASSERT(CraftRankTour.body._text:find("Include unlearned", 1, true) and CraftRankTour.body._text:find("is off right now", 1, true), "filters step keeps the unlearned tip while it is off")
+goTo("Shopping list")
+ASSERT(CraftRankShopFrame:IsShown() and CraftRankTour.body._text:find("Search next", 1, true) and CraftRankTour.body._text:find("Pin route", 1, true), "shopping list step opens the list")
+goTo("That is it")
+ASSERT(CraftRankTour.next._text == "Done" and CraftRankTour.body._text:find("? button", 1, true) and CraftRankTour.body._text:find("/crank help", 1, true), "last step: Done, replay hint and commands")
+ASSERT(glowCount() >= 1, "the last step points at the ? button")
+
+-- Back
+CraftRankTour.back:Click("LeftButton")
+ASSERT(titleOf() == "Leveling", "Back goes to the previous step")
+for _ = 1, 20 do if CraftRankTour.back:IsShown() then CraftRankTour.back:Click("LeftButton") end end
+ASSERT(titleOf() == "Welcome to CraftRank" and not CraftRankTour.back:IsShown(), "all the way back to step 1")
+
+-- Escape ends it (and only it)
+RunTimers()
+CloseSpecialWindows(); RunTimers()
+ASSERT(not NS.Tour.active and not CraftRankTour:IsShown() and CraftRankFrame:IsShown(), "Escape ends the tour and leaves the window")
+ASSERT(specials() == "CraftRankFrame", "then the window is on the Escape list")
+ASSERT(NS.db.tourDone == true, "Escape counts as seen")
+-- the next Escape closes the window as before
+CloseSpecialWindows(); RunTimers()
+ASSERT(not CraftRankFrame:IsShown(), "a second Escape closes the window")
+
+-- replay: the ? button and /crank tour, also from a hidden window and from another tab
+ASSERT(CraftRankTourButton and CraftRankTourButton._text == "?", "the title bar has a ? button")
+CraftRankFrame:Show(); RunTimers()
+CraftRankTourButton:Click("LeftButton")
+ASSERT(NS.Tour.active and titleOf() == "Welcome to CraftRank", "the ? button replays the tour")
+CraftRankTour.skip:Click("LeftButton")
+ASSERT(not NS.Tour.active and CraftRankFrame:IsShown(), "Skip tour ends it")
+ASSERT(NS.db.tourDone == true, "skipping counts as seen")
+NS.db.settings.mode = "flips"
 CraftRankFrame:Hide()
-SlashCmdList.CRAFTRANK("help")
-ASSERT(NS.db.helpDismissed == false and CraftRankFrame:IsShown() and CraftRankFrame.help:IsShown(), "/crank help shows the strip again")
-ASSERT(HELPTEXT():find("Quick start", 1, true), "and fills it")
+SlashCmdList.CRAFTRANK("tour")
+ASSERT(CraftRankFrame:IsShown() and NS.Tour.active and titleOf() == "Welcome to CraftRank", "/crank tour opens the window and starts the tour")
+ASSERT(NS.db.settings.mode == "crafts", "the tour starts on the Crafts tab")
+-- closing the window ends it
+CraftRankFrame:Hide()
+ASSERT(not NS.Tour.active and not CraftRankTour:IsShown() and glowCount() == 0, "closing the window ends the tour")
+-- starting twice does not stack
+CraftRankFrame:Show(); RunTimers()
+NS.Tour.Start(); NS.Tour.Start()
+ASSERT(NS.Tour.active and titleOf() == "Welcome to CraftRank", "a second start begins again at step 1")
+NS.Tour.Stop()
+
+-- the auction house open: the Prices step points at the CraftRank tab there
+AuctionHouseFrame = CreateFrame("Frame", "AuctionHouseFrame")
+AuctionHouseFrame:SetSize(800, 538)
+function AuctionHouseFrame:SetDisplayMode(mode) self.displayMode = mode end
+Fire("AUCTION_HOUSE_SHOW"); AuctionHouseFrame:Show(); RunTimers()
+ASSERT(CraftRankAHTab, "the AH tab exists")
+NS.Tour.Start(); CraftRankTour.next:Click("LeftButton")
+ASSERT(titleOf() == "Prices" and glowCount() == 1, "with the auction house open the Prices step highlights the CraftRank tab")
+ASSERT(CraftRankTour.body._text:find("Click this CraftRank tab", 1, true), "and says to click it")
+local pts = CraftRankTour._points
+ASSERT(#pts == 1 and pts[1][2] ~= CraftRankFrame, "the callout is placed next to the tab, not at the window")
+NS.Tour.Stop()
+Fire("AUCTION_HOUSE_CLOSED"); AuctionHouseFrame:Hide()
+NS.Tour.Start(); CraftRankTour.next:Click("LeftButton")
+ASSERT(titleOf() == "Prices" and glowCount() == 0 and CraftRankTour._points[1][2] == CraftRankFrame, "auction house closed: a text-only callout at the window")
+NS.Tour.Stop()
+
+-- steps without a target are dropped: no craft to open a shopping list for, no Leveling tab
+CraftRankFrame:Show()
+NS.db.settings.minListed = 100
+NS.Market.Ingest({ [1] = { n = 1, q = 1, ns = 1, low = 1, sellers = { A = 1 } } }, { [1] = true }, 1000000)
+NS.db.settings.onlyProfitable = true
+NS.UI.HasCraftRows = function() return false end -- as an empty list
+CraftRankFrameTab3:Hide()
+NS.Tour.Start()
+local n2 = select(2, NS.Tour.Index())
+seen = {}
+guard = 0
+while NS.Tour.active and guard < 20 do
+  guard = guard + 1
+  seen[#seen + 1] = titleOf()
+  CraftRankTour.next:Click("LeftButton")
+end
+ASSERT(not table.concat(seen, "|"):find("Shopping list", 1, true), "no craft rows: the shopping list step is not shown")
+ASSERT(not table.concat(seen, "|"):find("Leveling", 1, true), "no Leveling tab to point at: its step is dropped")
+ASSERT(n2 == 9, "the count follows the steps that exist: " .. n2)
+ASSERT(#seen == 8 and seen[#seen] == "That is it", "the tour runs on to the end without them: " .. table.concat(seen, "|"))
+CraftRankFrameTab3:Show()
+NS.db.settings.onlyProfitable = false
 """)
-# someone who already used the window does not get the strip
+# the Min listed hint
+L5.execute(r"""
+local function tipOf(frame) TIPLINES = {}; TIPDATA = {}; frame._scripts.OnEnter(frame); local t = table.concat(TIPLINES, "\n"); frame._scripts.OnLeave(frame); return t end
+local hint = CraftRankMinListedHint
+ASSERT(hint and hint:IsMouseEnabled(), "a hint sits next to the Min listed box")
+ASSERT(tipOf(hint):find(NS.MIN_LISTED_HELP, 1, true), "its tooltip explains Listed and Min listed: " .. tipOf(hint))
+ASSERT(tipOf(CraftRankFrame.minListedBox):find("few buyers", 1, true), "the box's own tooltip says it too")
+NS.db.settings.mode = "flips"; NS.RefreshUI(true)
+ASSERT(not hint:IsShown(), "the hint belongs to the Crafts tab")
+NS.db.settings.mode = "crafts"; NS.RefreshUI(true)
+ASSERT(hint:IsShown(), "and is back with it")
+""")
+# an existing user: no automatic tour, one line in chat
 L6 = mockenv.load()
-L6.execute('CraftRankDB = { introSeen = true }\nFire("ADDON_LOADED", "CraftRank")')
-L6.execute('ASSERT(NS.db.helpDismissed == true, "an existing user is not shown the strip"); SlashCmdList.CRAFTRANK(""); ASSERT(not CraftRankFrame.help:IsShown(), "and the strip stays hidden")')
+L6.execute(r"""
+CraftRankDB = { introSeen = true }
+Fire("ADDON_LOADED", "CraftRank")
+ASSERT(NS.db.tourDone == true and NS.db.tourHint == true and NS.db.helpDismissed == nil, "an existing user: tour counts as seen, one line is due")
+Fire("PLAYER_LOGIN")
+local lines = 0
+for _, l in ipairs(PRINTS) do if l:find("New: a quick tour, click ? in the CraftRank window.", 1, true) then lines = lines + 1 end end
+ASSERT(lines == 1 and NS.db.tourHint == false, "the chat line shows once")
+Fire("PLAYER_LOGIN")
+lines = 0
+for _, l in ipairs(PRINTS) do if l:find("quick tour", 1, true) then lines = lines + 1 end end
+ASSERT(lines == 1, "and not again at the next login")
+SlashCmdList.CRAFTRANK(""); RunTimers()
+ASSERT(CraftRankFrame:IsShown() and not NS.Tour.active, "opening the window does not start the tour")
+-- an old saved variable that still has the strip flag loses it
+""")
+L6.execute('CraftRankDB = { introSeen = true, helpDismissed = true }\nFire("ADDON_LOADED", "CraftRank")\nASSERT(NS.db.helpDismissed == nil, "the old strip flag is dropped")')
 print("\n".join(L5.eval("PRINTS").values()))
 
 # ---- R6.1 source text of unlearned recipes, unlearned filter detection
@@ -1768,8 +1918,6 @@ local found
 for _, l in ipairs(lines) do if l:find("unlearned recipes", 1, true) then found = l end end
 ASSERT(found and found:find("^SKIP") and found:find("Unlearned off", 1, true), "selftest notes the filter but does not fail: " .. tostring(found))
 SlashCmdList.CRAFTRANK("")
-ASSERT(not HELPTEXT():find("Tick Unlearned in the filter", 1, true), "the help strip no longer asks for the window filter")
-ASSERT(HELPTEXT():find("Tick Include unlearned", 1, true), "it points at the Include unlearned check instead")
 SHOWUNLEARNED = true
 ASSERT(NS.UnlearnedHidden() == false, "filter on: listed")
 Fire("TRADE_SKILL_LIST_UPDATE"); RunTimers()
@@ -4052,13 +4200,8 @@ box:SetChecked(true); box:Click("LeftButton")
 ASSERT(SOUNDS[#SOUNDS] == SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON, "ticking plays the on sound")
 TIME = TIME + 1; box:SetChecked(false); box:Click("LeftButton")
 ASSERT(SOUNDS[#SOUNDS] == SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_OFF, "unticking plays the off sound")
--- the first-run help strip: three clickable steps
-NS.db.helpDismissed = false; NS.ShowHelpStrip(); RunTimers()
-local visible = 0
-for _, b in ipairs(CraftRankFrame.help.lines) do if b:IsShown() then visible = visible + 1; ASSERT(#tip(b) > 0, "help step has a tooltip") end end
-ASSERT(visible >= 2, "the help strip shows its steps")
 """)
-print("ok: checklist, help strip, tabs, AH tab buttons")
+print("ok: checklist, tabs, AH tab buttons")
 
 # ---- round 11: mouse audit over every preview state (tools/audit_ui.py)
 print("=== round 11: ui audit")
