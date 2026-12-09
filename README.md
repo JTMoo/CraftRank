@@ -8,7 +8,7 @@ For each reagent it picks the cheapest source: auction house, vendor, or craftin
 
 1. Copy the `CraftRank` folder into `World of Warcraft\_forever_\Interface\AddOns\`. Open the auction house, click the **CraftRank** tab next to Auctions and press **Scan auction house**. (Auctioneer or Auctionator are optional.)
 2. Open each of your profession windows once (CraftRank reads the recipes).
-3. Type `/crank` (or click the minimap coin). Right-click a craft for its shopping list.
+3. Type `/crank` (or click the minimap coin). Click a craft for its shopping list, right-click it for more.
 
 The first time you open the window, a quick-start strip above it shows these steps with live Done / To do marks. Click "Got it" to close it for good; `/crank help` shows it again.
 
@@ -22,8 +22,8 @@ In the window:
 
 - Click a column header to sort by it, click again to reverse (A to Z first for text, high to low first for numbers). The choice is remembered.
 - The search box filters by item name, the profession dropdown (Crafts) by profession.
-- Hover a row to see the full material tree with the source and cost of each part. Shift-click links the item.
-- **Right-click a craft** to open the shopping list (see below).
+- Hover a row to see the full material tree with the source and cost of each part.
+- **Click a craft** to select it and open its shopping list (see below); click it again to close the list. **Right-click** opens a menu (see the click map below).
 - The scroll bar or the mouse wheel moves through long lists.
 - **Mats in bags** keeps only crafts you can make once from your bags and bank (sub-crafts and owned intermediates count).
 - The status line shows how old the AH prices are ("2 days ago", orange after 2 days). With CraftRank's own prices that is the time of its last scan. Auctioneer does not say when it scanned, so CraftRank compares the prices of up to 300 relevant items whenever the auction house closes and when you log in, and notes the time they changed. Right after install it counts from the first look.
@@ -42,7 +42,7 @@ The list shows **all professions and all crafts by default**: **Include unlearne
 - What you know is found with `C_SpellBook.IsSpellKnown` at login, so known crafts rank before you open any window. A window scan, when you have one, wins over the bundled data (real reagents and counts). Alchemy and Herbalism are not in the bundled data: they rank once you open the window.
 - Names: the bundled names are English. The list and the shopping list use the client's own name of the item the craft makes, when it has it.
 
-- The craft's tooltip in the main list is short: the name (with the yield), the profession and who crafts it, a Cost / Sells / Profit block, the three dearest materials and "+N more", one Listed line, and the grey hint "Right-click: shopping list". For a recipe you have not learned it also shows where to get the recipe (the same text the profession window shows: vendor, drop, trainer, quest), the recipe cost, and "Pays off after N crafts". The recipe cost is the cheapest of: the recipe item at a vendor (limited stock is flagged), on the auction house (marked when rarely seen) or from a trainer. Drops and quests have no price. The cost is never subtracted from the profit in the list.
+- The craft's tooltip in the main list is short: the name (with the yield), the profession and who crafts it, a Cost / Sells / Profit block, the three dearest materials and "+N more", one Listed line, and the grey hint "Click: shopping list. Right-click: menu.". For a recipe you have not learned it also shows where to get the recipe (the same text the profession window shows: vendor, drop, trainer, quest), the recipe cost, and "Pays off after N crafts". The recipe cost is the cheapest of: the recipe item at a vendor (limited stock is flagged), on the auction house (marked when rarely seen) or from a trainer. Drops and quests have no price. The cost is never subtracted from the profit in the list.
 - The shopping list gets a **Learn first** block (after the vendor stops). An auction house recipe is searched like the other AH lines (and Search next starts with it). A vendor recipe joins that vendor's stop, so Pin route covers it. A trainer recipe shows the cost and "(any <profession> trainer)". The summary shows "+ recipe 1g, pays off after N" and Print to chat includes the recipe. If the recipe item is already in your bags the line is checked off.
 - Hover a recipe item (Pattern, Plans, Formula, Recipe...) to see "Teaches: <craft>, profit <x> per craft" and whether one of your characters already knows it.
 - The recipe item for each craft comes from `Data/Recipes.lua` (about 880 crafts; the rest of the recipes have no known item) and the trainer costs from what Forever players saw (about 250 crafts). Matching by craft name only works on an English client; the spell-ID matches work everywhere. This works for every bundled craft, with or without Include unlearned. A sub-craft in the tree is always one you know.
@@ -86,13 +86,39 @@ With "Use alts' recipes" (on by default) the ranking and the sub-crafts also use
 
 Crafts with a cooldown (transmutes, Mooncloth, ...) get a clock in the list. The tooltip says "ready" or "ready in 3h 20m". The game only reports a cooldown while it is running, so a cooldown craft is recognised once you have seen it on cooldown (or by its English name, for the common ones; those are shown as cooldown crafts without a ready time). At login, one chat line names the best cooldown craft of the logged-in character that is ready and profitable (`/crank cooldown` turns it off). The ranking value is unchanged: profit per craft.
 
+## Click map
+
+Every clickable thing highlights under the mouse and gives feedback when pressed: something changes on screen, or the click sound plays, or a short chat line says what happened. Disabled buttons say why in their tooltip. Nothing here buys, bids or posts.
+
+| Where | Hover | Click | Right-click |
+| --- | --- | --- | --- |
+| Item name or icon of a row | the item tooltip with CraftRank's lines | crafts: select the row and open its shopping list (again: close it); flips: pin the nearest vendor (again: the next) | menu |
+| Shift or Ctrl held | | Shift links the item in chat, Ctrl opens the dressing room | |
+| Vendor name or "<kind> vendor" (flips) | the three nearest sellers with distance | pin the nearest (again: the next) | menu |
+| Seen, Listed cells | what the number means and this item's scan data | as the row | menu |
+| Row menu (craft) | | Shopping list, Search the AH (greyed out with the reason when the AH is closed), Link in chat, Hide this item | |
+| Row menu (flip) | | Pin vendor, Search the AH, Link in chat, Hide this item | |
+| Column header | what the column is, and how a click sorts | sort, again: reverse | |
+| Status line: "N skipped (no price)" | what skipped means | prints the first 10 and why | |
+| Status line: "N hidden (under N listed)" and other hidden counts | what hid them | shows them for now (click again to hide); closes with the tab or the window | |
+| Status line: prices, market scan, last scan, vendor data | the source and its age | explains it, or opens CraftRank's AH tab when the AH is open | |
+| Checklist and quick-start steps | what a click does | performs or explains the step | |
+| Shopping list: AH line | search the item | search the AH while it is open, otherwise a note to open it | |
+| Shopping list: vendor header or line | the stop | pin the vendor | |
+| Shopping list: craft step | the recipe | prints the recipe link | |
+| Shopping list: Learn first line | where the recipe comes from | explains it | |
+| Shopping list: "Already have" | the covered materials | lists them in chat | |
+| Shopping list: totals | the breakdown (buy, sell after the AH cut, profit) | | |
+
+Hide this item hides it from the crafts and flips lists and from `/crank top` and `/crank flips` until you press Unhide all on the options page or type `/crank unhide`. The hidden items are saved. While some are hidden the status line says how many; click it to show them for now.
+
 ## Options
 
-Esc > Options > AddOns > CraftRank, or `/crank options`: minimap button, vendor chat note, login cooldown note, tooltip lines, alts, hide rarely seen with its count, Min listed, Mats in bags, sub-craft depth. The checkboxes in the main window stay in sync. The window remembers its position.
+Esc > Options > AddOns > CraftRank, or `/crank options`: minimap button, an **Unhide all** button for items hidden from the lists, vendor chat note, login cooldown note, tooltip lines, alts, hide rarely seen with its count, Min listed, Mats in bags, sub-craft depth. The checkboxes in the main window stay in sync. The window remembers its position.
 
 ## Shopping list
 
-Right-click a craft row. A panel opens next to the window:
+Click a craft row (or choose Shopping list in its right-click menu). A panel opens next to the window:
 
 - **Summary** on top: "5x Bronze Bar", then **To buy**, **Sells for** (after the AH cut) and **Profit** (green or red, owned materials are not treated as free). A small grey line adds "+ recipe 1g, pays off after 4" when the craft is not learned (the recipe is never part of the profit).
 - **One buy table**: the **Auction house** lines first (dearest first), then one block per **vendor stop** with the header "Vendor name, zone, ~350 yd", then **Learn first** for an unlearned craft. Columns: how many to buy (right), the item with its icon, the cost (right). What you own shows only as a grey "(have 4)" after the name; lines you fully own collapse into one grey "Already have: Copper Bar, Thread" line.
@@ -106,7 +132,7 @@ Right-click a craft row. A panel opens next to the window:
 
 ### At the auction house
 
-While the auction house is open (Buy tab), the Auction house header says "click a line to search". Click a line to put the item's name in the AH search box and run the search, or press **Search next** to step through the lines still to buy. A line turns into a green check once your bags (and bank) hold enough, and Search next skips it. CraftRank only searches when you click: it never buys or bids, and the AH search finds every item whose name contains the text (the browse query has no exact match). Opening the AH shortly after using a shopping list prints a one-line reminder. In the Vendor flips list, right-click a flip while the AH is open to search it and check the live price before you buy at the vendor.
+While the auction house is open (Buy tab), the Auction house header says "click a line to search". Click a line to put the item's name in the AH search box and run the search, or press **Search next** to step through the lines still to buy. A line turns into a green check once your bags (and bank) hold enough, and Search next skips it. CraftRank only searches when you click: it never buys or bids, and the AH search finds every item whose name contains the text (the browse query has no exact match). Opening the AH shortly after using a shopping list prints a one-line reminder. In the Vendor flips list, right-click a flip and choose Search the AH (while the AH is open) to check the live price before you buy at the vendor.
 
 ## How reliable is the price?
 
@@ -130,6 +156,7 @@ Auctioneer's market value says little about items it rarely saw. The Seen column
 - `/crank source scan|addon` which prices come first: CraftRank's own scan or Auctioneer / Auctionator
 - `/crank announce` turn the vendor chat note on or off
 - `/crank debug` check client version, APIs, price source and the raw Auctioneer values
+- `/crank unhide` show every item hidden with Hide this item again (also a button on the options page)
 - `/crank reset` forget this character's recipes
 
 ## Troubleshooting
@@ -172,7 +199,7 @@ Filters on this tab (the search box, Only profitable and Hide rarely seen are sh
 Bound items and items without an AH price are never listed. When a filter hides everything, the empty list says which one. All four filters also apply to `/crank flips`. They do not apply to the chat note you get when you open a vendor, since you are standing at that vendor.
 
 - Profit: AH market value minus 5% AH cut, minus the vendor price.
-- Left-click a flip to put a map pin on its nearest vendor, with the on-screen marker and distance (like a city guard's directions). Click again for the next vendor. If TomTom is installed, it gets a waypoint too. Right-click while the auction house is open searches it there. Shift-click links the item.
+- Left-click a flip to put a map pin on its nearest vendor, with the on-screen marker and distance (like a city guard's directions). Click again for the next vendor. If TomTom is installed, it gets a waypoint too. Right-click opens the row menu: Pin vendor, Search the AH (while the auction house is open), Link in chat, Hide this item. Shift-click links the item, Ctrl-click opens the dressing room.
 - The tooltip is short: buy, AH after the cut, profit, how many are listed and how often the price addon saw it, the three nearest vendors with zone and distance, and a suggested amount (the stock you saw at your last visit for limited items, otherwise half the sightings, at most 20, or "buy a few and test" when the count is unknown). Check the AH before buying a lot: a high price may sell slowly.
 - Vendor positions come from TylesserData (where Forever players saw them) or, if not seen yet, from the classic spawn position.
 

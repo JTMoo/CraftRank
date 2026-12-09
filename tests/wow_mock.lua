@@ -101,7 +101,10 @@ widgetMethods.GetHeight = function(f) return f._h end
 widgetMethods.SetPoint = function(f, ...) table.insert(f._points, { ... }) end
 widgetMethods.GetPoint = function(f) local p = f._points[#f._points]; if p then return table.unpack(p, 1, 5) end end
 widgetMethods.ClearAllPoints = function(f) f._points = {} end
-widgetMethods.GetStringWidth = function(f) return #f._text * 6 end
+widgetMethods.GetStringWidth = function(f)
+  if MEASURE then return MEASURE(f._text, f._font) end -- tools/render_preview.py measures with a real font
+  return #(f._text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|A.-|a", "XX")) * 6
+end
 widgetMethods.CreateFontString = function(f, name, layer, template)
   local fs = new("FontString", name, f); fs._layer, fs._font = layer, template; return fs
 end
@@ -112,6 +115,7 @@ end
 widgetMethods.SetAllPoints = function(f, rel) f._allPoints = rel or true end
 widgetMethods.SetFrameStrata = function(f, v) f._strata = v end
 widgetMethods.SetFrameLevel = function(f, v) f._level = v end
+widgetMethods.GetFrameLevel = function(f) return f._level or ((f._parent and widgetMethods.GetFrameLevel(f._parent) or 0) + 1) end
 widgetMethods.SetFontObject = function(f, v) f._font = v end
 widgetMethods.SetJustifyH = function(f, v) f._justifyH = v end
 widgetMethods.SetJustifyV = function(f, v) f._justifyV = v end
@@ -129,6 +133,19 @@ widgetMethods.SetEnabled = function(f, e) f._enabled = e end
 widgetMethods.Enable = function(f) f._enabled = true end
 widgetMethods.Disable = function(f) f._enabled = false end
 widgetMethods.IsEnabled = function(f) return f._enabled ~= false end
+-- Mouse facts the UI audit (tools/audit_ui.py) reads: frames take the mouse only when they are Buttons or were told to.
+widgetMethods.EnableMouse = function(f, v) f._mouse = v and true or false end
+widgetMethods.IsMouseEnabled = function(f)
+  if f._mouse ~= nil then return f._mouse end
+  local k = f._kind
+  return k == "Button" or k == "CheckButton" or k == "EditBox" or k == "Slider" or k == "DropdownButton"
+end
+widgetMethods.RegisterForClicks = function(f, ...) f._clicks = { ... } end
+widgetMethods.SetHighlightTexture = function(f, v) f._highlight = v or true end
+widgetMethods.LockHighlight = function(f) f._locked = true end
+widgetMethods.UnlockHighlight = function(f) f._locked = false end
+widgetMethods.SetPropagateMouseClicks = function(f, v) f._propagateClicks = v end
+widgetMethods.SetPropagateMouseMotion = function(f, v) f._propagateMotion = v end
 -- Slider
 widgetMethods.SetMinMaxValues = function(f, a, b) f._min, f._max = a, b end
 widgetMethods.GetMinMaxValues = function(f) return f._min or 0, f._max or 0 end
@@ -141,7 +158,15 @@ widgetMethods.SetValue = function(f, v)
 end
 widgetMethods.GetValue = function(f) return f._value or 0 end
 -- Click simulation: Click("RightButton") runs OnClick(self, button).
+-- Like the client: a Button only reacts to the buttons it registered for (default: the left one).
 widgetMethods.Click = function(f, button)
+  if f._kind == "Button" or f._kind == "CheckButton" then
+    local want = (button == "RightButton") and "RightButtonUp" or "LeftButtonUp"
+    local ok = not f._clicks and want == "LeftButtonUp"
+    for _, c in ipairs(f._clicks or {}) do if c == want or c == "AnyUp" then ok = true end end
+    if not ok then return end
+    if f._enabled == false then return end
+  end
   local fn = f._scripts.OnClick
   if fn then fn(f, button or "LeftButton") end
   for _, h in ipairs(f._hooks.OnClick or {}) do h(f, button or "LeftButton") end
@@ -209,6 +234,38 @@ PRINTS = {}
 print = function(...) local t={...}; for i=1,#t do t[i]=tostring(t[i]) end; table.insert(PRINTS, table.concat(t," ")) end
 IsShiftKeyDown = function() return false end
 
+IsControlKeyDown = function() return false end
+IsAltKeyDown = function() return false end
+-- Sounds: the tests read SOUNDS (ids played, in order).
+SOUNDKIT = { IG_MAINMENU_OPTION_CHECKBOX_ON = 856, IG_MAINMENU_OPTION_CHECKBOX_OFF = 857, IG_CHARACTER_INFO_TAB = 841 }
+SOUNDS = {}
+function PlaySound(id) table.insert(SOUNDS, id); return true, 1 end
+-- Context menu: MenuUtil.CreateContextMenu(owner, generator) opens a recording menu; MENU.entries lists what it holds.
+MENU = nil
+local function menuRoot(entries)
+  local root = {}
+  local function add(kind, text, cb)
+    local e = { kind = kind, text = text, cb = cb, enabled = true }
+    function e:SetEnabled(v) self.enabled = v and true or false; return self end
+    function e:SetTooltip(fn) self.tooltip = fn; return self end
+    entries[#entries + 1] = e
+    return e
+  end
+  function root:CreateTitle(text) return add("title", text) end
+  function root:CreateButton(text, cb) return add("button", text, cb) end
+  function root:CreateCheckbox(text, isSel, onSel) local e = add("checkbox", text, onSel); e.isSelected = isSel; return e end
+  function root:CreateDivider() return add("divider") end
+  return root
+end
+MenuUtil = { CreateContextMenu = function(owner, gen, ...)
+  local entries = {}
+  gen(owner, menuRoot(entries), ...)
+  MENU = { owner = owner, entries = entries }
+  return MENU
+end }
+DRESSED = {}
+function DressUpItemLink(link) table.insert(DRESSED, link); return not tostring(link):find("item:9999", 1, true) end
+
 -- FauxScrollFrame helpers, ported from Blizzard_SharedXML/SecureScrollTemplates.lua
 function FauxScrollFrame_Update(frame, numItems, numToDisplay, buttonHeight)
   local bar = frame.ScrollBar
@@ -229,3 +286,26 @@ function FauxScrollFrame_OnVerticalScroll(self, value, itemHeight, updateFunctio
 end
 function FauxScrollFrame_GetOffset(frame) return frame.offset or 0 end
 function FauxScrollFrame_SetOffset(frame, offset) frame.offset = offset end
+
+-- Text of the clickable parts of the UI, for tests: the onboarding checklist, the help strip and the status line.
+function ONBOARD(frame)
+  local o = frame.onboard
+  if not (o and o:IsShown()) then return nil end
+  local t = {}
+  if o.title:IsShown() then t[#t + 1] = o.title._text end
+  for _, b in ipairs(o.lines) do if b:IsShown() then t[#t + 1] = b.text._text end end
+  if o.why:IsShown() then t[#t + 1] = o.why._text end
+  return (table.concat(t, "\n"):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))
+end
+function HELPTEXT()
+  local h = CraftRankFrame.help
+  local t = { h.title._text }
+  for _, b in ipairs(h.lines) do if b:IsShown() then t[#t + 1] = b.text._text end end
+  t[#t + 1] = h.note._text
+  return table.concat(t, "\n")
+end
+
+-- The entry of the open context menu with this text.
+function MenuEntry(text)
+  for _, e in ipairs(MENU and MENU.entries or {}) do if e.text == text then return e end end
+end

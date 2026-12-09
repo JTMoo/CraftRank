@@ -175,6 +175,13 @@ NS.Prices.ClearCache()
 # Frame tree dump (Lua -> JSON)
 
 DUMP = r'''
+local function hasHighlight(f)
+  if f._highlight ~= nil then return true end
+  for _, c in ipairs(f._children) do
+    if c._kind == "Texture" and c._layer == "HIGHLIGHT" then return true end
+  end
+  return false
+end
 function PreviewDump()
   local ids = {}
   for i, f in ipairs(ALL) do ids[f] = i end
@@ -199,8 +206,39 @@ function PreviewDump()
       wrap = f._wrap, textColor = f._textColor, color = f._color, texture = type(f._texture) ~= "table" and f._texture or nil,
       atlas = f._atlas, vertex = f._vertex, alpha = f._alpha, template = f._template, layer = f._layer,
       enabled = f._enabled, checked = f._checked, scripts = scripts, hasData = f.data ~= nil,
-      isRow = f.cells ~= nil }
+      isRow = f.cells ~= nil, mouse = f:IsMouseEnabled() and true or false, clicks = f._clicks, highlight = hasHighlight(f),
+      clicksDecl = f.craftRankClicks, proxy = f.craftRankProxy and ids[f.craftRankProxy] or nil, link = f.craftRankLink and true or false,
+      tipOnHover = f.craftRankTip and true or false }
   end
+  return out
+end
+-- The open context menu (tests/wow_mock.lua MENU): owner frame id and the entries.
+function PreviewMenu()
+  if not MENU then return nil end
+  local ids = {}
+  for i, f in ipairs(ALL) do ids[f] = i end
+  local es = {}
+  for i, e in ipairs(MENU.entries) do
+    local tip = nil
+    if e.tooltip then
+      TIPDATA = {}; TIPLINES = {}
+      pcall(e.tooltip, GameTooltip)
+      tip = table.concat(TIPLINES, " ")
+    end
+    es[i] = { kind = e.kind, text = e.text, enabled = e.enabled, why = tip }
+  end
+  return { owner = ids[MENU.owner], entries = es }
+end
+-- The frames drawn in their hover state: the tooltip owner and the row it stands for.
+function PreviewHover()
+  local ids, out = {}, {}
+  for i, f in ipairs(ALL) do ids[f] = i end
+  local o = TIPOWNER_FRAME
+  if o then
+    out[#out + 1] = ids[o]
+    if o.craftRankProxy then out[#out + 1] = ids[o.craftRankProxy] end
+  end
+  if MENU and MENU.owner then out[#out + 1] = ids[MENU.owner] end
   return out
 end
 function PreviewTip()
@@ -699,7 +737,8 @@ def build_page(title, nodes, roots, tip=None, extra=None):
             cr = L.rect(c)
             cl = "%s.%s#%d" % (n.get("name") or n["kind"], cn["kind"], c)
             if (cn.get("layer") or "") == "HIGHLIGHT":
-                continue
+                if nid not in HOVER_IDS:
+                    continue
             if cn["kind"] == "Texture":
                 paint_texture(page, L, cn, cr, n, cl)
             else:
@@ -831,6 +870,39 @@ def paint_tooltip(page, tip, anchor=None):
     # nothing more: tooltips are drawn last
 
 
+def paint_menu(page, menu, anchor=None):
+    """The context menu (Blizzard's menu look: dark panel, gold title, grey disabled entries) beside its owner."""
+    size, row_h = 12, 18
+    entries = menu["entries"]
+    widest = 0
+    for e in entries:
+        if e["kind"] == "divider":
+            continue
+        widest = max(widest, run_width(parse_text(e.get("text") or "", WHITE), size) + (16 if e["kind"] == "checkbox" else 0))
+    width = max(150, widest + 28)
+    height = 8 + sum(7 if e["kind"] == "divider" else row_h for e in entries)
+    ax, ay, aw, ah = anchor if anchor else (SCREEN_W / 2, SCREEN_H / 2, 0, 0)
+    x = min(ax + aw * 0.5, SCREEN_W - width - 6)
+    y = min(ay + ah * 0.6, SCREEN_H - height - 6)
+    body = []
+    for e in entries:
+        if e["kind"] == "divider":
+            body.append('<div style="position:relative!important;height:7px"><div style="left:6px;right:6px;top:3px;height:1px;background:#555"></div></div>')
+            continue
+        if e["kind"] == "title":
+            col, txt = "#ffd100", e.get("text") or ""
+        else:
+            col = "#ffffff" if e.get("enabled") else "#7a7a7a"
+            txt = esc(e.get("text") or "")
+        body.append('<div class="mi" style="color:%s;height:%dpx;line-height:%dpx">%s</div>' % (col, row_h, row_h, txt if e["kind"] == "title" else txt))
+    page.add('<div class="menu" style="left:%.0fpx;top:%.0fpx;width:%.0fpx;font-size:%.2fpx">%s</div>' % (x, y, width, size * FONT_SCALE, "".join(body)))
+    if x + width > SCREEN_W or y + height > SCREEN_H:
+        page.problem("outside", "context menu leaves the screen", (x, y, width, height))
+    for e in entries:
+        if e["kind"] == "button" and not e.get("enabled") and not e.get("why"):
+            page.problem("overlap", "disabled menu entry %r has no tooltip that says why" % e.get("text"), (x, y, width, height))
+
+
 CSS = """
 body{margin:0;background:#101418}
 #screen{position:relative;width:%dpx;height:%dpx;overflow:hidden;background:linear-gradient(135deg,#1c2a1f 0%%,#232a36 55%%,#1a1d26 100%%);font-family:'Friz Quadrata TT','DejaVu Serif',serif}
@@ -856,6 +928,8 @@ body{margin:0;background:#101418}
 .tx{white-space:nowrap;overflow:visible;pointer-events:none}
 .tx .ln{white-space:nowrap}
 #screen .ln,#screen .tl,#screen .tl span{position:relative!important}
+.menu{background:rgba(12,12,18,.97);border:1px solid #8a8a8a;border-radius:4px;padding:4px 0;box-shadow:0 0 8px #000}
+.menu .mi{position:relative!important;padding:0 12px;white-space:nowrap}
 .tooltip{background:rgba(10,10,32,.96);border:1px solid #9a9a9a;border-radius:4px;padding:6px 8px;color:#fff;box-shadow:0 0 6px #000}
 .tl{position:relative!important}
 .tl.dbl{display:flex;justify-content:space-between;gap:24px;white-space:nowrap}
@@ -910,6 +984,7 @@ def top_roots(nodes, names):
 
 
 STATES = []
+HOVER_IDS = set()  # frames painted with their HIGHLIGHT textures (set by render_state)
 
 
 def state(name, doc):
@@ -970,7 +1045,7 @@ def s_shop(L, ctx):
         if f.data.itemID == 91102 then row = f end
       end
       row = row or FindAll(function(x) return x.cells ~= nil and x.data ~= nil and x:IsShown() end, CraftRankFrame)[1]
-      row._scripts.OnClick(row, "RightButton")
+      row:Click("LeftButton")
       CraftRankShopFrame.box:SetText("5"); RunTimers()''')
     return {"roots": ["CraftRankFrame"]}
 
@@ -984,7 +1059,7 @@ def s_shop_ah(L, ctx):
         if f.data.itemID == 91104 then row = f end
       end
       row = row or FindAll(function(x) return x.cells ~= nil and x.data ~= nil and x:IsShown() end, CraftRankFrame)[1]
-      row._scripts.OnClick(row, "RightButton")
+      row:Click("LeftButton")
       CraftRankShopFrame.box:SetText("3"); RunTimers()''')
     return {"roots": ["CraftRankFrame"]}
 
@@ -996,7 +1071,7 @@ def s_shop_learn(L, ctx):
       for _, f in ipairs(FindAll(function(x) return x.cells ~= nil and x.data ~= nil and x:IsShown() end, CraftRankFrame)) do
         if f.data.learned == false and f.data.itemID == 2307 then row = f end
       end
-      if row then row._scripts.OnClick(row, "RightButton"); RunTimers() end''')
+      if row then row:Click("LeftButton"); RunTimers() end''')
     return {"roots": ["CraftRankFrame"]}
 
 
@@ -1100,7 +1175,7 @@ def s_shop_any(L, ctx):
       for _, f in ipairs(FindAll(function(x) return x.cells ~= nil and x.data ~= nil and x:IsShown() end, CraftRankFrame)) do
         if f.data.itemID == 91102 then row = f end
       end
-      row._scripts.OnClick(row, "RightButton")
+      row:Click("LeftButton")
       CraftRankShopFrame.box:SetText("5"); RunTimers()''')
     return {"roots": ["CraftRankFrame"]}
 
@@ -1195,10 +1270,88 @@ def s_chat(L, ctx):
         if f.data.itemID == 91102 then row = f end
       end
       row = row or FindAll(function(x) return x.cells ~= nil and x.data ~= nil and x:IsShown() end, CraftRankFrame)[1]
-      row._scripts.OnClick(row, "RightButton"); CraftRankShopFrame.box:SetText("5"); RunTimers()
+      row:Click("LeftButton"); CraftRankShopFrame.box:SetText("5"); RunTimers()
       PRINTS = {}
       for _, f in ipairs(FindAll(function(x) return x._kind == "Button" and x._text == "Print to chat" end, CraftRankShopFrame)) do f:Click() end''')
     return {"roots": ["CraftRankFrame"], "chat": True}
+
+
+ROWS_LUA = """local function rowsOf(kind) return FindAll(function(x) return x.cells ~= nil and x.data ~= nil and x:IsShown() and (kind == nil or x.data.kind == kind) end, CraftRankFrame) end
+local function rowFor(id, kind) for _, f in ipairs(rowsOf(kind)) do if f.data.itemID == id then return f end end return rowsOf(kind)[1] end
+"""
+
+
+@state("row_menu", "Right-click menu of a craft row (the row stays selected)")
+def s_row_menu(L, ctx):
+    L.execute(ROWS_LUA + """SlashCmdList.CRAFTRANK(""); NS.RefreshUI(); RunTimers()
+      rowFor(91103, "craft"):Click("RightButton")""")
+    return {"roots": ["CraftRankFrame"], "menu": True}
+
+
+@state("row_menu_flip", "Right-click menu of a vendor flip with the AH closed (Search the AH is greyed out)")
+def s_row_menu_flip(L, ctx):
+    L.execute(ROWS_LUA + """SlashCmdList.CRAFTRANK(""); CraftRankFrameTab2:Click(); NS.RefreshUI(); RunTimers()
+      rowFor(91401, "flip"):Click("RightButton")""")
+    return {"roots": ["CraftRankFrame"], "menu": True}
+
+
+@state("row_selected", "A craft row selected (left click): highlighted row beside its open shopping list")
+def s_row_selected(L, ctx):
+    L.execute(ROWS_LUA + """SlashCmdList.CRAFTRANK(""); NS.RefreshUI(); RunTimers()
+      rowFor(91103, "craft"):Click("LeftButton"); RunTimers()""")
+    return {"roots": ["CraftRankFrame"]}
+
+
+@state("hidden_item", "After Hide this item: the status line offers to show hidden items again")
+def s_hidden_item(L, ctx):
+    L.execute(ROWS_LUA + """SlashCmdList.CRAFTRANK(""); NS.RefreshUI(); RunTimers()
+      rowFor(91103, "craft"):Click("RightButton"); MenuEntry("Hide this item").cb(); RunTimers(); PRINTS = {}
+      MENU = nil""")
+    return {"roots": ["CraftRankFrame"]}
+
+
+@state("status_hover", "Hovering a part of the status line: highlight and explanation")
+def s_status_hover(L, ctx):
+    L.execute("""SlashCmdList.CRAFTRANK(""); NS.RefreshUI(); RunTimers()
+      for _, b in ipairs(FindAll(function(f) return f.part ~= nil and f:IsShown() end, CraftRankFrame)) do
+        if b.part.text:find("skipped", 1, true) then b._scripts.OnEnter(b) end
+      end""")
+    return {"roots": ["CraftRankFrame"], "tip": True}
+
+
+@state("header_hover", "Hovering the Listed column header: highlight, explanation and the sort hint")
+def s_header_hover(L, ctx):
+    L.execute("""SlashCmdList.CRAFTRANK(""); NS.RefreshUI(); RunTimers()
+      for _, b in ipairs(FindAll(function(f) return f._kind == "Button" and f._scripts.OnClick and f:IsShown() and f.text and f.text._text == "Listed" end, CraftRankFrame)) do
+        b._scripts.OnEnter(b)
+      end""")
+    return {"roots": ["CraftRankFrame"], "tip": True}
+
+
+@state("zone_vendor_hover", "Hovering a vendor cell of a flip: the sellers with distance, row highlighted")
+def s_zone_vendor(L, ctx):
+    L.execute(ROWS_LUA + """SlashCmdList.CRAFTRANK(""); CraftRankFrameTab2:Click(); NS.db.settings.flipFaction = false; NS.db.settings.flipContinent = false; NS.RefreshUI(); RunTimers()
+      local z = rowFor(91401, "flip").zones.vendor; z._scripts.OnEnter(z)""")
+    return {"roots": ["CraftRankFrame"], "tip": True}
+
+
+@state("zone_listed_hover", "Hovering the Listed cell of a craft: what the number means and the scan data")
+def s_zone_listed(L, ctx):
+    L.execute(ROWS_LUA + """SlashCmdList.CRAFTRANK(""); NS.RefreshUI(); RunTimers()
+      local z = rowFor(91103, "craft").zones.listed; z._scripts.OnEnter(z)""")
+    return {"roots": ["CraftRankFrame"], "tip": True}
+
+
+@state("shopping_line_hover", "Hovering a craft step of the shopping list: highlight and what a click does")
+def s_shop_line_hover(L, ctx):
+    L.execute(ROWS_LUA + """SlashCmdList.CRAFTRANK(""); NS.RefreshUI(); RunTimers()
+      for _, cr in ipairs(rowsOf("craft")) do
+        NS.ShowShoppingList(cr.data, CraftRankFrame); RunTimers()
+        local hit
+        for _, l in ipairs(FindAll(function(f) return f.cells ~= nil and f.cells.item ~= nil and f.data == nil and f:IsShown() and f.step end, CraftRankShopFrame)) do hit = l end
+        if hit then hit._scripts.OnEnter(hit); break end
+      end""")
+    return {"roots": ["CraftRankFrame"], "tip": True}
 
 
 def render_state(name, doc, fn, outdir):
@@ -1206,6 +1359,9 @@ def render_state(name, doc, fn, outdir):
     ctx = {}
     spec = fn(L, ctx) or {}
     nodes = dump(L)
+    HOVER_IDS.clear()
+    if spec.get("tip") or spec.get("menu"):
+        HOVER_IDS.update(int(i) for i in (lua_to_py(L.eval("PreviewHover()")) or []) if i)
     byname = {n.get("name"): n["id"] for n in nodes if n.get("name")}
     roots = [byname[r] for r in spec.get("roots", []) if r in byname]
     # the shopping list belongs to the main window root; keep it as part of the same window for the overlap check
@@ -1223,6 +1379,12 @@ def render_state(name, doc, fn, outdir):
         prints = [str(x) for x in L.eval("PRINTS").values()]
         extra = lambda page: paint_chat(page, prints)
     page, _ = build_page(name, nodes, roots, None, extra)
+    if spec.get("menu"):
+        menu = lua_to_py(L.eval("PreviewMenu()"))
+        if menu and isinstance(menu.get("entries"), dict):
+            menu["entries"] = [menu["entries"][k] for k in sorted(menu["entries"], key=int)]
+        owner = menu.get("owner") if menu else None
+        paint_menu(page, menu, L2.rect(int(owner)) if owner else None)
     if tip:
         paint_tooltip(page, tip, anchor)
     return page

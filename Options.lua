@@ -49,6 +49,11 @@ end
 
 function ns.RefreshOptions()
   if not panel then return end
+  if panel.unhide then
+    local n = ns.IgnoredCount()
+    panel.unhide:SetText(n > 0 and ("Unhide all (%d)"):format(n) or "Unhide all")
+    panel.unhide:SetEnabled(n > 0)
+  end
   for _, w in ipairs(widgets) do
     local v = read(w.o)
     if w.check then
@@ -80,11 +85,12 @@ local function build()
       fs:SetPoint("LEFT", cb, "RIGHT", 4, 0)
       fs:SetText(o.label)
       cb.label, cb.key = fs, o.key
-      ns.OnScript(cb, "OnClick", function(self)
+      ns.OnClick(cb, function(self)
         local v = self:GetChecked() and true or false
         if o.invert then v = not v end
         write(o, v)
         ns.SettingsChanged()
+        return self:GetChecked() and "select" or "off"
       end)
       widgets[#widgets + 1] = { o = o, check = cb }
     else
@@ -114,6 +120,25 @@ local function build()
     end
     y = y - 30
   end
+
+  -- Hidden items (Hide this item in the row menu) come back with one button
+  local unhide = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+  unhide:SetSize(130, 24)
+  unhide:SetPoint("TOPRIGHT", -16, -14)
+  ns.OnClick(unhide, function()
+    local n = ns.UnhideAll()
+    if n == 0 then return false end
+    ns.Print(("%d hidden item%s shown again."):format(n, n == 1 and "" or "s"))
+    ns.SettingsChanged()
+  end)
+  ns.OnHover(unhide, function(tt)
+    if ns.IgnoredCount() == 0 then
+      tt:AddLine("No items are hidden. Right-click a row and choose Hide this item to hide one.", 1, 0.5, 0.25, true)
+    else
+      tt:AddLine("Shows every item you hid with Hide this item again.", 1, 1, 1, true)
+    end
+  end, "ANCHOR_RIGHT")
+  panel.unhide = unhide
 
   panel.OnRefresh = ns.RefreshOptions -- called by the settings panel when it shows the page
   ns.OnScript(panel, "OnShow", ns.RefreshOptions)

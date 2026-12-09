@@ -94,6 +94,7 @@ local s = NS.db.settings
 s.mode = "crafts"; s.hideRare = false; s.includeUnlearned = false; s.useSubCrafts = true
 NS.RefreshUI()
 local frame = CraftRankFrame
+if not frame:IsShown() then frame:Show() end -- clicks only happen on a window that is open
 local function rowFrameFor(out)
   for _, rf in ipairs(FindAll(function(f) return f.cells ~= nil end, frame)) do
     if type(rf.data) == "table" and rf.data.itemID == out then return rf end
@@ -111,14 +112,11 @@ end
 -- tooltip hint
 local g = rowFrameFor(7)
 g._scripts.OnEnter(g)
-ASSERT(table.concat(TIPLINES, "\\n"):find("Right-click: shopping list", 1, true), "tooltip mentions right-click")
--- left click does not open it
-g._scripts.OnClick(g, "LeftButton")
-ASSERT(CraftRankShopFrame == nil or not CraftRankShopFrame:IsShown(), "left click does not open the panel")
--- right click opens it
-g._scripts.OnClick(g, "RightButton")
+ASSERT(table.concat(TIPLINES, "\\n"):find("Click: shopping list", 1, true), "tooltip mentions the click")
+-- left click opens it
+g:Click("LeftButton")
 local panel = CraftRankShopFrame
-ASSERT(panel and panel:IsShown() and panel:GetParent() == frame, "right click opens the panel attached to the main window")
+ASSERT(panel and panel:IsShown() and panel:GetParent() == frame, "left click opens the panel attached to the main window")
 local txt = lineTexts(panel)
 ASSERT(txt:find("Copper Ore|1|", 1, true), "1 craft: copper ore from AH: " .. txt)
 ASSERT(txt:find("Tin Ore|1|", 1, true), "1 craft: tin ore from AH")
@@ -191,6 +189,7 @@ CraftRankFrameTab2:Click()
 ASSERT(not panel:IsShown(), "switching to vendor flips closes the panel")
 ASSERT(NS.db.settings.mode == "flips", "tab 2 selects vendor flips")
 CraftRankFrameTab1:Click()
+ASSERT(NS.db.settings.mode == "crafts", "back to crafts")
 ASSERT(NS.db.settings.mode == "crafts", "back to crafts")
 -- right click on a flip row does nothing
 ''')
@@ -349,7 +348,7 @@ ASSERT(NS.db.introSeen == true, "opening the window sets the flag")
 s.mode = "crafts"; s.onlyProfitable = false; s.hideRare = false; s.profFilter = ""
 frame.searchBox:SetText("")
 local realRecipes = NS.CharDB().recipes
-local function checklist() local t = FindByText(frame, "Getting started"); return t and t:IsShown() and (t._text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
+local function checklist() return frame.onboard:IsShown() and frame.onboard.title:IsShown() and ONBOARD(frame) or nil end
 -- no price addon, no recipes
 local saved = AucAdvanced
 AucAdvanced = nil
@@ -357,7 +356,7 @@ NS.CharDB().recipes = {}
 NS.RefreshUI()
 local txt = checklist()
 ASSERT(txt and txt:find("Getting started", 1, true), "checklist shown for an empty list")
-ASSERT(txt:find("To do   Scan the AH with CraftRank: open the auction house, click its CraftRank tab", 1, true), "step 1 to do without prices: scan with CraftRank")
+ASSERT(txt:find("To do   Scan the AH with CraftRank: open it, click its CraftRank tab", 1, true), "step 1 to do without prices: scan with CraftRank")
 ASSERT(txt:find("To do   No AH prices", 1, true), "step 2 to do")
 ASSERT(txt:find("To do   No recipes stored. Open each of your profession windows", 1, true), "step 3 to do without recipes")
 ASSERT(not txt:find("\\226\\128\\148"), "no em dash in the checklist")
@@ -479,7 +478,7 @@ local threadStep
 for _, st in ipairs(steps) do if st.itemID == 6 then threadStep = st end end
 ASSERT(threadStep and threadStep.crafters[1] == "Bob" and threadStep.mine == false, "shopping list step knows the crafter")
 for _, rf in ipairs(FindAll(function(f) return f.cells ~= nil and f._parent == frame and f:IsShown() end, frame)) do
-  if type(rf.data) == "table" and rf.data.recipeID == 104 then rf._scripts.OnClick(rf, "RightButton") end
+  if type(rf.data) == "table" and rf.data.recipeID == 104 then rf:Click("LeftButton") end
 end
 ASSERT(FindByText(CraftRankShopFrame, "x Weave Thread (Bob)") ~= nil, "shopping list shows the crafting alt")
 local before = #PRINTS
@@ -759,18 +758,18 @@ end
 -- quantity per recipe
 NS.db.shopQty = {}
 local g = rowFrame(104)
-g._scripts.OnClick(g, "RightButton")
+g:Click("LeftButton")
 local panel = CraftRankShopFrame
 ASSERT(panel.box:GetText() == "1", "new recipe starts at 1 craft")
 panel.box:SetText("7")
 ASSERT(NS.db.shopQty[104] == 7, "quantity stored per recipe")
 local b = rowFrame(103)
-b._scripts.OnClick(b, "RightButton")
+b:Click("LeftButton")
 ASSERT(panel.box:GetText() == "1", "another recipe has its own quantity")
 panel.box:SetText("3")
-g._scripts.OnClick(g, "RightButton")
+g:Click("LeftButton")
 ASSERT(panel.box:GetText() == "7" and panel.head:GetText():find("Gadget", 1, true), "gadget remembers 7 crafts")
-b._scripts.OnClick(b, "RightButton")
+b:Click("LeftButton")
 ASSERT(panel.box:GetText() == "3", "bronze bar remembers 3 crafts")
 panel.box:SetText("1")
 ASSERT(NS.db.shopQty[103] == nil, "back to 1 clears the entry")
@@ -791,7 +790,7 @@ CloseSpecialWindows(); RunTimers()
 ASSERT(not frame:IsShown() and not panel:IsShown(), "second Escape closes the main window")
 -- closing the main window with the shopping list open closes both and leaves Escape free
 frame:Show(); RunTimers()
-g = rowFrame(104); g._scripts.OnClick(g, "RightButton"); RunTimers()
+g = rowFrame(104); g:Click("LeftButton"); RunTimers()
 frame:Hide(); RunTimers()
 ASSERT(not panel:IsShown(), "shopping list hides with the main window")
 ASSERT(CloseSpecialWindows() == nil, "Escape finds nothing to close afterwards")
@@ -853,7 +852,7 @@ local row
 for _, rf in ipairs(FindAll(function(x) return x.cells ~= nil and x._parent == frame and x:IsShown() end, frame)) do
   if type(rf.data) == "table" then row = rf; break end
 end
-ASSERT(pcall(row._scripts.OnClick, row, "RightButton"), "a failing click handler does not throw")
+ASSERT(pcall(row._scripts.OnClick, row, "LeftButton"), "a failing click handler does not throw")
 NS.ShowShoppingList = origShow
 ASSERT(NS.db.errors[#NS.db.errors].msg:find("shop broke", 1, true), "the click error was recorded")
 local origTop = NS.PrintTop
@@ -991,7 +990,7 @@ local frame = CraftRankFrame
 local s = NS.db.settings
 s.mode = "crafts"
 frame:Show(); NS.RefreshUI()
-local function status() local f = FindByText(frame, "prices: "); return f and f._text or "" end
+local function status() return NS.StatusText() end
 ASSERT(NS.FormatAge(5) == "just now" and NS.FormatAge(300) == "5 minutes ago" and NS.FormatAge(3600) == "1 hour ago"
   and NS.FormatAge(3 * 86400 + 50) == "3 days ago", "FormatAge wording")
 -- baseline after login
@@ -1317,7 +1316,10 @@ btn("Search next"):Click()
 ASSERT(#SEARCHES == 1 and SEARCHES[1] == "Tin Ore", "Search next skips the filled line")
 BAGS[2] = 4
 Fire("BAG_UPDATE_DELAYED"); RunTimers()
-ASSERT(printed(function() btn("Search next"):Click() end):find("Nothing left to buy", 1, true) and #SEARCHES == 1, "nothing left: Search next says so")
+ASSERT(printed(function() NS.ShopSearchNext() end):find("Nothing left to buy", 1, true) and #SEARCHES == 1, "nothing left: Search next says so")
+ASSERT(not btn("Search next"):IsEnabled(), "nothing left: the button is disabled")
+btn("Search next")._scripts.OnEnter(btn("Search next"))
+ASSERT(table.concat(TIPLINES, "\\n"):find("Nothing is left to buy", 1, true), "and its tooltip says why")
 local out = printed(function() btn("Print to chat"):Click() end)
 ASSERT(not out:find("link5", 1, true) and out:find("buy ", 1, true), "print to chat leaves out the filled lines: " .. out)
 
@@ -1342,16 +1344,19 @@ for _, rf in ipairs(FindAll(function(f) return f.cells ~= nil end, frame)) do
 end
 ASSERT(flip, "a flip row is listed")
 SEARCHES = {}
-flip._scripts.OnClick(flip, "RightButton")
-ASSERT(#SEARCHES == 1 and SEARCHES[1] == NAMES[flip.data.itemID], "right-click on a flip searches the AH")
+flip:Click("RightButton")
+ASSERT(MENU and MENU.owner == flip, "right-click on a flip opens the row menu")
+local search = MenuEntry("Search the AH")
+ASSERT(search and search.enabled, "Search the AH is enabled while the AH is open")
+search.cb()
+ASSERT(#SEARCHES == 1 and SEARCHES[1] == NAMES[flip.data.itemID], "the menu entry searches the AH")
 flip._scripts.OnEnter(flip)
-ASSERT(table.concat(TIPLINES, "\\n"):find("Right-click: search the AH", 1, true), "flip tooltip mentions it while the AH is open")
+ASSERT(table.concat(TIPLINES, "\\n"):find("Right-click: menu", 1, true), "flip tooltip mentions the menu")
 Fire("AUCTION_HOUSE_CLOSED"); AuctionHouseFrame:Hide()
 SEARCHES = {}
-flip._scripts.OnClick(flip, "RightButton")
-ASSERT(#SEARCHES == 0, "with the AH closed a right-click on a flip does nothing")
-flip._scripts.OnEnter(flip)
-ASSERT(not table.concat(TIPLINES, "\\n"):find("Right-click: search", 1, true), "no search hint with the AH closed")
+flip:Click("RightButton")
+search = MenuEntry("Search the AH")
+ASSERT(search and not search.enabled and search.tooltip, "with the AH closed the entry is disabled and says why")
 s.mode = "crafts"
 NS.VendorDB.Get, NS.VendorDB.Where = origGet, origWhere
 NS.HideShoppingList()
@@ -1688,19 +1693,19 @@ ASSERT(NS.db.helpDismissed == false, "fresh data: the strip has not been dismiss
 SlashCmdList.CRAFTRANK("")
 local help = CraftRankFrame.help
 ASSERT(help and help:IsShown(), "the first window open shows the help strip")
-local text = help.text:GetText()
-ASSERT(text:find("Quick start", 1, true) and text:find("Right-click a craft for a shopping list", 1, true)
+local text = HELPTEXT()
+ASSERT(text:find("Quick start", 1, true) and text:find("Click a craft for its shopping list", 1, true)
   and text:find("Hover items for profit lines", 1, true), "strip has the checklist and both tips: " .. text)
 ASSERT(text:find("Prices from", 1, true), "live state: prices found")
 ASSERT(text:find("No recipes stored", 1, true) and text:find("To do", 1, true), "live state: recipes still to do")
 -- the state follows the data
 Fire("TRADE_SKILL_SHOW"); RunTimers()
-ASSERT(help.text:GetText():find("Recipes stored", 1, true), "after a profession scan the recipes step is done")
+ASSERT(HELPTEXT():find("Recipes stored", 1, true), "after a profession scan the recipes step is done")
 local addon = AucAdvanced
 AucAdvanced = nil
 NS.Prices.ClearCache()
 NS.RefreshUI()
-ASSERT(help.text:GetText():find("Scan the AH with CraftRank", 1, true), "without prices the first step asks for a CraftRank scan")
+ASSERT(HELPTEXT():find("Scan the AH with CraftRank", 1, true), "without prices the first step asks for a CraftRank scan")
 AucAdvanced = addon
 NS.Prices.ClearCache()
 -- dismiss
@@ -1712,7 +1717,7 @@ ASSERT(not CraftRankFrame.help:IsShown(), "the strip stays away when the window 
 CraftRankFrame:Hide()
 SlashCmdList.CRAFTRANK("help")
 ASSERT(NS.db.helpDismissed == false and CraftRankFrame:IsShown() and CraftRankFrame.help:IsShown(), "/crank help shows the strip again")
-ASSERT(CraftRankFrame.help.text:GetText():find("Quick start", 1, true), "and fills it")
+ASSERT(HELPTEXT():find("Quick start", 1, true), "and fills it")
 """)
 # someone who already used the window does not get the strip
 L6 = mockenv.load()
@@ -1763,8 +1768,8 @@ local found
 for _, l in ipairs(lines) do if l:find("unlearned recipes", 1, true) then found = l end end
 ASSERT(found and found:find("^SKIP") and found:find("Unlearned off", 1, true), "selftest notes the filter but does not fail: " .. tostring(found))
 SlashCmdList.CRAFTRANK("")
-ASSERT(not CraftRankFrame.help.text:GetText():find("Tick Unlearned in the filter", 1, true), "the help strip no longer asks for the window filter")
-ASSERT(CraftRankFrame.help.text:GetText():find("Tick Include unlearned", 1, true), "it points at the Include unlearned check instead")
+ASSERT(not HELPTEXT():find("Tick Unlearned in the filter", 1, true), "the help strip no longer asks for the window filter")
+ASSERT(HELPTEXT():find("Tick Include unlearned", 1, true), "it points at the Include unlearned check instead")
 SHOWUNLEARNED = true
 ASSERT(NS.UnlearnedHidden() == false, "filter on: listed")
 Fire("TRADE_SKILL_LIST_UPDATE"); RunTimers()
@@ -2467,9 +2472,9 @@ local function cells(id)
   end
 end
 local function plain(t) return (t:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
-local function status() local f = FindByText(CraftRankFrame, "prices: "); return f and f._text or "" end
+local function status() return NS.StatusText() end
 ASSERT(plain(cells(101).cells.listed:GetText()) == "?", "? without data")
-ASSERT(status():find("without listing data: Scan with CraftRank (AH tab)", 1, true), "the status line says how many have no data: " .. status())
+ASSERT(status():find("without listing data", 1, true), "the status line says how many have no data: " .. status())
 ASSERT(FindByText(CraftRankFrame, "Gold/day") == nil and FindByText(CraftRankFrame, "Market") == nil, "no Gold/day or Market column")
 ASSERT(FindByText(CraftRankFrame, "Listed") ~= nil, "Listed header")
 cells(101)._scripts.OnEnter(cells(101))
@@ -2573,7 +2578,7 @@ local c101 = cells(101)
 c101._scripts.OnEnter(c101)
 local tip = table.concat(TIPLINES, "\n")
 ASSERT(tip:find("Listed 30 | ~7/day", 1, true), "tooltip: one listed line with the estimate: " .. tip)
-ASSERT(tip:find("Right-click: shopping list", 1, true) and not tip:find("Shift-click", 1, true) and not tip:find("Yield per craft", 1, true), "row tooltip: only the short right-click hint")
+ASSERT(tip:find("Click: shopping list. Right-click: menu.", 1, true) and not tip:find("Shift-click", 1, true) and not tip:find("Yield per craft", 1, true), "row tooltip: only the short click hint")
 do
   -- a craft with five materials shows the three dearest and "+2 more"
   local d = { kind = "craft", recipe = { output = 7 }, recipeID = 1, learned = true, mine = true, crafters = { "Jon" }, yield = 1, profession = "Testing",
@@ -2953,7 +2958,7 @@ local fl = frame.flipMinListedBox
 fl:SetText("100"); fl._scripts.OnEnterPressed(fl)
 ASSERT(s.flipMinListed == 100 and s.minListed == 100 and rowOf(3) == nil and rowOf(5) ~= nil, "flips Min listed is its own setting")
 fl:SetText("0"); fl._scripts.OnEnterPressed(fl)
-local function status() local f = FindByText(frame, "prices: "); return f and f._text or "" end
+local function status() return NS.StatusText() end
 s.flipMinProfit = 200; NS.RefreshUI()
 ASSERT(status():find("2 hidden (under 2s profit)", 1, true), "status line counts what Min profit hides: " .. status())
 s.flipMinProfit = 0; NS.RefreshUI()
@@ -3036,8 +3041,8 @@ AucAdvanced = nil
 local keepPx = NS.Market.Data().px
 NS.Market.Data().px = {}; NS.Prices.ClearCache()
 s.mode = "flips"; NS.RefreshUI()
-local empty = FindByText(frame, "Getting started")
-ASSERT(empty and empty._text:find("Scan the AH with CraftRank", 1, true) and empty._text:find("Vendor data:", 1, true) and not empty._text:find("Recipes stored", 1, true), "flips checklist: price addon, AH prices, vendor data")
+local empty = ONBOARD(frame)
+ASSERT(empty and empty:find("Scan the AH with CraftRank", 1, true) and empty:find("Vendor data:", 1, true) and not empty:find("Recipes stored", 1, true), "flips checklist: price addon, AH prices, vendor data")
 AucAdvanced = origAuc
 NS.Market.Data().px = keepPx; NS.Prices.ClearCache()
 s.mode = "crafts"; NS.RefreshUI()
@@ -3705,6 +3710,358 @@ ASSERT(beta == 0 and alpha <= 40 + 7, "a scan stops when another profession wind
 PROFESSION = nil
 """)
 print("ok: bug hunt regressions")
+
+# ---- round 11: interaction (clicks, hover, selection, menu, status line); uses the preview tool's sample world
+print("=== round 11: interaction")
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+import render_preview as _rp
+W = _rp.new_world()
+W.execute(r"""
+CRAFTRANK_RAISE = true
+TIME = TIME or 0
+local function rows(kind) return FindAll(function(f) return f.cells ~= nil and f.data ~= nil and f:IsShown() and (kind == nil or f.data.kind == kind) end, CraftRankFrame) end
+local function printed(fn) PRINTS = {}; fn(); return table.concat(PRINTS, "\n") end
+local function statusBtn(frag)
+  for _, b in ipairs(CraftRankFrame.statusBar and CraftRankFrame.statusBar.buttons or FindAll(function(f) return f.part ~= nil end, CraftRankFrame)) do
+    if b:IsShown() and b.part and b.part.text:find(frag, 1, true) then return b end
+  end
+end
+STATUSBTN = statusBtn
+
+-- ns.OnClick registers what it handles
+local lb = CreateFrame("Button", nil, UIParent); local rb = CreateFrame("Button", nil, UIParent)
+local lhits, rhits = 0, 0
+NS.OnClick(lb, function() lhits = lhits + 1 end)
+NS.OnClick(rb, function() lhits = lhits + 1 end, function() rhits = rhits + 1 end)
+ASSERT(rb._clicks and table.concat(rb._clicks, ",") == "LeftButtonUp,RightButtonUp", "a right handler registers RightButtonUp")
+ASSERT(lb._clicks == nil, "a left-only button keeps the default registration")
+lb:Click("RightButton"); ASSERT(lhits == 0, "a right click on a left-only button does nothing, as in the client")
+rb:Click("RightButton"); rb:Click("LeftButton"); ASSERT(rhits == 1 and lhits == 1, "both buttons reach their own handler")
+lb:Disable(); lb:Click("LeftButton"); ASSERT(lhits == 1, "a disabled button ignores clicks")
+-- a handler returning false is silent, the others play the UI sound; two sounds in one instant play once
+SOUNDS = {}
+local sb = CreateFrame("Button", nil, UIParent)
+NS.OnClick(sb, function() return false end); sb:Click("LeftButton")
+ASSERT(#SOUNDS == 0, "a click that changed nothing is silent")
+NS.OnClick(sb, function() end); TIME = TIME + 1; sb:Click("LeftButton")
+ASSERT(#SOUNDS == 1 and SOUNDS[1] == SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON, "a click plays the select sound")
+sb:Click("LeftButton"); ASSERT(#SOUNDS == 1, "two sounds in the same instant play once")
+NS.OnClick(sb, function() return "off" end); TIME = TIME + 1; sb:Click("LeftButton")
+ASSERT(SOUNDS[2] == SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_OFF, "off sound for closing")
+NS.OnClick(sb, function() return "tab" end); TIME = TIME + 1; sb:Click("LeftButton")
+ASSERT(SOUNDS[3] == SOUNDKIT.IG_CHARACTER_INFO_TAB, "tab sound")
+
+-- crafts: left click selects the row and opens the list, again closes it; right click opens the menu
+SlashCmdList.CRAFTRANK(""); NS.RefreshUI()
+local crafts = rows("craft")
+ASSERT(#crafts >= 2, "crafts are listed")
+local r1, r2 = crafts[1], crafts[2]
+SOUNDS = {}
+r1:Click("LeftButton")
+ASSERT(r1.sel:IsShown() and not r2.sel:IsShown(), "the clicked row is highlighted as selected")
+ASSERT(CraftRankShopFrame and CraftRankShopFrame:IsShown(), "a left click opens the shopping list")
+ASSERT(#SOUNDS >= 1, "the click plays a sound")
+r2:Click("LeftButton")
+ASSERT(r2.sel:IsShown() and not r1.sel:IsShown(), "selecting another row moves the selection")
+r2:Click("LeftButton")
+ASSERT(not r2.sel:IsShown() and not CraftRankShopFrame:IsShown(), "clicking the selected row again closes the list and clears the selection")
+r1:Click("LeftButton"); NS.HideShoppingList()
+ASSERT(not r1.sel:IsShown(), "closing the shopping list clears the selection")
+r1:Click("LeftButton"); CraftRankFrame.tabs = CraftRankFrame.tabs
+-- modifiers: shift links, ctrl opens the dressing room; neither opens the list
+NS.HideShoppingList()
+local shift = false; IsShiftKeyDown = function() return shift end
+local ctrl = false; IsControlKeyDown = function() return ctrl end
+DRESSED = {}
+ctrl = true; r2:Click("LeftButton"); ctrl = false
+ASSERT(#DRESSED == 1 and DRESSED[1]:find("item:" .. r2.data.itemID, 1, true), "ctrl-click opens the dressing room with the item")
+ASSERT(not CraftRankShopFrame:IsShown(), "a ctrl-click does not open the list")
+shift = true
+local out = printed(function() r2:Click("LeftButton") end)
+shift = false
+ASSERT(out:find(NAMES[r2.data.itemID] or "|Hitem", 1, true) or out:find("item:", 1, true), "shift-click links the item (chat when no edit box is open): " .. out)
+
+-- right-click menu of a craft
+NS.HideShoppingList(); NS.ClearSelection()
+MENU = nil
+r1:Click("RightButton")
+ASSERT(MENU and MENU.owner == r1, "right-click opens the menu on that row")
+local titles = {}
+for _, e in ipairs(MENU.entries) do titles[#titles + 1] = e.text or "-" end
+ASSERT(MenuEntry("Shopping list") and MenuEntry("Search the AH") and MenuEntry("Link in chat") and MenuEntry("Hide this item"), "craft menu entries: " .. table.concat(titles, ","))
+ASSERT(not MenuEntry("Pin vendor"), "crafts have no vendor pin")
+ASSERT(r1.sel:IsShown(), "the row of an open menu is selected")
+MenuEntry("Shopping list").cb()
+ASSERT(CraftRankShopFrame:IsShown(), "menu: Shopping list opens the list")
+local search = MenuEntry("Search the AH")
+ASSERT(not search.enabled and search.tooltip, "Search the AH is disabled with a reason while the AH is closed")
+local tt = {}
+GameTooltip:ClearLines(); search.tooltip(GameTooltip)
+ASSERT(table.concat(TIPLINES, "\n"):find("Open the auction house", 1, true), "the reason names the fix")
+
+-- hide this item: persisted, row gone, /crank unhide and the options button bring it back
+local hid = r1.data.itemID
+local nBefore = #rows("craft")
+out = printed(function() MenuEntry("Hide this item").cb() end)
+ASSERT(NS.db.ignored[hid] == true, "Hide this item is saved")
+ASSERT(out:find("is hidden", 1, true) and out:find("/crank unhide", 1, true), "a chat line says how to get it back: " .. out)
+ASSERT(#rows("craft") == nBefore - 1, "the row is gone")
+ASSERT(NS.IgnoredCount() == 1 and not CraftRankShopFrame:IsShown(), "the open list of the hidden item closes")
+for _, x in ipairs(NS.WithoutIgnored(NS.Rank())) do ASSERT(x.itemID ~= hid, "chat lists skip hidden items") end
+local hb = statusBtn("(Hide this item)")
+ASSERT(hb, "the status line shows a clickable 'hidden' part")
+hb:Click("LeftButton")
+ASSERT(#rows("craft") == nBefore, "clicking 'hidden' shows them again for now")
+ASSERT(NS.db.ignored[hid] == true, "the temporary show is not saved")
+statusBtn("hidden items shown"):Click("LeftButton")
+ASSERT(#rows("craft") == nBefore - 1, "clicking again hides them")
+out = printed(function() SlashCmdList.CRAFTRANK("unhide") end)
+ASSERT(NS.IgnoredCount() == 0 and out:find("1 hidden item shown again", 1, true), "/crank unhide: " .. out)
+ASSERT(#rows("craft") == nBefore, "the row is back")
+-- options page button
+NS.Ignore(hid, true); NS.Refilter()
+SlashCmdList.CRAFTRANK("options"); RunTimers()
+local ub = FindByText(CraftRankOptionsFrame, "Unhide all (1)")
+ASSERT(ub, "the options page shows how many items are hidden")
+ub:Click("LeftButton")
+ASSERT(NS.IgnoredCount() == 0, "the Unhide all button brings them back")
+ub = FindByText(CraftRankOptionsFrame, "Unhide all")
+ASSERT(ub and not ub._enabled, "with nothing hidden the button is disabled")
+ub._scripts.OnEnter(ub)
+ASSERT(table.concat(TIPLINES, "\n"):find("No items are hidden", 1, true), "and says why")
+""")
+print("ok: clicks, sounds, selection, modifiers, row menu, hide and unhide")
+
+# ---- round 11: interaction, part 2: flips, zones, headers, status line, checklist, shopping list lines
+W2 = _rp.new_world()
+W2.execute(r"""
+CRAFTRANK_RAISE = true
+TIME = TIME or 0
+local function rows(kind) return FindAll(function(f) return f.cells ~= nil and f.data ~= nil and f:IsShown() and (kind == nil or f.data.kind == kind) end, CraftRankFrame) end
+local function printed(fn) PRINTS = {}; fn(); return table.concat(PRINTS, "\n") end
+local function tip(frame) TIPLINES = {}; TIPDATA = {}; frame._scripts.OnEnter(frame); local t = table.concat(TIPLINES, "\n"); frame._scripts.OnLeave(frame); return t end
+local function statusBtn(frag)
+  for _, b in ipairs(FindAll(function(f) return f.part ~= nil and f:IsShown() end, CraftRankFrame)) do
+    if b.part.text:find(frag, 1, true) then return b end
+  end
+end
+
+-- flips: left click pins the nearest vendor, again the next one; hover zones list the top 3 sellers
+SlashCmdList.CRAFTRANK(""); NS.db.settings.mode = "flips"; NS.db.settings.flipFaction = false; NS.db.settings.flipContinent = false; NS.RefreshUI(); RunTimers()
+local pins = {}
+local origPin = NS.VendorDB.Pin
+NS.VendorDB.Pin = function(w, label) pins[#pins + 1] = w.name; return true end
+local multi
+for _, f in ipairs(rows("flip")) do if f.data.itemID == 91401 then multi = f end end
+ASSERT(multi and #multi.data.where == 4, "a flip with four sellers is listed")
+multi:Click("LeftButton"); multi:Click("LeftButton")
+ASSERT(pins[1] == multi.data.where[1].name and pins[2] == multi.data.where[2].name, "left click pins the nearest vendor, again the next one")
+ASSERT(multi.sel:IsShown(), "the clicked flip row is selected")
+local z = multi.zones.vendor
+ASSERT(z and z:IsShown() and z:IsMouseEnabled(), "the vendor cell is a hover zone")
+local t = tip(z)
+ASSERT(t:find(multi.data.where[1].name, 1, true) and t:find("+1 more", 1, true), "the vendor zone lists the top 3 sellers and counts the rest: " .. t)
+ASSERT(t:find("Click: pin", 1, true), "and says what a click does")
+pins = {}
+z:Click("LeftButton")
+ASSERT(#pins == 1, "clicking the vendor name pins a vendor as the row does")
+local iz = multi.zones.item
+t = tip(iz)
+ASSERT(t:find("Click: pin the vendor", 1, true) and t:find("Ctrl: dressing room", 1, true), "the item zone tooltip explains the clicks: " .. t)
+ASSERT(multi.zones.listed and tip(multi.zones.listed):find("Listed", 1, true), "the Listed cell explains itself on hover")
+ASSERT(tip(multi.zones.seen):find("Seen", 1, true), "so does Seen")
+-- a flip with no known vendor location: the click says so instead of staying silent
+local none
+for _, f in ipairs(rows("flip")) do if #f.data.where == 0 then none = f end end
+ASSERT(none, "a flip without a vendor location is listed")
+if none then
+  SOUNDS = {}
+  local out = printed(function() none:Click("LeftButton") end)
+  ASSERT(out:find("No vendor location", 1, true) and #SOUNDS == 0, "a flip without a location says so, silently: " .. out)
+end
+NS.VendorDB.Pin = origPin
+-- right-click menu of a flip: pin, search, link, hide
+MENU = nil; multi:Click("RightButton")
+ASSERT(MenuEntry("Pin vendor (again: next)") and MenuEntry("Search the AH") and MenuEntry("Link in chat") and MenuEntry("Hide this item"), "flip menu entries")
+
+-- column headers: hover explains, click sorts
+local function header(title)
+  for _, b in ipairs(FindAll(function(f) return f._kind == "Button" and f._scripts.OnClick and f:IsShown() and f.text and f.text._text == title end, CraftRankFrame)) do return b end
+end
+local hl = header("Listed")
+ASSERT(hl, "Listed header exists")
+ASSERT(hl.craftRankTip or hl._scripts.OnEnter, "headers react to the mouse")
+t = tip(hl)
+ASSERT(t:find("Click to sort", 1, true) and t:find("Listed", 1, true), "header tooltip explains the column and the click: " .. t)
+SOUNDS = {}; TIME = TIME + 1
+hl:Click("LeftButton")
+ASSERT(NS.db.settings.flipSortKey == "listed", "a header click sorts")
+ASSERT(SOUNDS[#SOUNDS] == SOUNDKIT.IG_CHARACTER_INFO_TAB, "with the tab sound")
+
+-- crafts status line: every part explains itself, the clickable ones act
+NS.db.settings.mode = "crafts"; NS.RefreshUI(); RunTimers()
+local sk = statusBtn("skipped (no price)")
+ASSERT(sk, "skipped part is clickable")
+t = tip(sk)
+ASSERT(t:find("Skipped", 1, true), "its tooltip has a title: " .. t)
+local out = printed(function() sk:Click("LeftButton") end)
+ASSERT(out:find("recipes skipped for a missing price", 1, true) and out:find("no price for", 1, true), "the skipped part prints which recipes and why: " .. out)
+local _, total = NS.SkippedReport(10)
+ASSERT(total and total > 0, "SkippedReport counts")
+local lines = 0; for _ in out:gmatch("\n") do lines = lines + 1 end
+ASSERT(lines <= 13, "at most ten recipes are listed (" .. lines .. " lines)")
+local quiet = statusBtn("under 100 listed")
+local before = #rows("craft")
+quiet:Click("LeftButton")
+ASSERT(#rows("craft") > before, "'hidden (under N listed)' shows the hidden crafts for now")
+ASSERT(statusBtn("shown"), "and the part turns into a 'shown' toggle")
+statusBtn("shown"):Click("LeftButton")
+ASSERT(#rows("craft") == before, "clicking again hides them")
+NS.db.settings.mode = "flips"; NS.RefreshUI(); NS.db.settings.mode = "crafts"; NS.RefreshUI()
+ASSERT(next(NS.tempShow) == nil, "temporary shows are forgotten when the tab changes")
+local pr = statusBtn("prices:")
+out = printed(function() pr:Click("LeftButton") end)
+ASSERT(out:find("Prices come from", 1, true), "the prices part explains the source: " .. out)
+out = printed(function() statusBtn("market scan"):Click("LeftButton") end)
+ASSERT(out:find("Market scan", 1, true) or out:find("market scan", 1, true), "the market scan part reports the last scan: " .. out)
+AuctionHouseFrame = CreateFrame("Frame", "AuctionHouseFrame")
+AuctionHouseFrame.SearchBar = CreateFrame("Frame")
+AuctionHouseFrame.SearchBar.SearchButton = CreateFrame("Button")
+AuctionHouseFrame.SetSearchText = function(self, text) self.SearchBar.text = text; return true end
+SEARCHES = {}
+AuctionHouseFrame.SearchBar.SearchButton:SetScript("OnClick", function() SEARCHES[#SEARCHES + 1] = AuctionHouseFrame.SearchBar.text end)
+Fire("AUCTION_HOUSE_SHOW"); AuctionHouseFrame:Show()
+out = printed(function() statusBtn("market scan"):Click("LeftButton") end)
+ASSERT(out:find("tab at the auction house is open", 1, true) and AuctionHouseFrame ~= nil and CraftRankAHPage ~= nil and CraftRankAHPage:IsShown(), "with the AH open the part opens CraftRank's tab: " .. out)
+Fire("AUCTION_HOUSE_CLOSED"); AuctionHouseFrame:Hide()
+
+-- shopping list lines
+NS.HideShoppingList()
+local row
+for _, f in ipairs(rows("craft")) do if f.data.itemID == 91104 then row = f end end
+row = row or rows("craft")[1]
+row:Click("LeftButton"); CraftRankShopFrame.box:SetText("3"); RunTimers()
+local function slines() return FindAll(function(f) return f.cells ~= nil and f.cells.item ~= nil and f.data == nil and f:IsShown() and f ~= CraftRankShopFrame end, CraftRankShopFrame) end
+local function sline(frag) for _, l in ipairs(slines()) do if l.cells.item._text:find(frag, 1, true) then return l end end end
+local done = {}
+for id = 91001, 91299, 2 do BAGS[id] = 1000 end; NS.Prices.ClearCache()
+NS.VendorDB.Pin = function(w) pins[#pins + 1] = w.name; return true end
+for _, cr in ipairs(rows("craft")) do
+  NS.ShowShoppingList(cr.data, CraftRankFrame); CraftRankShopFrame.box:SetText("3"); RunTimers()
+  -- the line frames are reused by every list: act on them right away
+  for _, l in ipairs(slines()) do
+    if l.step and not done.step then
+      done.step = true
+      out = printed(function() l:Click("LeftButton") end)
+      ASSERT(out:find("Craft ", 1, true), "a craft step prints the recipe link: " .. out)
+      ASSERT(tip(l):find("Click", 1, true), "and its tooltip says what the click does: " .. tip(l))
+    elseif l.haveNames and not done.have then
+      done.have = true
+      out = printed(function() l:Click("LeftButton") end)
+      ASSERT(out:find("Already in your bags", 1, true), "Already have lists what is covered: " .. out)
+    elseif l.group and l.pinTarget and not l.mat and not done.head then
+      done.head = true
+      pins = {}
+      l:Click("LeftButton")
+      ASSERT(#pins == 1, "a vendor header pins the vendor")
+    elseif l.mat and l.searchItem and not done.mat then
+      done.mat = true
+      SEARCHES = {}
+      Fire("AUCTION_HOUSE_CLOSED"); AuctionHouseFrame:Hide()
+      out = printed(function() l:Click("LeftButton") end)
+      ASSERT(#SEARCHES == 0, "an AH line without the AH open does not search")
+      AuctionHouseFrame:Show(); Fire("AUCTION_HOUSE_SHOW"); RunTimers()
+      l:Click("LeftButton")
+      ASSERT(#SEARCHES == 1, "with the AH open an AH line searches")
+      Fire("AUCTION_HOUSE_CLOSED"); AuctionHouseFrame:Hide()
+    end
+  end
+end
+NS.VendorDB.Pin = origPin
+for _, k in ipairs({ "step", "have", "head", "mat" }) do ASSERT(done[k], "a shopping list with a " .. k .. " line was clicked") end
+local P = CraftRankShopFrame
+for _, key in ipairs({ "tBuy", "tSell", "tProfit" }) do ASSERT(P[key] ~= nil, "total " .. key .. " exists") end
+local zones = FindAll(function(f) return f._kind == "Frame" and f.craftRankTip and f:IsShown() end, P)
+ASSERT(#zones >= 3, "the totals have hover zones with breakdown tooltips")
+for _, zf in ipairs(zones) do ASSERT(#tip(zf) > 0, "a totals zone shows a tooltip") end
+-- minus is disabled at 1 and says why
+P.box:SetText("1"); RunTimers()
+ASSERT(not P.minus._enabled, "minus is disabled at one craft")
+ASSERT(tip(P.minus):find("1", 1, true), "and its tooltip says why: " .. tip(P.minus))
+NS.HideShoppingList()
+""")
+print("ok: flips, zones, headers, status line, shopping list lines")
+
+# ---- round 11: interaction, part 3: checklist, help strip, tabs, AH tab buttons
+W3 = _rp.new_world()
+for nm, fn in ((n, f) for n, _, f in _rp.STATES if n == "empty_checklist"):
+    fn(W3, {})
+W3.execute(r"""
+CRAFTRANK_RAISE = true
+TIME = TIME or 0
+local function printed(fn) PRINTS = {}; fn(); return table.concat(PRINTS, "\n") end
+local function tip(frame) TIPLINES = {}; TIPDATA = {}; frame._scripts.OnEnter(frame); local t = table.concat(TIPLINES, "\n"); frame._scripts.OnLeave(frame); return t end
+local o = CraftRankFrame.onboard
+ASSERT(o and o:IsShown(), "the empty list shows the checklist")
+local n = 0
+for _, b in ipairs(o.lines) do
+  if b:IsShown() then
+    n = n + 1
+    ASSERT(b._enabled ~= false and b:IsMouseEnabled(), "step " .. n .. " takes the mouse")
+    ASSERT(#tip(b) > 0, "step " .. n .. " says what a click does on hover")
+    local out = printed(function() b:Click("LeftButton") end)
+    ASSERT(#out > 0, "step " .. n .. " answers a click in chat: " .. out)
+  end
+end
+ASSERT(n >= 3, "the checklist has its steps")
+-- with the AH open, the 'scan' step opens CraftRank's tab
+AucAdvanced = nil; NS.db.market = nil; NS.Prices.ClearCache(); NS.RefreshUI(); RunTimers()
+AuctionHouseFrame = CreateFrame("Frame", "AuctionHouseFrame"); Fire("AUCTION_HOUSE_SHOW"); AuctionHouseFrame:Show(); RunTimers()
+local first
+for _, b in ipairs(o.lines) do if b:IsShown() and not first then first = b end end
+local out = printed(function() first:Click("LeftButton") end)
+ASSERT(CraftRankAHPage and CraftRankAHPage:IsShown() and out:find("tab at the auction house is open", 1, true), "the scan step opens CraftRank's AH tab when the AH is open: " .. out)
+-- the open/close button of the AH page toggles the window and relabels
+local ob = CraftRankAHOpenButton
+ASSERT(ob, "the AH page has an Open button")
+CraftRankFrame:Show(); NS.AHTabUpdate()
+ASSERT(ob._text == "Close CraftRank", "it says Close while the window is open: " .. tostring(ob._text))
+ob:Click("LeftButton")
+ASSERT(not CraftRankFrame:IsShown() and ob._text == "Open CraftRank", "a click closes the window and relabels the button")
+ob:Click("LeftButton")
+ASSERT(CraftRankFrame:IsShown() and ob._text == "Close CraftRank", "and the next click opens it again")
+Fire("AUCTION_HOUSE_CLOSED"); AuctionHouseFrame:Hide()
+-- tabs: a click switches tab, plays the tab sound and clears the selection
+SOUNDS = {}; TIME = TIME + 1
+CraftRankFrameTab2:Click("LeftButton")
+ASSERT(NS.db.settings.mode == "flips" and SOUNDS[#SOUNDS] == SOUNDKIT.IG_CHARACTER_INFO_TAB, "the Vendor flips tab switches and plays the tab sound")
+CraftRankFrameTab1:Click("LeftButton")
+ASSERT(NS.db.settings.mode == "crafts", "and back")
+-- checkboxes of the window: on and off sounds
+local cb = FindByText(CraftRankFrame, "Mats in bags")
+ASSERT(cb, "the Mats in bags checkbox exists")
+local box = cb._parent
+SOUNDS = {}; TIME = TIME + 1
+box:SetChecked(true); box:Click("LeftButton")
+ASSERT(SOUNDS[#SOUNDS] == SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON, "ticking plays the on sound")
+TIME = TIME + 1; box:SetChecked(false); box:Click("LeftButton")
+ASSERT(SOUNDS[#SOUNDS] == SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_OFF, "unticking plays the off sound")
+-- the first-run help strip: three clickable steps
+NS.db.helpDismissed = false; NS.ShowHelpStrip(); RunTimers()
+local visible = 0
+for _, b in ipairs(CraftRankFrame.help.lines) do if b:IsShown() then visible = visible + 1; ASSERT(#tip(b) > 0, "help step has a tooltip") end end
+ASSERT(visible >= 2, "the help strip shows its steps")
+""")
+print("ok: checklist, help strip, tabs, AH tab buttons")
+
+# ---- round 11: mouse audit over every preview state (tools/audit_ui.py)
+print("=== round 11: ui audit")
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+import audit_ui
+assert audit_ui.selftest() == audit_ui.SELFTEST_EXPECT, "the audit finds every kind of defect it knows: %s" % audit_ui.selftest()
+found = audit_ui.run()
+assert not found, "UI audit findings:\n" + "\n".join("%s %s %s %s" % (f["state"], f["rule"], f["element"], f["detail"]) for f in found)
+print("ok: ui audit, %d states, no findings" % len(audit_ui.rp.STATES))
 
 # ---- settings migration (loads a second copy of Core.lua, so keep it last)
 L.globals().CORE_SRC = open(os.path.join(ROOT, "Core.lua")).read()
