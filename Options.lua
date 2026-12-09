@@ -17,8 +17,10 @@ local OPTIONS = {
   { type = "check", key = "includeUnlearned", label = "Include recipes you have not learned" },
   { type = "check", key = "unlearnedAll", label = "Unlearned: all professions (off: only your characters' professions)" },
   { type = "check", key = "hideRare", label = "Hide rarely seen items" },
+  { type = "check", key = "hideLowVolume", label = "Hide low volume items (unknown volume stays)" },
   { type = "check", key = "matsInBags", label = "Only crafts I can make from my bags and bank" },
   { type = "number", key = "minSeen", label = "Rarely seen means fewer sightings than", min = 1, max = 999 },
+  { type = "number", key = "minPerDay", label = "Low volume means fewer sales a day than", min = 1, max = 999 },
   { type = "number", key = "maxDepth", label = "Sub-craft depth (how many crafts deep)", min = 1, max = 6 },
 }
 

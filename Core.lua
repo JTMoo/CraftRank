@@ -12,7 +12,9 @@ local defaults = {
     useAlts = true,    -- also use recipes of other characters on this realm
     includeUnlearned = false,
     unlearnedAll = false, -- with includeUnlearned: recipes of every profession, not only those of your characters
-    sortKey = "profit", -- column to sort by: item, prof, cost, sell, seen, profit, margin
+    sortKey = "gold", -- column to sort by: item, prof, cost, sell, market, gold, profit, margin
+    hideLowVolume = false, -- hide items whose estimated sales per day are under minPerDay (unknown volume stays)
+    minPerDay = 1,
     sortDesc = true,
     profFilter = "",    -- profession shown in Crafts mode, "" = all
     mode = "crafts",   -- "crafts" | "flips"
@@ -32,6 +34,7 @@ local defaults = {
   chars = {},   -- [charKey] = { recipes = { [recipeID] = recipe }, scanned = { [profession] = server time } }
   vendor = {},  -- [itemID] = copper per single item bought from a vendor (unlimited stock)
   vendorItems = {}, -- [itemID] = { price, vendor, zone, limited } for vendor flips
+  market = {},  -- [realm] = { snaps, sellers, browse, sales, mails }: auction house volume, see Market.lua
 }
 
 local function applyDefaults(dst, src)
@@ -178,6 +181,13 @@ ns.OnScript(f, "OnEvent", function(self, event, name)
   -- Older versions had a Sort button (profit or margin).
   local st = CraftRankDB.settings
   if st.sortBy then st.sortKey = st.sortBy; st.sortBy = nil end
+  -- 0.12.0: the Seen column became Market, and "profit" stopped being the default sort. Someone still on the
+  -- old default moves to Gold/day once; a later explicit choice of profit stays.
+  if st.sortKey == "seen" then st.sortKey = "gold" end
+  if not CraftRankDB.marketSortDone then
+    CraftRankDB.marketSortDone = true
+    if st.sortKey == "profit" and st.sortDesc ~= false then st.sortKey = "gold" end
+  end
   ns.db = CraftRankDB
   self:UnregisterEvent("ADDON_LOADED")
   -- Each part starts on its own, so one failing part does not stop the others.
@@ -197,6 +207,9 @@ local function debug()
     "C_TradeSkillUI.GetAllRecipeIDs",
     "C_TradeSkillUI.GetFilteredRecipeIDs",
     "GetMerchantItemLink",
+    "C_AuctionHouse.ReplicateItems",
+    "C_AuctionHouse.GetReplicateItemInfo",
+    "GetInboxInvoiceInfo",
   }
   for _, path in ipairs(checks) do
     local obj = _G
@@ -236,6 +249,12 @@ local function debug()
   local vi = 0
   for _ in pairs(ns.db.vendorItems) do vi = vi + 1 end
   ns.Print(("%d vendor items from your own visits"):format(vi))
+  if ns.Market then
+    local st = ns.Market.Stats()
+    ns.Print(("Market: %d scans, last %s, %d items in it, sales records for %d items; mail subjects %s"):format(
+      st.snapshots, st.last and ns.FormatAge(ns.Now() - st.last) or "never", st.items, st.sales,
+      ns.Market.MailFormats() and "known" or "|cffff4040missing|r"))
+  end
   ns.Print(("Bundled vendor data: %s, TylesserData: %s"):format(ns.vendorDB and ns.vendorDB.built or "missing",
     ns.VendorDB.HasLive() and "|cff40ff40loaded|r" or "not installed"))
 end
@@ -284,6 +303,15 @@ SlashCmdList.CRAFTRANK = ns.Safe(function(msg)
       if ns.SettingsChanged then ns.SettingsChanged() end
     end
     ns.Print(("Rarely seen means fewer than %d sightings. Set it with /crank minseen <n>."):format(ns.db.settings.minSeen))
+  elseif msg == "scanmarket" then
+    if ns.Market then ns.Market.RequestScan() end
+  elseif msg == "scanmarket clear" then
+    if ns.Market then ns.Market.Clear(); ns.Print("Market data of this realm cleared.") end
+  elseif msg == "market" then
+    local st = ns.Market and ns.Market.Stats()
+    if not st then return end
+    ns.Print(("Market data: %d scans, %s, %d items in the last scan, sales records for %d items."):format(
+      st.snapshots, st.last and ("last " .. ns.FormatAge(ns.Now() - st.last)) or "never scanned", st.items, st.sales))
   elseif msg:match("^unlearned") then
     -- /crank unlearned: on or off; /crank unlearned mine|all: whose professions the unlearned recipes come from
     local s, arg = ns.db.settings, msg:match("^unlearned%s+(%a+)")
@@ -368,6 +396,8 @@ SlashCmdList.CRAFTRANK = ns.Safe(function(msg)
     ns.Print("/crank flips [n] - print top n vendor flips to chat")
     ns.Print("/crank pin <n> - map pin on the vendor of flip n")
     ns.Print("/crank minseen <n> - what counts as rarely seen on the AH")
+    ns.Print("/crank scanmarket - read the whole auction house list (auction house open) for volume and sales estimates")
+    ns.Print("/crank market - what the market data holds (scanmarket clear forgets it)")
     ns.Print("/crank unlearned [mine|all] - show recipes you have not learned, from your professions or all")
     ns.Print("/crank tooltip - toggle the CraftRank lines on item tooltips")
     ns.Print("/crank cooldown - toggle the login note for ready cooldown crafts")

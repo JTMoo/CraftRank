@@ -168,6 +168,32 @@ local function checkProfessions(out)
   end
 end
 
+-- Market volume: the replicate API, the stored scans and the mail subject formats.
+local function checkMarket(out)
+  local M = ns.Market
+  if not M then out("FAIL", "market volume: Market.lua did not load"); return end
+  if M.Available() then
+    out("PASS", "market scan: C_AuctionHouse.ReplicateItems / GetNumReplicateItems / GetReplicateItemInfo exist (a full scan may be limited by the game to once in a while)")
+  else
+    out("SKIP", "market scan: the replicate functions are missing, Scan market does nothing")
+  end
+  local st = M.Stats()
+  if st.last then
+    out("PASS", ("market data: %d scans, last %s, %d items in it, sales records for %d items"):format(
+      st.snapshots, ns.FormatAge(ns.Now() - st.last), st.items, st.sales))
+  else
+    out("SKIP", "market data: no scan yet (open the auction house and click Scan market)")
+  end
+  if M.MailFormats() then
+    out("PASS", "mail: auction mail subject formats known, sold and expired auctions are read when you open the mailbox")
+  else
+    out("SKIP", "mail: AUCTION_SOLD_MAIL_SUBJECT / AUCTION_EXPIRED_MAIL_SUBJECT missing, your own sell-through is not tracked")
+  end
+  if not (GetInboxInvoiceInfo and GetInboxHeaderInfo) then
+    out("SKIP", "mail: GetInboxInvoiceInfo / GetInboxHeaderInfo missing")
+  end
+end
+
 local function checkData(out)
   out(ns.db and "PASS" or "FAIL", "saved variables loaded")
   local n = ns.db and #ns.VendorDB.AllItems() or 0
@@ -194,6 +220,7 @@ function ns.SelfTest()
     function() checkTradeSkill(out) end,
     function() checkUnlearned(out) end,
     function() checkProfessions(out) end,
+    function() checkMarket(out) end,
     function() checkData(out) end,
   }
   ns.Print("Self-test, client build " .. tostring((select(2, GetBuildInfo()))) .. ":")

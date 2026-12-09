@@ -89,7 +89,9 @@ local function computeInfo(itemID)
     if ah and profit > 0 then info.flip = { profit = profit, seen = seen } end
   end
 
-  if info.craft or info.vendor or info.teaches then return info end
+  if ns.Market then info.market = ns.Market.Summary(itemID) end
+
+  if info.craft or info.vendor or info.teaches or info.market then return info end
   return false
 end
 
@@ -200,6 +202,10 @@ function ns.AddItemTooltipLines(tooltip, itemID)
     local where = v.name and (v.name .. (v.zone and (", " .. v.zone) or "")) or "vendor"
     tooltip:AddDoubleLine(head .. "sold by " .. where, ns.Money(v.price) .. (v.limited and " (L)" or ""),
       GOLD[1], GOLD[2], GOLD[3], 1, 1, 1)
+    head = ""
+  end
+  if info.market then
+    tooltip:AddLine(head .. "Market: " .. info.market, GOLD[1], GOLD[2], GOLD[3])
     head = ""
   end
   if info.flip then

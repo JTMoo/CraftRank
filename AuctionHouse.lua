@@ -49,10 +49,15 @@ ns.OnScript(f, "OnEvent", function(_, event)
   if event == "AUCTION_HOUSE_SHOW" then
     open = true
     if ns.ShopAHChanged then ns.ShopAHChanged(true) end
+    if ns.MarketAHChanged then
+      ns.MarketAHChanged(true)
+      ns.After(0.5, function() ns.MarketAHChanged(true) end, "market button") -- the frame may show after this event
+    end
   elseif event == "AUCTION_HOUSE_CLOSED" then
     if not open then return end
     open = false
     if ns.ShopAHChanged then ns.ShopAHChanged(false) end
+    if ns.MarketAHChanged then ns.MarketAHChanged(false) end
     -- Scans send no event of their own: look at the prices once the window is closed.
     ns.After(1, function() if ns.Prices.Stamp() and ns.RefreshUI then ns.RefreshUI() end end, "price age")
   else
