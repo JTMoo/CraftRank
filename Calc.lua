@@ -289,6 +289,7 @@ function ns.Rank(keepPrices)
   local s = ns.db.settings
   local run = newRun()
   local rows, skipped, hidden, missing, quiet = {}, 0, 0, 0, 0
+  local skippedIDs, temp = {}, ns.tempShow or {}
   local counts = {}
   local sig = bundledSignature(run)
   if not keepPrices or sig ~= bundledCache.sig then bundledCache.sig, bundledCache.rows = sig, {} end
@@ -311,14 +312,18 @@ function ns.Rank(keepPrices)
       end
       if not row then
         skipped = skipped + 1
+        skippedIDs[#skippedIDs + 1] = recipeID
       elseif s.onlyProfitable and row.profit <= 0 then
         -- not shown
       elseif tooRare(row.seen) then
         hidden = hidden + 1
+        if temp.rare then rows[#rows + 1] = row end -- the status line part "show them" counts them and lets them through
       elseif belowMinListed(row) then
         quiet = quiet + 1
+        if temp.quiet then rows[#rows + 1] = row end
       elseif s.matsInBags and not canMakeNow(row, counts) then
         missing = missing + 1
+        if temp.missing then rows[#rows + 1] = row end
       else
         rows[#rows + 1] = row
       end
@@ -327,7 +332,42 @@ function ns.Rank(keepPrices)
 
   ns.SortRows(rows)
   ns.rankRows, ns.rankAt = rows, ns.Clock() -- the item tooltip's "Best use" reads these, it never ranks itself
+  ns.rankSkipped = skippedIDs -- recipe IDs without a price, for the status line's "skipped" click (ns.SkippedReport)
   return rows, skipped, hidden, missing, quiet
+end
+
+-- Why recipes were skipped: up to `limit` lines { name, why } for the recipes the last ranking could not price.
+-- Looks at the first ones only, so a click costs little.
+function ns.SkippedReport(limit)
+  local out = {}
+  local ids = ns.rankSkipped or {}
+  if #ids == 0 then return out end
+  local run = newRun()
+  -- recipes a character knows come first, then by id
+  table.sort(ids, function(a, b)
+    local la, lb = run.pool[a] and run.pool[a].learned, run.pool[b] and run.pool[b].learned
+    if la ~= lb then return la and true or false end
+    return a < b
+  end)
+  for i = 1, math.min(limit or 10, #ids) do
+    local id = ids[i]
+    local e = run.pool[id]
+    if e then
+      local r = e.recipe
+      local name = ns.RecipeName and ns.RecipeName(r) or r.name or "?"
+      local why
+      local cost, missingID = craftCost(run, r, 0, { [r.output] = true })
+      if not cost then
+        why = ("no price for %s"):format(ns.ItemName(missingID))
+      elseif not (ns.Prices.AH(r.output) or ns.Prices.VendorSell(r.output)) then
+        why = ("no price for the result, %s"):format(ns.ItemName(r.output))
+      else
+        why = "the cost is zero"
+      end
+      out[#out + 1] = { name = name, why = why, recipeID = id }
+    end
+  end
+  return out, #ids
 end
 
 -- How many of an item you own (bags and bank). 0 when the API is unavailable.
@@ -474,7 +514,8 @@ local function expandTree(parts, crafts, have)
     local batches = math.ceil(remaining / nodes[id].sub.yield - 1e-9)
     steps[#steps + 1] = { itemID = id, need = required, have = owned, make = remaining, batches = batches,
                           output = batches * nodes[id].sub.yield, crafters = nodes[id].sub.crafters,
-                          mine = nodes[id].sub.mine, depth = nodes[id].depth, recipe = nodes[id].sub.recipe }
+                          mine = nodes[id].sub.mine, depth = nodes[id].depth, recipe = nodes[id].sub.recipe,
+                          recipeID = nodes[id].sub.recipeID }
     add(nodes[id].sub.parts, batches)
   end
 
@@ -917,6 +958,7 @@ function ns.RankFlips(only, keepPrices)
   local s = ns.db.settings
   local rows, skipped, hidden = {}, 0, 0
   local cut = { away = 0, profit = 0, listed = 0 }
+  local skippedIDs, temp = {}, ns.tempShow or {}
   local minProfit, minListed = s.flipMinProfit or 0, s.flipMinListed or 0
   local mine = UnitFactionGroup("player")
   for _, itemID in ipairs(only or ns.VendorDB.AllItems()) do
@@ -924,18 +966,22 @@ function ns.RankFlips(only, keepPrices)
     local ah, net, profit, seen = ns.FlipEconomics(itemID, v)
     if ah then
       local wanted = not s.onlyProfitable or profit > 0 or only
-      if wanted and tooRare(seen) then
-        hidden = hidden + 1
-      elseif wanted then
+      local rare = wanted and tooRare(seen)
+      if rare then hidden = hidden + 1 end
+      if wanted and (not rare or temp.rare) then
         local common = ns.VendorDB.Common(itemID, v) -- named by its kind of vendor, not by one vendor
         local all = common and ns.VendorDB.CommonWhere(common) or ns.VendorDB.Where(v)
         local where = only and all or filterWhere(all, s, mine)
         local lowProfit = not only and minProfit > 0 and profit < minProfit
+        local show = true
         if #where == 0 and #all > 0 then
           cut.away = cut.away + 1
+          if temp.away then where = all else show = false end
         elseif lowProfit then
           cut.profit = cut.profit + 1
-        else
+          show = temp.profit and true or false
+        end
+        if show then
           local near = where[1]
           local row = {
             kind = "flip", itemID = itemID, vendor = v, where = where, near = near, common = common,
@@ -949,6 +995,7 @@ function ns.RankFlips(only, keepPrices)
           if ns.Market then ns.Market.Annotate(row) end
           if not only and minListed > 0 and row.listed ~= nil and row.listed < minListed then
             cut.listed = cut.listed + 1 -- rows without listing data stay
+            if temp.listed then rows[#rows + 1] = row end
           else
             rows[#rows + 1] = row
           end
@@ -956,10 +1003,21 @@ function ns.RankFlips(only, keepPrices)
       end
     elseif v then
       skipped = skipped + 1
+      if not only then skippedIDs[#skippedIDs + 1] = itemID end
     end
   end
   ns.SortRows(rows, true)
+  if not only then ns.flipSkipped = skippedIDs end
   return rows, skipped, hidden, cut
+end
+
+-- The vendor items of the last Vendor flips ranking that have no AH price: up to `limit` lines { name, why }, and the total.
+function ns.SkippedFlips(limit)
+  local ids, out = ns.flipSkipped or {}, {}
+  for i = 1, math.min(limit or 10, #ids) do
+    out[#out + 1] = { name = ns.ItemName(ids[i]), why = "no AH price", itemID = ids[i] }
+  end
+  return out, #ids
 end
 
 -- Chat note at login: the best cooldown craft of this character that is ready and profitable.
@@ -991,15 +1049,24 @@ function ns.AnnounceFlips(itemIDs)
   if ns.RefreshUI then ns.RefreshUI() end
 end
 
--- Puts an item link into the chat edit box. Forever has ChatFrameUtil.InsertLink; older clients had ChatEdit_InsertLink.
+-- Puts an item link into the chat edit box (Forever has ChatFrameUtil.InsertLink; older clients had ChatEdit_InsertLink).
+-- When no edit box takes it the link is printed to chat instead, so the click always shows something.
 function ns.InsertLink(itemID)
   local link = select(2, C_Item.GetItemInfo(itemID))
-  if not link then return end
-  if ChatFrameUtil and ChatFrameUtil.InsertLink then
-    pcall(ChatFrameUtil.InsertLink, link)
-  elseif ChatEdit_InsertLink then
-    pcall(ChatEdit_InsertLink, link)
+  if not link then
+    ns.Print(("The link of %s is not loaded yet. Click again."):format(ns.ItemName(itemID)))
+    return false
   end
+  local inserted
+  if ChatFrameUtil and ChatFrameUtil.InsertLink then
+    local ok, r = pcall(ChatFrameUtil.InsertLink, link)
+    inserted = ok and r
+  elseif ChatEdit_InsertLink then
+    local ok, r = pcall(ChatEdit_InsertLink, link)
+    inserted = ok and r
+  end
+  if not inserted then ns.Print(link) end
+  return true
 end
 
 local MAX_MONEY = 999999999999 -- keeps nonsense prices (inf, 1e300) printable
@@ -1072,6 +1139,7 @@ end
 
 function ns.PrintTop(n)
   local rows, skipped = ns.Rank()
+  rows = ns.WithoutIgnored(rows)
   if #rows == 0 then
     ns.Print("Nothing to rank. Open your profession windows and scan the AH with Auctioneer first.")
     return
@@ -1086,7 +1154,7 @@ function ns.PrintTop(n)
 end
 
 function ns.PrintFlips(n)
-  local rows = ns.RankFlips()
+  local rows = ns.WithoutIgnored(ns.RankFlips())
   local shown = 0
   for _, row in ipairs(rows) do
     if row.profit > 0 then

@@ -59,6 +59,7 @@ function ns.AHTabUpdate()
   widgets.scan:SetText(busy and M.ButtonText() or "Scan auction house")
   if busy or not M.Available() then widgets.scan:Disable() else widgets.scan:Enable() end
   widgets.last:SetText(lastScanText())
+  widgets.open:SetText((CraftRankFrame and CraftRankFrame:IsShown()) and "Close CraftRank" or "Open CraftRank")
   local notice = M.Notice()
   widgets.notice:SetText(notice or "")
   widgets.notice:SetShown(notice ~= nil)
@@ -107,19 +108,16 @@ local function buildPage(parent)
   scan:SetSize(260, 48)
   scan:SetPoint("TOP", sub, "BOTTOM", 0, -26)
   scan:SetText("Scan auction house")
-  ns.OnScript(scan, "OnClick", function() ns.Market.RequestScan() end)
-  ns.OnScript(scan, "OnEnter", function(self)
-    GameTooltip:SetOwner(self, "ANCHOR_TOP")
+  ns.OnClick(scan, function() ns.Market.RequestScan() end)
+  ns.OnHover(scan, function(tt)
     if not ns.Market.Available() then
-      GameTooltip:AddLine("This client has no full auction scan.", 1, 0.5, 0.25, true)
+      tt:AddLine("This client has no full auction scan.", 1, 0.5, 0.25, true)
     elseif ns.Market.Scanning() or ns.Market.Waiting() then
-      GameTooltip:AddLine("A scan is running.", 1, 1, 1, true)
+      tt:AddLine("A scan is running.", 1, 0.5, 0.25, true)
     else
-      GameTooltip:AddLine("Asks the game for the whole auction list once and reads it. Nothing is bought or bid.", 1, 1, 1, true)
+      tt:AddLine("Asks the game for the whole auction list once and reads it. Nothing is bought or bid.", 1, 1, 1, true)
     end
-    GameTooltip:Show()
-  end)
-  ns.OnScript(scan, "OnLeave", function() GameTooltip:Hide() end)
+  end, "ANCHOR_TOP")
   widgets.scan = scan
 
   local barBg = page:CreateTexture(nil, "ARTWORK")
@@ -160,9 +158,12 @@ local function buildPage(parent)
   open:SetSize(150, 24)
   open:SetPoint("BOTTOM", 0, 28)
   open:SetText("Open CraftRank")
-  ns.OnScript(open, "OnClick", function()
-    if not (CraftRankFrame and CraftRankFrame:IsShown()) then ns.ToggleUI() end
+  ns.OnClick(open, function()
+    ns.ToggleUI()
+    ns.AHTabUpdate()
+    return (CraftRankFrame and CraftRankFrame:IsShown()) and "select" or "off"
   end)
+  ns.OnHover(open, function(tt) tt:AddLine("Opens or closes the CraftRank window.", 1, 1, 1, true) end, "ANCHOR_TOP")
   widgets.open = open
 end
 
@@ -195,15 +196,11 @@ function T.Ensure()
       tab:SetText("CraftRank")
       tab:SetPoint("TOPRIGHT", ahf, "BOTTOMRIGHT", -8, -4)
     end
-    ns.OnScript(tab, "OnClick", function()
+    ns.OnClick(tab, function()
       if page:IsShown() then hidePage() else showPage() end
+      return "tab"
     end)
-    ns.OnScript(tab, "OnEnter", function(self)
-      GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-      GameTooltip:AddLine("CraftRank: scan the auction house, see what is listed.", 1, 1, 1, true)
-      GameTooltip:Show()
-    end)
-    ns.OnScript(tab, "OnLeave", function() GameTooltip:Hide() end)
+    ns.OnHover(tab, function(tt) tt:AddLine("CraftRank: scan the auction house, see what is listed.", 1, 1, 1, true) end, "ANCHOR_RIGHT")
     -- Blizzard's tabs hide our page (post-hook: Blizzard's code runs first and unchanged)
     if not hooked and hooksecurefunc and type(ahf.SetDisplayMode) == "function" then
       hooked = pcall(hooksecurefunc, ahf, "SetDisplayMode", function() hidePage() end)
@@ -215,6 +212,13 @@ function T.Ensure()
     return false
   end
   return true
+end
+
+-- Shows the CraftRank page of the auction house window (the status line and checklist clicks use it). True when it is shown.
+function T.Open()
+  if not T.Ensure() then return false end
+  showPage()
+  return page ~= nil and page:IsShown()
 end
 
 function T.Page() return page end

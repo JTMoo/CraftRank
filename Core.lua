@@ -40,6 +40,7 @@ local defaults = {
     minimap = { hide = false, angle = 200 },
   },
   shopQty = {},      -- [recipeID] = number of crafts last used in the shopping list
+  ignored = {},      -- [itemID] = true: items hidden with "Hide this item" in the row menu (/crank unhide, options page)
   settingsVersion = 3, -- one-time settings migrations done (see ADDON_LOADED)
   errors = {},       -- last 20 caught errors, see /crank errors
   introSeen = false, -- true once the window was opened (stops the login hint)
@@ -288,6 +289,40 @@ local function debug()
     ns.VendorDB.HasLive() and "|cff40ff40loaded|r" or "not installed"))
 end
 
+-- Lists the stored characters (/crank chars, and the status line click).
+function ns.PrintChars()
+  local n = 0
+  for _, key in ipairs(ns.PoolKeys()) do
+    local data = type(ns.db.chars[key]) == "table" and ns.db.chars[key] or {}
+    local recipes = type(data.recipes) == "table" and data.recipes or {}
+    local count, profs, seen = 0, {}, {}
+    for _, r in pairs(recipes) do
+      count = count + 1
+      local p = type(r) == "table" and r.profession or "?"
+      if not seen[p] then seen[p] = true; profs[#profs + 1] = p end
+    end
+    table.sort(profs)
+    local scanned = type(data.scanned) == "table" and data.scanned or {}
+    for i, p in ipairs(profs) do
+      local at = scanned[p]
+      if at then
+        local age = ns.Now() - at
+        local text = ns.FormatAge(age)
+        profs[i] = p .. " " .. (age > 14 * 86400 and ("|cffff9933" .. text .. "|r") or text)
+      end
+    end
+    ns.Print(("  %s%s: %d recipes%s"):format(key, key == ns.CharKey() and " (this character)" or "", count,
+      #profs > 0 and (" (" .. table.concat(profs, ", ") .. ")") or ""))
+    n = n + 1
+  end
+  for key in pairs(ns.db.chars) do
+    local listed = false
+    for _, k in ipairs(ns.PoolKeys()) do if k == key then listed = true end end
+    if not listed then ns.Print(("  %s: not used (other realm or alts turned off)"):format(key)) end
+  end
+  ns.Print("/crank forget <name> drops a stored character.")
+end
+
 SLASH_CRAFTRANK1 = "/craftrank"
 SLASH_CRAFTRANK2 = "/crank"
 SlashCmdList.CRAFTRANK = ns.Safe(function(msg)
@@ -393,36 +428,7 @@ SlashCmdList.CRAFTRANK = ns.Safe(function(msg)
     if ns.SettingsChanged then ns.SettingsChanged() end
     ns.Print("Minimap button: " .. (ns.db.settings.minimap.hide and "hidden" or "shown"))
   elseif msg == "chars" then
-    local n = 0
-    for _, key in ipairs(ns.PoolKeys()) do
-      local data = type(ns.db.chars[key]) == "table" and ns.db.chars[key] or {}
-      local recipes = type(data.recipes) == "table" and data.recipes or {}
-      local count, profs, seen = 0, {}, {}
-      for _, r in pairs(recipes) do
-        count = count + 1
-        local p = type(r) == "table" and r.profession or "?"
-        if not seen[p] then seen[p] = true; profs[#profs + 1] = p end
-      end
-      table.sort(profs)
-      local scanned = type(data.scanned) == "table" and data.scanned or {}
-      for i, p in ipairs(profs) do
-        local at = scanned[p]
-        if at then
-          local age = ns.Now() - at
-          local text = ns.FormatAge(age)
-          profs[i] = p .. " " .. (age > 14 * 86400 and ("|cffff9933" .. text .. "|r") or text)
-        end
-      end
-      ns.Print(("  %s%s: %d recipes%s"):format(key, key == ns.CharKey() and " (this character)" or "", count,
-        #profs > 0 and (" (" .. table.concat(profs, ", ") .. ")") or ""))
-      n = n + 1
-    end
-    for key in pairs(ns.db.chars) do
-      local listed = false
-      for _, k in ipairs(ns.PoolKeys()) do if k == key then listed = true end end
-      if not listed then ns.Print(("  %s: not used (other realm or alts turned off)"):format(key)) end
-    end
-    ns.Print("/crank forget <name> drops a stored character.")
+    ns.PrintChars()
   elseif msg:match("^forget") then
     local name = msg:match("^forget%s+(.+)$")
     if not name then ns.Print("Usage: /crank forget <character name>"); return end
@@ -437,6 +443,10 @@ SlashCmdList.CRAFTRANK = ns.Safe(function(msg)
       ns.Print(("Forgot %s."):format(found))
       if ns.RefreshUI then ns.RefreshUI() end
     end
+  elseif msg == "unhide" then
+    local n = ns.UnhideAll()
+    ns.Print(n > 0 and ("%d hidden item%s shown again."):format(n, n == 1 and "" or "s") or "No items are hidden. Right-click a row, Hide this item, hides one.")
+    if ns.SettingsChanged then ns.SettingsChanged() end
   elseif msg == "reset" then
     ns.CharDB().recipes = {}
     ns.Print("Recipes for this character cleared. Open your profession windows again.")
@@ -463,6 +473,7 @@ SlashCmdList.CRAFTRANK = ns.Safe(function(msg)
     ns.Print("/crank debug - check setup")
     ns.Print("/crank chars - characters whose recipes are stored")
     ns.Print("/crank forget <name> - drop a stored character")
+    ns.Print("/crank unhide - show every item hidden with Hide this item (row right-click menu)")
     ns.Print("/crank reset - forget this character's recipes")
     if ns.ShowHelpStrip then ns.ShowHelpStrip() end
   else
