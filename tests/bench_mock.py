@@ -108,5 +108,54 @@ line("TRADE_SKILL_LIST_UPDATE x20 + scan of 400", ms(function() for _ = 1, 20 do
 s.mode = "flips"
 line("RefreshUI (flips)", ms(function() NS.RefreshUI() end, 3))
 s.mode = "crafts"
+
+-- market: aggregate a 60k-entry replicate list (CHUNK entries per frame), then rank with market data
+AuctionHouseFrame = CreateFrame("Frame", "AuctionHouseFrame")
+Fire("AUCTION_HOUSE_SHOW"); AuctionHouseFrame:Show()
+local M = NS.Market
+line("  Rank, AH open, before any scan", ms(function() NS.Rank() end, 3))
+local N_ENTRIES, N_PRICED = 60000, 3000
+local sellers = {}
+for i = 1, 800 do sellers[i] = "Seller" .. i end
+local REPL = {}
+for i = 1, N_ENTRIES do
+  local id = math.random() < 0.5 and (10000 + math.random(1, N_PRICED)) or (30000 + math.random(1, 20000))
+  REPL[i] = { "n", 1, math.random(1, 20), 1, true, 1, "", 0, 0, math.random(100, 90000), 0, nil, nil, sellers[math.random(1, 800)], "x", 0, id, true }
+end
+C_AuctionHouse = {
+  ReplicateItems = function() end,
+  GetNumReplicateItems = function() return #REPL end,
+  GetReplicateItemInfo = function(i) return table.unpack(REPL[i], 1, 18) end,
+}
+local pending = {}
+C_Timer.After = function(_, fn) pending[#pending + 1] = fn end
+local function runFrames()
+  local frames, worst, total = 0, 0, 0
+  while #pending > 0 do
+    local fn = table.remove(pending, 1)
+    local t = os.clock(); fn(); local d = (os.clock() - t) * 1000
+    frames, total = frames + 1, total + d
+    if d > worst then worst = d end
+  end
+  return frames, worst, total
+end
+line("  Market.Relevant(force)", ms(function() M.Relevant(true) end, 3))
+local realRefresh = NS.RefreshUI
+for round = 1, 2 do
+  NS.Market.CHUNK = 2500
+  SERVERTIME = 1000000 + round * 6 * 3600
+  NS.RefreshUI = function() end -- the ranking refresh after a scan is timed separately
+  M.StartAggregation("bench")
+  local frames, worst, total = runFrames()
+  print(string.format("market scan %d: %d entries, %d frames, worst frame %.1f ms, total %.0f ms, tracked %d",
+    round, N_ENTRIES, frames, worst, total, (function() local n = 0 for _ in pairs(M.Data().snaps[#M.Data().snaps].items) do n = n + 1 end return n end)()))
+end
+NS.RefreshUI = realRefresh
+line("RefreshUI after a scan (ranking, as its own frame)", ms(function() NS.RefreshUI() end, 3))
+line("Rank with market data", ms(function() NS.Rank() end, 3))
+local snaps = M.Data().snaps
+local bytes = 0
+for _, sn in ipairs(snaps) do for _, e in pairs(sn.items) do bytes = bytes + 30 end end
+print(string.format("stored market numbers: %d snapshots, about %d KB of saved data", #snaps, math.floor(bytes / 1024)))
 ''')
 print("\n".join(L.eval("PRINTS").values()))

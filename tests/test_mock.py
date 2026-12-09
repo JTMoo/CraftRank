@@ -220,7 +220,8 @@ ASSERT(FindByText(frame, "Sort:") == nil, "old Sort button is gone")
 -- default: profit descending
 NS.RefreshUI()
 local p = visibleRows()
-ASSERT(s.sortKey == "profit" and s.sortDesc == true, "default sort is profit, high to low")
+ASSERT(s.sortKey == "gold" and s.sortDesc == true, "default sort is Gold/day, high to low")
+-- without market data every row has no Gold/day: the order falls back to profit
 for i = 2, #p do ASSERT(p[i - 1].data.profit >= p[i].data.profit, "profit order row " .. i) end
 -- click the Item header: A to Z first
 header("Item"):Click()
@@ -2210,6 +2211,383 @@ local hasOption = FindByText(CraftRankOptionsFrame, "Unlearned: all professions"
 ASSERT(hasOption, "the options page has the scope check")
 """)
 print("ok: bundled tools")
+
+# ---- R8.1 market snapshot: replicate list, chunking, retries, estimate math
+L13 = mockenv.load()
+L13.execute(r"""
+print("=== round 8: market snapshot")
+Fire("ADDON_LOADED", "CraftRank")
+CRAFTRANK_RAISE = true
+-- timers that honour their delay
+local TQ, NOW = {}, 0
+C_Timer.After = function(d, fn) TQ[#TQ + 1] = { t = NOW + d, fn = fn } end
+function Advance(sec)
+  local target = NOW + sec
+  while true do
+    local bi
+    for i, e in ipairs(TQ) do if e.t <= target and (not bi or e.t < TQ[bi].t) then bi = i end end
+    if not bi then break end
+    local e = table.remove(TQ, bi); NOW = math.max(NOW, e.t); e.fn()
+  end
+  NOW = target
+end
+Fire("TRADE_SKILL_SHOW"); Advance(10)
+AuctionHouseFrame = CreateFrame("Frame", "AuctionHouseFrame")
+-- replicate list
+REPL, REPLCALLS, LOADED = {}, 0, false
+local function E(id, count, buyout, owner, hasAll) return { "n", 1, count, 1, true, 1, "", 0, 0, buyout, 0, nil, nil, owner, owner, 0, id, hasAll ~= false } end
+C_AuctionHouse = {
+  ReplicateItems = function() REPLCALLS = REPLCALLS + 1 end,
+  GetNumReplicateItems = function() return #REPL end,
+  GetReplicateItemInfo = function(i)
+    local e = REPL[i]
+    if e.late and not LOADED then return "n", 1, e[3], 1, true, 1, "", 0, 0, e[10], 0, nil, nil, nil, nil, 0, 0, false end
+    return table.unpack(e, 1, 18)
+  end,
+}
+local M = NS.Market
+SlashCmdList.CRAFTRANK("")
+ASSERT(M.Available(), "replicate API found")
+ASSERT(select(1, FindAll(function(f) return f._text == "Scan market" end, CraftRankFrame)[1]) ~= nil, "Scan market button exists")
+local btn = FindAll(function(f) return f._text == "Scan market" end, CraftRankFrame)[1]
+ASSERT(not btn:IsShown(), "hidden while the auction house is closed")
+local out = {}
+local function printed(fn) local b = #PRINTS; fn(); return table.concat(PRINTS, "\n", b + 1) end
+ASSERT(printed(function() M.RequestScan() end):find("Open the auction house first", 1, true) and REPLCALLS == 0, "closed AH: no request")
+Fire("AUCTION_HOUSE_SHOW"); AuctionHouseFrame:Show(); Advance(1)
+ASSERT(btn:IsShown(), "shown while it is open")
+
+-- scan 1: copper bar (3) by A, B, C, plus a late-loading entry; tin bar (4); an item nobody tracks
+REPL = { E(3, 5, 500, "A"), E(3, 5, 400, "B"), E(99999, 1, 10, "Z"), E(3, 5, 450, "B"), E(3, 2, 300, "C"), E(4, 4, 800, "A"),
+         E(3, 1, 100, "D"), E(1, 20, 0, "A") }
+REPL[7].late = true
+M.CHUNK = 3
+SERVERTIME = 1000000
+local text = printed(function()
+  ASSERT(M.RequestScan(), "request accepted")
+  ASSERT(REPLCALLS == 1 and M.Waiting() and btn:GetText() == "Waiting for the AH...", "waiting for the list")
+  ASSERT(printed(function() M.RequestScan() end):find("already running", 1, true), "no second request while waiting")
+  Fire("REPLICATE_ITEM_LIST_UPDATE"); Fire("REPLICATE_ITEM_LIST_UPDATE")
+  Advance(3)   -- the burst settles
+  ASSERT(M.Scanning(), "reading started")
+  ASSERT(btn:GetText():find("Scanning", 1, true) , "progress on the button: " .. btn:GetText())
+  Advance(0.5)
+  LOADED = true -- the client finishes loading the entry before the retry
+  Advance(5)
+end)
+ASSERT(not M.Scanning() and not M.Waiting(), "scan finished")
+local frames = tonumber(text:match("(%d+) frames"))
+ASSERT(frames and frames >= 3, "8 entries at 3 per frame took several frames: " .. text)
+ASSERT(text:find("Market scan done", 1, true) and text:find("0 without seller", 1, true) == nil, "summary printed: " .. text)
+local m = M.Data()
+ASSERT(#m.snaps == 1 and m.last == 1000000, "one snapshot stored")
+local e3 = m.snaps[1].items[3]
+ASSERT(e3[1] == 5 and e3[2] == 18 and e3[3] == 4 and e3[4] == 80, "copper bar: 5 auctions, 18 items, 4 sellers, lowest 80 each: " .. table.concat(e3, ","))
+local e4 = m.snaps[1].items[4]
+ASSERT(e4[1] == 1 and e4[2] == 4 and e4[3] == 1 and e4[4] == 200, "tin bar")
+ASSERT(m.snaps[1].items[99999] == nil, "untracked items are not stored")
+ASSERT(m.snaps[1].items[1][2] == 20 and m.snaps[1].items[1][4] == 0, "an unbuyoutable listing has no lowest price")
+ASSERT(m.snaps[1].items[2][2] == 0 and m.snaps[1].items[2][1] == 0, "tracked but not listed: zeros")
+ASSERT(m.snaps[1].items[3][5] == nil, "the first snapshot has no sales estimate")
+ASSERT(M.Info(3).perDay == nil and M.Info(3).listed == 18 and M.Info(3).scans == 1, "one scan: listed, no sales yet")
+ASSERT(btn:GetText() == "Scan market", "button back to normal")
+
+-- scan 2, 10 hours later: A sold out, B lost a stack, E listed 20 (an increase counts for nothing)
+REPL = { E(3, 5, 400, "B"), E(3, 2, 300, "C"), E(3, 1, 100, "D"), E(3, 20, 2000, "E"), E(4, 4, 800, "A") }
+SERVERTIME = 1000000 + 10 * 3600
+M.RequestScan(); Fire("REPLICATE_ITEM_LIST_UPDATE"); Advance(10)
+local i3 = M.Info(3)
+ASSERT(i3.scans == 2 and math.abs(i3.hours - 10) < 1e-9, "two scans, 10 hours")
+ASSERT(math.abs(i3.perDay - (10 * 0.7 / 10 * 24)) < 1e-9, "sold = (5 + 5) x 0.7 over 10 h = 16.8/day: " .. tostring(i3.perDay))
+ASSERT(i3.listed == 28 and i3.sellers == 4, "listed 28 by 4 sellers")
+ASSERT(M.Info(4).perDay == 0, "nothing disappeared: 0 a day")
+ASSERT(M.Share(i3) == 0.2, "share is 1 / (sellers + 1)")
+
+-- scan 3 two hours later where one seller lists 500 and removes 450 at once: capped at 100
+M.Ingest({ [3] = { n = 1, q = 500, ns = 1, sellers = { Z = 500 } } }, { [3] = true }, SERVERTIME + 7200)
+M.Ingest({ [3] = { n = 1, q = 50, ns = 1, sellers = { Z = 50 } } }, { [3] = true }, SERVERTIME + 14400)
+local snap = m.snaps[#m.snaps]
+ASSERT(snap.items[3][5] == 100 and snap.dt == 2, "one seller counts at most 100 per interval: " .. tostring(snap.items[3][5]))
+-- a gap over 48 hours and one under an hour give no estimate
+M.Ingest({ [3] = { n = 1, q = 10, ns = 1, sellers = { Z = 10 } } }, { [3] = true }, SERVERTIME + 14400 + 49 * 3600)
+ASSERT(m.snaps[#m.snaps].items[3][5] == nil and m.snaps[#m.snaps].dt == nil, "49 hours apart: no drop used")
+M.Ingest({ [3] = { n = 1, q = 1, ns = 1, sellers = { Z = 1 } } }, { [3] = true }, SERVERTIME + 14400 + 49 * 3600 + 1800)
+ASSERT(m.snaps[#m.snaps].items[3][5] == nil, "30 minutes apart: too close")
+-- an item that was not tracked in the previous snapshot has no drop either
+M.Ingest({ [3] = { n = 1, q = 1, ns = 1, sellers = { Z = 1 } }, [8] = { n = 1, q = 9, ns = 1, sellers = { Y = 9 } } }, { [3] = true, [8] = true }, SERVERTIME + 14400 + 50 * 3600 + 7200)
+M.Ingest({ [3] = {n=1,q=1,ns=1,sellers={Z=1}} }, { [3] = true, [8] = true }, SERVERTIME + 14400 + 50 * 3600 + 14400)
+ASSERT(m.snaps[#m.snaps].items[8][5] == 9, "an item tracked from the last scan on: a drop of 9")
+-- history is trimmed
+for i = 1, 20 do M.Ingest({}, { [3] = true }, SERVERTIME + 1000000 + i * 7200) end
+ASSERT(#m.snaps == M.MAX_SNAPS, "only the last " .. M.MAX_SNAPS .. " snapshots are kept")
+ASSERT(M.Info(3) ~= nil, "items stay known")
+
+-- failure paths
+M.Clear(); REPL = {}
+Fire("AUCTION_HOUSE_SHOW"); AuctionHouseFrame:Show()
+M.RequestScan(); Fire("REPLICATE_ITEM_LIST_UPDATE")
+ASSERT(printed(function() Advance(3) end):find("empty list", 1, true), "an empty list is reported")
+M.RequestScan()
+ASSERT(printed(function() Advance(31) end):find("did not answer", 1, true) and not M.Waiting(), "no answer within the timeout")
+C_AuctionHouse.ReplicateItems = function() error("throttled") end
+ASSERT(printed(function() M.RequestScan() end):find("refused", 1, true) and not M.Waiting(), "a failing ReplicateItems is handled")
+C_AuctionHouse.ReplicateItems = function() REPLCALLS = REPLCALLS + 1 end
+REPL = { E(555, 1, 1, "A") }
+M.RequestScan(); Fire("REPLICATE_ITEM_LIST_UPDATE")
+ASSERT(printed(function() Advance(10) end):find("none of the items", 1, true), "a list without tracked items is not stored")
+ASSERT(#M.Data().snaps == 0, "nothing stored")
+-- the AH closing stops a running read
+REPL = {}
+for i = 1, 20 do REPL[i] = E(3, 1, 10, "S" .. i) end
+ASSERT(M.StartAggregation("test"), "reading started by hand")
+ASSERT(M.Scanning(), "running")
+AuctionHouseFrame:Hide(); Fire("AUCTION_HOUSE_CLOSED")
+ASSERT(not M.Scanning() and #M.Data().snaps == 0, "closing the AH stops the read")
+Advance(10)
+-- another addon's scan is picked up, but not twice in a short time
+AuctionHouseFrame:Show(); Fire("AUCTION_HOUSE_SHOW")
+Fire("REPLICATE_ITEM_LIST_UPDATE"); Advance(3); Advance(3)
+ASSERT(#M.Data().snaps == 1, "a passive scan while the AH is open is read")
+Fire("REPLICATE_ITEM_LIST_UPDATE"); Advance(3); Advance(3)
+ASSERT(#M.Data().snaps == 1, "a second one right after is ignored")
+AuctionHouseFrame:Hide(); Fire("AUCTION_HOUSE_CLOSED")
+SERVERTIME = SERVERTIME + 5000
+Fire("REPLICATE_ITEM_LIST_UPDATE"); Advance(3); Advance(3)
+ASSERT(#M.Data().snaps == 1, "nothing is read with the AH closed")
+-- browse results: searched items
+AuctionHouseFrame:Show(); Fire("AUCTION_HOUSE_SHOW")
+C_AuctionHouse.GetBrowseResults = function() return { { itemKey = { itemID = 4 }, totalQuantity = 77, minPrice = 5 }, { itemKey = { itemID = 555 }, totalQuantity = 3, minPrice = 1 } } end
+Fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED"); Advance(2)
+ASSERT(M.Data().browse[4].q == 77 and M.Data().browse[555] == nil, "browse quantity kept for tracked items only")
+ASSERT(M.Info(4).listed == 77 and M.Info(4).browse, "and it is newer than the snapshot")
+Fire("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", {}); Advance(2)
+C_AuctionHouse.GetBrowseResults = function() error("boom") end
+Fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED"); Advance(2)
+""")
+print("ok: market snapshot")
+
+# ---- R8.2 mail: sold and expired auctions, de-duplicated
+L14 = mockenv.load()
+L14.execute(r"""
+print("=== round 8: mail")
+Fire("ADDON_LOADED", "CraftRank")
+CRAFTRANK_RAISE = true
+Fire("TRADE_SKILL_SHOW"); RunTimers()
+local M = NS.Market
+ASSERT(not M.MailFormats(), "no subject formats: mail is not read")
+ASSERT(M.SubjectPattern("Auction expired: %s") == "^Auction expired: .+$", "plain format")
+ASSERT(M.SubjectPattern("Auktion %2$s abgelaufen: %1$s") == "^Auktion .+ abgelaufen: .+$", "positional format of another language")
+ASSERT(("Gewonnen (50%) x"):match(M.SubjectPattern("Gewonnen (50%%) %s")), "a subject with magic characters matches")
+AUCTION_SOLD_MAIL_SUBJECT = "Auction successful: %s"
+AUCTION_EXPIRED_MAIL_SUBJECT = "Auction expired: %s"
+MAIL = {
+  { subject = "Auction successful: Copper Bar", money = 500, days = 30, inv = { "seller", "Copper Bar", "Bob", 500, 0, 0, 0, 0, 0, 0, 3 } },
+  { subject = "Auction expired: Copper Bar", days = 28.9, qty = 5, link = "item:3" },
+  { subject = "Auction expired: Tin Bar", days = 20, qty = 2, link = "item:4" },
+  { subject = "Auction successful: Unknown Thing", money = 5, days = 30, inv = { "seller", "Unknown Thing", "Bob", 5, 0, 0, 0, 0, 0, 0, 1 } },
+  { subject = "Hello", money = 0, days = 30 },
+}
+function GetInboxNumItems() return #MAIL, #MAIL end
+function GetInboxHeaderInfo(i) local x = MAIL[i]; return 1, 1, "Auction House", x.subject, x.money or 0, 0, x.days, x.qty and 1 or nil, false, false, false, false, false, x.qty, x.link end
+function GetInboxInvoiceInfo(i) local x = MAIL[i]; if x.inv then return table.unpack(x.inv, 1, 11) end end
+SERVERTIME = 5000000
+Fire("MAIL_SHOW"); RunTimers()
+local s3, s4 = M.Data().sales[3], M.Data().sales[4]
+ASSERT(s3 and s3.sold == 3 and s3.expired == 5, "copper bar: 3 sold, 5 expired")
+ASSERT(s4 and s4.sold == 0 and s4.expired == 2, "tin bar: 2 expired")
+ASSERT(M.mailStats.unresolved == 1, "an invoice for an item CraftRank does not track is counted as unresolved")
+ASSERT(s3.by.Jon.sold == 3 and s3.by.Jon.expired == 5, "kept per character")
+ASSERT(M.SoldText(M.Sold(3)) == "You sold 3 of 8 (5 expired)", M.SoldText(M.Sold(3)))
+-- the mailbox is read over and over: nothing is counted twice, even as the days left tick down
+for i = 1, 3 do Fire("MAIL_INBOX_UPDATE"); RunTimers() end
+local function tick(sec) SERVERTIME = SERVERTIME + sec; for _, x in ipairs(MAIL) do x.days = x.days - sec / 86400 end end
+tick(7200)
+Fire("MAIL_INBOX_UPDATE"); RunTimers()
+ASSERT(M.Data().sales[3].sold == 3 and M.Data().sales[3].expired == 5 and M.Data().sales[4].expired == 2, "no double counting")
+-- a new identical sale (expires later) is a new mail; two in one pass are two
+tick(7200)
+table.insert(MAIL, { subject = "Auction successful: Copper Bar", money = 500, days = 30, inv = { "seller", "Copper Bar", "Bob", 500, 0, 0, 0, 0, 0, 0, 3 } })
+table.insert(MAIL, { subject = "Auction successful: Copper Bar", money = 500, days = 30, inv = { "seller", "Copper Bar", "Bob", 500, 0, 0, 0, 0, 0, 0, 3 } })
+Fire("MAIL_INBOX_UPDATE"); RunTimers()
+ASSERT(M.Data().sales[3].sold == 9, "two new sales counted once each: " .. M.Data().sales[3].sold)
+-- mail only counts while the mailbox is open
+Fire("MAIL_CLOSED")
+table.insert(MAIL, { subject = "Auction expired: Copper Bar", days = 25, qty = 7, link = "item:3" })
+Fire("MAIL_INBOX_UPDATE"); RunTimers()
+ASSERT(M.Data().sales[3].expired == 5, "closed mailbox: not read")
+Fire("MAIL_SHOW"); RunTimers()
+ASSERT(M.Data().sales[3].expired == 12, "read when it opens")
+-- sell-through marker
+local sales = M.Sold(3)
+ASSERT(sales.sold == 9 and sales.expired == 12 and sales.attempts == 21, "pooled counts")
+-- old expiry records go away
+SERVERTIME = SERVERTIME + 40 * 86400
+MAIL = {}
+Fire("MAIL_INBOX_UPDATE"); RunTimers()
+ASSERT(next(M.Data().mails) == nil, "records of vanished mails are dropped")
+-- API failures
+function GetInboxHeaderInfo() error("boom") end
+Fire("MAIL_INBOX_UPDATE"); RunTimers()
+GetInboxHeaderInfo = nil
+Fire("MAIL_INBOX_UPDATE"); RunTimers()
+ASSERT(true, "missing mail API: nothing happens")
+""")
+print("ok: market mail")
+
+# ---- R8.3 ranking, Gold/day, filter, tooltips, shopping list, selftest, migration
+L15 = mockenv.load()
+L15.execute(r"""
+print("=== round 8: ranking")
+Fire("ADDON_LOADED", "CraftRank")
+CRAFTRANK_RAISE = true
+local s = NS.db.settings
+s.mode = "crafts"; s.hideRare = false; s.onlyProfitable = false; s.includeUnlearned = false; s.profFilter = ""
+Fire("TRADE_SKILL_SHOW"); RunTimers()
+local M = NS.Market
+local function rowFor(id) for _, r in ipairs((NS.Rank())) do if r.recipeID == id then return r end end end
+-- no data: everything is "?", ordered by profit
+local r101 = rowFor(101)
+ASSERT(r101.market == nil and r101.goldDay == nil and not r101.flooded, "no data: no market fields")
+SlashCmdList.CRAFTRANK(""); NS.RefreshUI()
+local function cells(id)
+  for _, f in ipairs(FindAll(function(x) return x.cells ~= nil and x.data ~= nil end, CraftRankFrame)) do
+    if f.data.recipeID == id then return f end
+  end
+end
+local function plain(t) return (t:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
+ASSERT(plain(cells(101).cells.market:GetText()) == "?" and plain(cells(101).cells.gold:GetText()) == "?", "? without data")
+cells(101)._scripts.OnEnter(cells(101))
+ASSERT(table.concat(TIPLINES, "\n"):find("No market data yet", 1, true), "tooltip says to scan")
+-- two scans: copper bar (101 makes 3) sells well, tin bar (102 makes 4) never sells, bronze (103 makes 5) unknown
+SERVERTIME = 1000000
+M.Ingest({ [3] = { n = 4, q = 40, ns = 3, low = 90, sellers = { A = 20, B = 10, C = 10 } }, [4] = { n = 1, q = 30, ns = 1, low = 190, sellers = { A = 30 } } }, { [3] = true, [4] = true }, 1000000)
+M.Ingest({ [3] = { n = 3, q = 30, ns = 3, low = 95, sellers = { A = 10, B = 10, C = 10 } }, [4] = { n = 1, q = 30, ns = 1, low = 190, sellers = { A = 30 } } }, { [3] = true, [4] = true }, 1000000 + 24 * 3600)
+local i3 = M.Info(3)
+ASSERT(math.abs(i3.perDay - 10 * 0.7) < 1e-9, "10 sold in a day, x0.7: " .. i3.perDay)
+r101 = rowFor(101)
+local per = r101.profit / r101.yield
+ASSERT(math.abs(r101.goldDay - per * 7 * 0.25) < 1e-6, "gold/day = profit x sales/day x share (1 of 3 sellers + you): " .. tostring(r101.goldDay))
+local r102 = rowFor(102)
+ASSERT(r102.perDay == 0 and r102.goldDay == 0 and r102.flooded and r102.lowVolume, "never sells: flooded and low volume")
+ASSERT(rowFor(103).goldDay == nil, "no data for bronze bars")
+NS.RefreshUI()
+local c101, c102, c103 = cells(101), cells(102), cells(103)
+ASSERT(plain(c101.cells.market:GetText()) == "30 \194\183 7/d" and c101.cells.market:GetText():find("ffffff", 1, true), "market cell: listed and sales per day: " .. c101.cells.market:GetText())
+ASSERT(c102.cells.market:GetText():find("ff8040", 1, true), "orange when flooded or under 1 a day")
+ASSERT(plain(c103.cells.market:GetText()) == "?", "unknown stays ?")
+ASSERT(plain(c101.cells.gold:GetText()) ~= "?", "gold cell filled")
+-- order: rows with data first (by gold/day), rows without after (by profit)
+local rows = NS.Rank()
+local lastData = 0
+for i, r in ipairs(rows) do if r.goldDay then lastData = i end end
+ASSERT(lastData >= 2, "rows with data exist")
+for i = 1, lastData do ASSERT(rows[i].goldDay ~= nil, "row " .. i .. " has data") end
+for i = 2, lastData do ASSERT(rows[i - 1].goldDay >= rows[i].goldDay, "gold/day order") end
+for i = lastData + 2, #rows do ASSERT(rows[i - 1].profit >= rows[i].profit, "profit order for rows without data") end
+-- ascending: unknown still last
+s.sortKey, s.sortDesc = "gold", false
+rows = NS.Rank()
+ASSERT(rows[#rows].goldDay == nil and rows[1].goldDay ~= nil, "unknown last when ascending")
+s.sortKey, s.sortDesc = "market", true
+rows = NS.Rank()
+ASSERT(rows[1].perDay ~= nil and rows[#rows].perDay == nil, "sort by Market uses sales per day")
+s.sortKey, s.sortDesc = "gold", true
+-- tooltip
+c101._scripts.OnEnter(c101)
+local tip = table.concat(TIPLINES, "\n")
+ASSERT(tip:find("Market | 30 listed in 3 auctions by 3 sellers", 1, true), "tooltip: listed: " .. tip)
+ASSERT(tip:find("~7/day (2 scans, 24 h)", 1, true), "tooltip: estimate with scans and hours")
+ASSERT(tip:find("Gold/day = profit per item x sales per day x your share", 1, true) and tip:find("25%", 1, true), "tooltip documents the formula")
+c102._scripts.OnEnter(c102)
+tip = table.concat(TIPLINES, "\n")
+ASSERT(tip:find("Flooded", 1, true), "flooded note")
+-- own sell-through
+M.Data().sales[3] = { sold = 1, expired = 9, by = { Jon = { sold = 1, expired = 9 } } }
+M.Ingest({ [3] = { n = 3, q = 30, ns = 3, low = 95, sellers = { A = 10, B = 10, C = 10 } }, [4] = { n = 1, q = 30, ns = 1, low = 190, sellers = { A = 30 } } }, { [3] = true, [4] = true }, 1000000 + 48 * 3600)
+r101 = rowFor(101)
+ASSERT(r101.poorSell and math.abs(r101.goldDay - (r101.profit / r101.yield) * r101.perDay * 0.25 * (0.1 / 0.3)) < 1e-6, "sell-through under 30% lowers the estimate")
+NS.RefreshUI(); c101 = cells(101)
+ASSERT(c101.cells.gold:GetText():find("|cffff4040!|r", 1, true), "red marker")
+c101._scripts.OnEnter(c101)
+ASSERT(table.concat(TIPLINES, "\n"):find("You sold 1 of 10 (9 expired)", 1, true), "tooltip: own sell-through")
+M.Data().sales[3] = { sold = 1, expired = 3, by = {} }
+ASSERT(not rowFor(101).poorSell, "under 5 attempts: no penalty")
+M.Data().sales[3] = nil
+-- Hide low volume
+local base = #NS.Rank()
+s.hideLowVolume = true; s.minPerDay = 1
+local r, skipped, hidden, missing, quiet = NS.Rank()
+ASSERT(quiet >= 1 and #r == base - quiet, "low volume hidden: " .. quiet)
+for _, row in ipairs(r) do ASSERT(row.perDay == nil or row.perDay >= 1, "only volumes at or above the limit remain") end
+ASSERT(rowFor(103) ~= nil, "unknown volume is not hidden")
+NS.RefreshUI()
+ASSERT(FindByText(CraftRankFrame, "low volume") ~= nil, "status or label mentions low volume")
+ASSERT(FindByText(CraftRankFrame, "Hide low volume (under 1/day)") ~= nil, "checkbox label shows the limit")
+s.minPerDay = 100
+r, skipped, hidden, missing, quiet = NS.Rank()
+ASSERT(rowFor(101) == nil, "a higher limit hides copper bars too")
+s.hideLowVolume = false; s.minPerDay = 1
+-- shopping list
+local row = rowFor(101)
+local list = NS.ShoppingList(row, 20)
+ASSERT(list.market and list.market.warn and list.market.text:find("Market takes about 0.9 per day for you, you plan 20", 1, true), "plan above two days of your share warns: " .. tostring(list.market and list.market.text))
+local list1 = NS.ShoppingList(row, 1)
+ASSERT(list1.market and not list1.market.warn, "a small plan does not")
+NS.ShowShoppingList(row, CraftRankFrame)
+ASSERT(CraftRankShopFrame.tMarketNote:GetText() ~= "" and CraftRankShopFrame.tMarket:GetText():find("listed", 1, true), "panel shows it")
+local before = #PRINTS
+NS.PrintShoppingList(list)
+ASSERT(table.concat(PRINTS, "\n", before + 1):find("Market: 30 listed", 1, true), "chat list has the market line")
+-- item tooltip
+NS.db.settings.tooltipLines = true
+TIPOWNER = nil; TIPLINES = {}; NS.InvalidateTipCache(); POSTCALLS[0](GameTooltip, { id = 3 })
+ASSERT(table.concat(TIPLINES, "\n"):find("Market: 30 listed, ~3.5/day (3 scans)", 1, true), "item tooltip market line: " .. table.concat(TIPLINES, "|"))
+-- selftest and debug
+AUCTION_SOLD_MAIL_SUBJECT = "x %s"; AUCTION_EXPIRED_MAIL_SUBJECT = "y %s"
+C_AuctionHouse = { ReplicateItems = function() end, GetNumReplicateItems = function() return 0 end, GetReplicateItemInfo = function() end }
+local found = {}
+for _, l in ipairs(NS.SelfTest()) do found[#found + 1] = l end
+local all = table.concat(found, "\n")
+ASSERT(all:find("PASS: market scan: C_AuctionHouse.ReplicateItems", 1, true), "selftest: replicate API")
+ASSERT(all:find("PASS: market data: 3 scans", 1, true), "selftest: stored scans: " .. all)
+ASSERT(all:find("PASS: mail: auction mail subject formats known", 1, true), "selftest: mail formats")
+C_AuctionHouse = nil; AUCTION_SOLD_MAIL_SUBJECT = nil
+found = table.concat(NS.SelfTest(), "\n")
+ASSERT(found:find("SKIP: market scan: the replicate functions are missing", 1, true) and found:find("SKIP: mail: AUCTION_SOLD_MAIL_SUBJECT", 1, true), "selftest skips what is missing")
+local b = #PRINTS
+SlashCmdList.CRAFTRANK("debug"); SlashCmdList.CRAFTRANK("market"); SlashCmdList.CRAFTRANK("scanmarket")
+local out = table.concat(PRINTS, "\n", b + 1)
+ASSERT(out:find("C_AuctionHouse.ReplicateItems: ", 1, true) and out:find("Market data: 3 scans", 1, true), "debug and /crank market")
+SlashCmdList.CRAFTRANK("scanmarket clear")
+ASSERT(#M.Data().snaps == 0, "scanmarket clear forgets the realm's data")
+ASSERT(FindByText(CraftRankOptionsFrame, "Hide low volume items") ~= nil and FindByText(CraftRankOptionsFrame, "Low volume means fewer sales a day than") ~= nil, "options page has both")
+""")
+print("ok: market ranking")
+
+# migration of the default sort and old saved data
+L16 = mockenv.load()
+L16.execute(r"""
+CraftRankDB = { settings = { sortKey = "profit", sortDesc = true } }
+Fire("ADDON_LOADED", "CraftRank")
+ASSERT(NS.db.settings.sortKey == "gold" and NS.db.marketSortDone == true, "the old default sort moves to Gold/day")
+NS.db.settings.sortKey = "profit"
+NS.db.market = nil
+Fire("ADDON_LOADED", "CraftRank")
+ASSERT(NS.Market.Info(3) == nil and type(NS.db.market) == "table", "a missing market table is created")
+ASSERT(NS.db.settings.sortKey == "profit", "a later explicit choice stays")
+""")
+L17 = mockenv.load()
+L17.execute(r"""
+CraftRankDB = { settings = { sortKey = "seen" }, marketSortDone = true, market = { Realm = { snaps = "bad", sellers = 5, sales = { [3] = "x" }, mails = { a = 1 } } } }
+Fire("ADDON_LOADED", "CraftRank")
+ASSERT(NS.db.settings.sortKey == "gold", "the Seen sort key moves to Gold/day")
+ASSERT(NS.db.settings.sortKey == "gold" and NS.db.settings.minPerDay == 1 and NS.db.settings.hideLowVolume == false, "new defaults")
+ASSERT(NS.Market.Info(3) == nil and NS.Market.Sold(3) == nil, "damaged market data is repaired and ignored")
+NS.Market.ProcessMail()
+NS.Market.Stats()
+ASSERT(NS.Rank ~= nil, "still works")
+""")
+print("ok: market migration")
 
 # ---- R5.1 bug hunt: old saved variables and an empty one, every slash command, event and script once
 RUN_EVERYTHING = r"""

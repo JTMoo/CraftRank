@@ -3,13 +3,15 @@ local _, ns = ...
 local ROWS, ROW_H = 18, 20
 local COLS = {
   { key = "rank",   title = "#",          w = 30,  justify = "RIGHT" },
-  { key = "item",   title = "Item",       w = 216, justify = "LEFT" },
-  { key = "prof",   title = "Profession", w = 100, justify = "LEFT" },
-  { key = "cost",   title = "Cost",       w = 100, justify = "RIGHT" },
-  { key = "sell",   title = "Sells for",  w = 100, justify = "RIGHT" },
-  { key = "seen",   title = "Seen",       w = 44,  justify = "RIGHT" },
-  { key = "profit", title = "Profit",     w = 100, justify = "RIGHT" },
-  { key = "margin", title = "Margin",     w = 60,  justify = "RIGHT" },
+  { key = "item",   title = "Item",       w = 190, justify = "LEFT" },
+  { key = "prof",   title = "Profession", w = 90,  justify = "LEFT" },
+  { key = "cost",   title = "Cost",       w = 84,  justify = "RIGHT" },
+  { key = "sell",   title = "Sells for",  w = 84,  justify = "RIGHT" },
+  { key = "seen",   title = "Seen",       w = 40,  justify = "RIGHT" },
+  { key = "market", title = "Market",     w = 84,  justify = "RIGHT" },
+  { key = "gold",   title = "Gold/day",   w = 88,  justify = "RIGHT" },
+  { key = "profit", title = "Profit",     w = 88,  justify = "RIGHT" },
+  { key = "margin", title = "Margin",     w = 50,  justify = "RIGHT" },
 }
 
 local frame, rowFrames, data, offset, statusText = nil, {}, {}, 0, nil
@@ -28,6 +30,61 @@ local function seenText(d)
   if d.seen == nil then return "|cff808080-|r" end
   local color = d.seen < (ns.db.settings.minSeen or 5) and "|cffff8040" or "|cffffffff"
   return color .. fmtCount(d.seen) .. "|r" .. (d.risky and " |cffff9933?|r" or "")
+end
+
+-- "Market" cell: listed quantity and estimated sales per day ("40 · 4/d"). Orange when under 1 a day or flooded
+-- (more listed than a week of sales). "?" without any data.
+local function marketText(d)
+  local mi = d.market
+  if not mi then return "|cff808080?|r" end
+  local listed = fmtCount(mi.listed)
+  if not d.perDay then return "|cffb0b0b0" .. listed .. " \194\183 ?/d|r" end
+  local color = (d.perDay < 1 or d.flooded) and "|cffff8040" or "|cffffffff"
+  return ("%s%s \194\183 %s/d|r"):format(color, listed, ns.Market.Rate(d.perDay))
+end
+
+-- "Gold/day" cell: estimated gold a day. A red ! marks a poor own sell-through (the estimate is lowered).
+local function goldText(d)
+  if not d.goldDay then return "|cff808080?|r" end
+  return ns.Money(d.goldDay) .. (d.poorSell and " |cffff4040!|r" or "")
+end
+
+-- Market lines of the row tooltip: what is listed, the sales estimate and how it was made, your sell-through.
+local function addMarketLines(d)
+  local mi = d.market
+  if not mi then
+    GameTooltip:AddLine("No market data yet. Open the auction house and click Scan market.", 0.7, 0.7, 0.7, true)
+    if d.seen ~= nil then GameTooltip:AddLine("Until then only the Seen count tells how common the item is.", 0.7, 0.7, 0.7, true) end
+    return
+  end
+  local head = ("%d listed"):format(mi.listed)
+  if mi.auctions then head = head .. (" in %d auctions by %d sellers"):format(mi.auctions, mi.sellers or 0) end
+  GameTooltip:AddDoubleLine("Market", head, 1, 0.82, 0, 1, 1, 1)
+  if mi.low then GameTooltip:AddDoubleLine("Lowest buyout (each)", ns.Money(mi.low), 1, 0.82, 0, 1, 1, 1) end
+  if d.perDay then
+    GameTooltip:AddDoubleLine("Estimated sales", ("~%s/day (%d scans, %d h)"):format(ns.Market.Rate(d.perDay), mi.scans, math.floor(mi.hours + 0.5)),
+      1, 0.82, 0, 1, 1, 1)
+    if d.flooded then
+      GameTooltip:AddLine(("Flooded: %d listed is about %d days of sales."):format(mi.listed, math.floor(mi.listed / math.max(d.perDay, 0.01) + 0.5)), 1, 0.5, 0.25, true)
+    elseif d.perDay < 1 then
+      GameTooltip:AddLine("Slow seller: under 1 a day.", 1, 0.5, 0.25, true)
+    end
+    GameTooltip:AddLine(("Gold/day = profit per item x sales per day x your share (1 of %d sellers plus you = %d%%)."):format(
+      mi.sellers or 0, math.floor(d.share * 100 + 0.5)), 0.7, 0.7, 0.7, true)
+  elseif mi.scans > 0 then
+    GameTooltip:AddLine("No sales estimate yet: needs a second scan 1 to 48 hours after the first.", 0.7, 0.7, 0.7, true)
+  else
+    GameTooltip:AddLine("Quantity from a search you made; no scan yet, so no sales estimate.", 0.7, 0.7, 0.7, true)
+  end
+  GameTooltip:AddDoubleLine("Last seen", ns.Market.Age(mi), 1, 0.82, 0, 0.7, 0.7, 0.7)
+  if d.sales then
+    local text = ns.Market.SoldText(d.sales)
+    if d.poorSell then
+      GameTooltip:AddLine(text .. ": under 30%, so the gold estimate is lowered.", 1, 0.25, 0.25, true)
+    else
+      GameTooltip:AddLine(text .. ".", 0.7, 0.9, 1, true)
+    end
+  end
 end
 
 -- Tooltip line about how reliable the AH price is.
@@ -92,6 +149,7 @@ local function showFlipTooltip(row, d)
   GameTooltip:AddDoubleLine("Vendor price (each)", ns.Money(d.costTotal), 1, 0.82, 0, 1, 1, 1)
   GameTooltip:AddDoubleLine("AH price after 5% cut", ns.Money(d.net), 1, 0.82, 0, 1, 1, 1)
   addSeenLine(d)
+  addMarketLines(d)
   GameTooltip:AddDoubleLine("Profit per item", ns.Money(d.profit), 1, 0.82, 0, 1, 1, 1)
   GameTooltip:AddLine(ns.BuyHint(d), 1, 1, 0.6, true)
   GameTooltip:AddLine("Check AH volume before buying many: a high price may sell slowly.", 0.5, 0.5, 0.5, true)
@@ -156,6 +214,7 @@ local function showRowTooltip(row)
   GameTooltip:AddDoubleLine(d.via == "AH" and "Sells for (after 5% AH cut)" or "Sells to vendor for",
     ns.Money(d.net), 1, 0.82, 0, 1, 1, 1)
   addSeenLine(d)
+  addMarketLines(d)
   GameTooltip:AddDoubleLine("Profit per craft", ns.Money(d.profit), 1, 0.82, 0, 1, 1, 1)
   GameTooltip:AddLine("Right-click: shopping list.", 0.4, 1, 0.4)
   GameTooltip:AddLine("Shift-click to link the item.", 0.5, 0.5, 0.5)
@@ -186,6 +245,8 @@ local function render()
       row.cells.cost:SetText(ns.Money(d.costTotal))
       row.cells.sell:SetText(ns.Money(d.net) .. (d.via == "Vendor" and " |cffffd100V|r" or ""))
       row.cells.seen:SetText(seenText(d))
+      row.cells.market:SetText(marketText(d))
+      row.cells.gold:SetText(goldText(d))
       row.cells.profit:SetText(ns.Money(d.profit))
       local m = math.floor(d.margin * 100 + 0.5)
       row.cells.margin:SetText((m >= 0 and "|cff40ff40" or "|cffff4040") .. m .. "%|r")
@@ -326,7 +387,7 @@ local function checklist(flips)
 end
 
 -- Step checklist for an empty list. Returns the text.
-local function onboardingText(flips, raw, skipped, hidden, missing)
+local function onboardingText(flips, raw, skipped, hidden, missing, quiet)
   local steps, allDone = checklist(flips)
   local lines = {}
   if not allDone then lines[#lines + 1] = "|cffffd100Getting started|r" end
@@ -340,6 +401,7 @@ local function onboardingText(flips, raw, skipped, hidden, missing)
     elseif (missing or 0) > 0 then
       why = ("No craft can be made from your bags and bank (%d need more materials). Untick Mats in bags to see them."):format(missing)
     elseif hidden > 0 then why = ("%d hidden as rarely seen. Untick Hide rarely seen to show them."):format(hidden)
+    elseif (quiet or 0) > 0 then why = ("%d hidden for low volume. Untick Hide low volume to show them."):format(quiet)
     elseif ns.db.settings.onlyProfitable then why = "Nothing profitable right now. Untick Only profitable to see everything."
     else why = "Nothing to show yet." end
     lines[#lines + 1] = ""
@@ -401,15 +463,27 @@ local function sortBy(key)
   ns.Refilter()
 end
 
+-- The Scan market button follows the auction house window and the scan state.
+function ns.MarketChanged()
+  local b = frame and frame.scanBtn
+  if not b then return end
+  local busy = ns.Market.Scanning() or ns.Market.Waiting()
+  b:SetText(ns.Market.ButtonText())
+  b:SetShown(ns.AH.IsOpen() or busy)
+  if busy then b:Disable() else b:Enable() end
+end
+
 -- Full refresh: ranks again (fresh prices unless keepPrices), then redraws.
 function ns.RefreshUI(keepPrices)
   if ns.InvalidateTipCache then ns.InvalidateTipCache() end
   if not frame or not frame:IsShown() then cache = nil; return end
   keepPrices = keepPrices and ns.Prices.CacheAge() < 60
   local flips = ns.db.settings.mode == "flips"
-  local rows, skipped, hidden, missing
-  if flips then rows, skipped, hidden = ns.RankFlips(nil, keepPrices) else rows, skipped, hidden, missing = ns.Rank(keepPrices) end
-  cache = { flips = flips, rows = rows, skipped = skipped, hidden = hidden, missing = missing or 0, sortSig = sortSig() }
+  local rows, skipped, hidden, missing, quiet
+  if flips then rows, skipped, hidden, quiet = ns.RankFlips(nil, keepPrices) else rows, skipped, hidden, missing, quiet = ns.Rank(keepPrices) end
+  ns.MarketChanged()
+  cache = { flips = flips, rows = rows, skipped = skipped, hidden = hidden, missing = missing or 0, quiet = quiet or 0,
+            sortSig = sortSig() }
   refilter()
   updateHelpStrip() -- only here: search and sort changes do not need the checklist again
 end
@@ -426,7 +500,7 @@ end
 function refilter()
   local s = ns.db.settings
   for _, cb in ipairs(checks) do cb:SetChecked(s[cb.key] and true or false) end
-  local flips, skipped, hidden, missing = cache.flips, cache.skipped, cache.hidden, cache.missing
+  local flips, skipped, hidden, missing, quiet = cache.flips, cache.skipped, cache.hidden, cache.missing, cache.quiet or 0
   if cache.sortSig ~= sortSig() then
     ns.SortRows(cache.rows)
     cache.sortSig = sortSig()
@@ -442,6 +516,9 @@ function refilter()
   if frame.rareLabel then
     frame.rareLabel:SetText(("Hide rarely seen (under %d)"):format(s.minSeen or 5))
   end
+  if frame.volumeLabel then
+    frame.volumeLabel:SetText(("Hide low volume (under %s/day)"):format(ns.Market.Rate(s.minPerDay or 1)))
+  end
   offset = math.max(0, math.min(offset, #data - ROWS))
   if scroll and FauxScrollFrame_Update then
     FauxScrollFrame_Update(scroll, #data, ROWS, ROW_H)
@@ -455,7 +532,7 @@ function refilter()
   render()
   if not flips then ns.UpdateShoppingList(data) end
   if #data == 0 then
-    emptyText:SetText(onboardingText(flips, raw, skipped, hidden, missing))
+    emptyText:SetText(onboardingText(flips, raw, skipped, hidden, missing, quiet))
     emptyText:Show()
     statusText:SetText(flips and "No vendor flips to show." or "No crafts to show.")
     return
@@ -470,6 +547,11 @@ function refilter()
   end
   if skipped > 0 then parts[#parts + 1] = ("%d skipped (no price)"):format(skipped) end
   if hidden > 0 then parts[#parts + 1] = ("%d hidden (rarely seen)"):format(hidden) end
+  if quiet > 0 then parts[#parts + 1] = ("%d hidden (low volume)"):format(quiet) end
+  do
+    local st = ns.Market.Stats()
+    parts[#parts + 1] = st.last and ("market scan " .. ns.FormatAge(ns.Now() - st.last)) or "no market scan"
+  end
   if missing > 0 then parts[#parts + 1] = ("%d need more materials"):format(missing) end
   if ns.lastScan and not flips then parts[#parts + 1] = "last scan " .. ns.lastScan end
   if flips then
@@ -637,6 +719,7 @@ function build()
   frame.rareLabel = makeCheck(frame, "", "hideRare", 380).label
   craftOnly[#craftOnly + 1] = makeCheck(frame, "Use alts' recipes", "useAlts", 385, -54)
   craftOnly[#craftOnly + 1] = makeCheck(frame, "Mats in bags", "matsInBags", 520, -54)
+  frame.volumeLabel = makeCheck(frame, "", "hideLowVolume", 640, -54).label
 
   local modeBtn = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
   modeBtn:SetSize(140, 22)
@@ -760,8 +843,23 @@ function build()
 
   statusText = frame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
   statusText:SetPoint("BOTTOMLEFT", 14, 10)
-  statusText:SetPoint("BOTTOMRIGHT", -14, 10)
+  statusText:SetPoint("BOTTOMRIGHT", -130, 10)
   statusText:SetJustifyH("LEFT")
+
+  -- Scan market: only while the auction house is open, and only by clicking it.
+  local scanBtn = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+  scanBtn:SetSize(112, 20)
+  scanBtn:SetPoint("BOTTOMRIGHT", -12, 6)
+  scanBtn:SetText("Scan market")
+  ns.OnScript(scanBtn, "OnClick", function() ns.Market.RequestScan() end)
+  ns.OnScript(scanBtn, "OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_TOP")
+    GameTooltip:AddLine("Reads the whole auction house list once to see how much of each item is listed and how it sells between scans.", 1, 1, 1, true)
+    if not ns.Market.Available() then GameTooltip:AddLine("This client has no full scan.", 1, 0.5, 0.25) end
+    GameTooltip:Show()
+  end)
+  ns.OnScript(scanBtn, "OnLeave", function() GameTooltip:Hide() end)
+  frame.scanBtn = scanBtn
 
   -- Item names load lazily; redraw once they arrive.
   local redraw = ns.Debounce(0.3, function() if frame:IsShown() then render() end end, "item info redraw")
