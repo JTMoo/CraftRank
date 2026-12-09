@@ -79,6 +79,31 @@ s.matsInBags = false
 if not CraftRankFrame then NS.ToggleUI() end
 CraftRankFrame:Show()
 line("RefreshUI (crafts)", ms(function() NS.RefreshUI() end, 3))
+-- every bundled recipe of every profession ranked next to the scanned ones (the 0.13.0 default).
+-- Best of several runs after a full GC, so the numbers show the work and not the collector.
+local function best(fn, reps)
+  local b = math.huge
+  for _ = 1, reps or 8 do
+    collectgarbage("collect")
+    local t = os.clock(); fn(); local d = (os.clock() - t) * 1000
+    if d < b then b = d end
+  end
+  return b
+end
+s.includeUnlearned, s.unlearnedAll = false, false
+line("Rank, scanned recipes only", best(function() NS.Rank() end))
+s.includeUnlearned, s.unlearnedAll = true, true
+do
+  local n = 0
+  for _ in pairs(NS.PooledRecipes()) do n = n + 1 end
+  print(string.format("all professions: %d pooled, %d ranked rows", n, #NS.Rank()))
+end
+line("Rank, all professions, fresh prices", best(function() NS.Rank() end))
+line("Rank, all professions, bundled rows cached", best(function() NS.Rank(true) end))
+line("RefreshUI(true), all professions", best(function() NS.RefreshUI(true) end))
+line("RefreshUI, profession filter set", best(function() s.profFilter = "Tailoring"; NS.RefreshUI(true); s.profFilter = "" end))
+s.includeUnlearned, s.unlearnedAll = false, false
+
 local box = CraftRankFrame.searchBox
 local keys = { "a", "al", "alc", "alch", "alche", "alchem" }
 line("search box: 6 keystrokes (total)", ms(function() for _, k in ipairs(keys) do box:SetText(k) end end, 1))

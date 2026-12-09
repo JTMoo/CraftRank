@@ -10,8 +10,8 @@ local defaults = {
     cooldownNote = true, -- login note when a profitable cooldown craft is ready
     tooltipLines = true, -- CraftRank block on item tooltips
     useAlts = true,    -- also use recipes of other characters on this realm
-    includeUnlearned = false,
-    unlearnedAll = false, -- with includeUnlearned: recipes of every profession, not only those of your characters
+    includeUnlearned = true, -- also list recipes nobody has learned (the bundled ones; see Bundled.lua)
+    unlearnedAll = true, -- with includeUnlearned: recipes of every profession, not only those of your characters
     sortKey = "profit", -- column to sort by: item, prof, cost, sell, seen, listed, profit, margin
     minListed = 100, -- Crafts mode: hide crafts with fewer than this many listed on the AH (0 = off; no data = shown)
     sortDesc = true,
@@ -25,6 +25,7 @@ local defaults = {
     minimap = { hide = false, angle = 200 },
   },
   shopQty = {},      -- [recipeID] = number of crafts last used in the shopping list
+  settingsVersion = 2, -- one-time settings migrations done (see ADDON_LOADED)
   errors = {},       -- last 20 caught errors, see /crank errors
   introSeen = false, -- true once the window was opened (stops the login hint)
   helpDismissed = false, -- the quick-start strip above the window was closed (/crank help shows it again)
@@ -174,12 +175,18 @@ ns.OnScript(f, "OnEvent", function(self, event, name)
   CraftRankDB = CraftRankDB or {}
   -- Someone who already used the window does not need the quick-start strip.
   if CraftRankDB.helpDismissed == nil and CraftRankDB.introSeen == true then CraftRankDB.helpDismissed = true end
+  local priorVersion = CraftRankDB.settingsVersion or 0
   applyDefaults(CraftRankDB, defaults)
   for _, e in ipairs(pendingErrors) do CraftRankDB.errors[#CraftRankDB.errors + 1] = e end
   wipe(pendingErrors)
   -- Older versions had a Sort button (profit or margin).
   local st = CraftRankDB.settings
   if st.sortBy then st.sortKey = st.sortBy; st.sortBy = nil end
+  -- 0.13.0: everyone starts with all professions and all recipes listed, once. Their later choice stays.
+  if priorVersion < 2 then
+    st.includeUnlearned, st.unlearnedAll = true, true
+    CraftRankDB.settingsVersion = 2
+  end
   -- 0.13.0: Gold/day and Hide low volume (0.12.0) are gone; the Market column became Listed.
   if st.sortKey == "gold" then st.sortKey = "profit" elseif st.sortKey == "market" then st.sortKey = "listed" end
   st.hideLowVolume, st.minPerDay, CraftRankDB.marketSortDone = nil, nil, nil

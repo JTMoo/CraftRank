@@ -80,6 +80,7 @@ def load():
     C_Map = { GetMapInfo = function(m) return {name="Map"..m} end }
     C_AddOns = { LoadAddOn = function() return false end }
     C_Map.GetBestMapForUnit = function() return nil end
+    C_Map.CanSetUserWaypointOnMap = function() return false end
     MERCH = { {id=6, price=100, stackCount=5, numAvailable=-1}, {id=11, price=5000, stackCount=1, numAvailable=1}, {id=12, price=1000, stackCount=1, numAvailable=-1}, {id=13, price=10, stackCount=1, numAvailable=-1} }
     function GetMerchantNumItems() return #MERCH end
     function GetMerchantItemLink(i) return "item:"..MERCH[i].id end
@@ -92,11 +93,14 @@ def load():
       end
       return found
     end
+    -- A saved profile that already made its choices: the tests were written for crafts of scanned recipes only.
+    -- New-user defaults and migrations are tested with an explicit CraftRankDB (or nil).
+    CraftRankDB = { settingsVersion = 2, settings = { includeUnlearned = false, unlearnedAll = false } }
     CRAFTRANK_RAISE = true -- the addon rethrows caught errors so tests fail loudly
     function ASSERT(cond, msg) if not cond then error("ASSERT FAILED: " .. tostring(msg), 2) end print("ok: " .. msg) end
     ''')
     FILES = ["Core.lua","Data/Vendors.lua","Data/Recipes.lua","VendorDB.lua","Prices.lua","Recipes.lua","Bundled.lua","Market.lua","Calc.lua","AuctionHouse.lua","ShopUI.lua","Tooltip.lua","Options.lua","UI.lua","Minimap.lua","SelfTest.lua"]
     for f in FILES:
         src = open(os.path.join(ROOT, f)).read()
-        L.execute("NS = NS or {}; local fn = assert(load(...)); fn('CraftRank', NS)", src)
+        L.execute("NS = NS or {}; local src, name = ...; local fn = assert(load(src, \"@\" .. name)); fn('CraftRank', NS)", src, f)
     return L

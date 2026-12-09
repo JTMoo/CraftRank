@@ -145,7 +145,7 @@ local function showRowTooltip(row)
     if sk and sk.need then
       local need = (sk.approx and "about " or "") .. sk.need
       if not sk.have then
-        GameTooltip:AddLine(("Needs %s %s (nobody here has the profession)."):format(sk.name, need), 1, 0.5, 0.25, true)
+        GameTooltip:AddLine(("No character has this profession (needs %s %s)."):format(sk.name, need), 1, 0.5, 0.25, true)
       else
         local who = sk.mine and ("you have %d"):format(sk.have) or ("%s has %d"):format(sk.who or "an alt", sk.have)
         if sk.ok then
@@ -155,7 +155,7 @@ local function showRowTooltip(row)
         end
       end
     elseif sk and sk.have == nil then
-      GameTooltip:AddLine(("Needs %s (nobody here has the profession)."):format(sk.name), 1, 0.5, 0.25, true)
+      GameTooltip:AddLine("No character has this profession.", 1, 0.5, 0.25, true)
     end
     local acq = ns.RecipeAcquire(d.recipeID, d.recipe)
     if acq.plain and acq.plain ~= "" then
@@ -208,9 +208,9 @@ local function render()
       local name = ns.ItemName(d.itemID)
       if d.yield ~= 1 then name = name .. " x" .. fmtCount(d.yield) end
       if d.recipe and not d.learned then
-        -- red: not learnable by anyone here yet; green: learnable now
-        local ok = d.skill and d.skill.ok
-        name = name .. (ok and " |cff40ff40*|r" or " |cffff4040*|r")
+        -- only for professions a character has: green = learnable now, red = not yet
+        local sk = d.skill
+        if sk and sk.have then name = name .. (sk.ok and " |cff40ff40*|r" or " |cffff4040*|r") end
       end
       if d.vendor and d.vendor.limited then name = name .. " |cffff8040(L)|r" end
       if d.cd then name = name .. " |A:worldquest-icon-clock:12:12|a" end
@@ -243,17 +243,52 @@ local function scrollTo(newOffset)
 end
 
 -- Professions found in the stored recipes: sorted list, set, and recipe count per profession.
+-- Professions for the dropdown: those of the pooled characters first, then the rest (every profession in
+-- the bundled data and every scanned one), each group sorted by name. Returns the names in menu order,
+-- a set of them, the recipe count per name, labels ("Tailoring (yours)", "Tailoring (Bob)") and how many
+-- names are owned (the first `owned` entries).
 local function professionNames()
-  local set, list, per = {}, {}, {}
+  local set, per, owner = {}, {}, {}
   for _, e in pairs(ns.PooledRecipes()) do
     local p = e.recipe.profession
     if p then
-      if not set[p] then set[p] = true; list[#list + 1] = p end
+      set[p] = true
       per[p] = (per[p] or 0) + 1
     end
   end
-  table.sort(list)
-  return list, set, per
+  -- every bundled profession is offered, whatever the Include unlearned setting says
+  for line in pairs(ns.recipeDB and ns.recipeDB.lines or {}) do set[ns.ProfessionName(line)] = true end
+  local me = ns.CharKey()
+  for _, key in ipairs(ns.PoolKeys()) do
+    local cd = ns.db.chars[key]
+    for _, p in ipairs(type(cd) == "table" and type(cd.professions) == "table" and cd.professions or {}) do
+      if type(p) == "table" and p.name then
+        set[p.name] = true
+        local o = owner[p.name]
+        if not o then o = { who = {} }; owner[p.name] = o end
+        if key == me then o.mine = true else o.who[#o.who + 1] = key:match("^([^-]+)") or key end
+      end
+    end
+  end
+  local mine, rest, labels = {}, {}, {}
+  for name in pairs(set) do
+    local o = owner[name]
+    if o then
+      mine[#mine + 1] = name
+      local who = o.mine and "yours" or o.who[1]
+      if o.mine and #o.who > 0 then who = "yours, " .. o.who[1] .. (#o.who > 1 and (" +" .. (#o.who - 1)) or "") end
+      if not o.mine and #o.who > 1 then who = who .. " +" .. (#o.who - 1) end
+      labels[name] = name .. " (" .. who .. ")"
+    else
+      rest[#rest + 1] = name
+      labels[name] = name
+    end
+  end
+  table.sort(mine); table.sort(rest)
+  local list = {}
+  for _, n in ipairs(mine) do list[#list + 1] = n end
+  for _, n in ipairs(rest) do list[#list + 1] = n end
+  return list, set, per, labels, #mine
 end
 
 local function setProfession(value)
@@ -263,15 +298,20 @@ local function setProfession(value)
 end
 
 -- Rebuilds the profession dropdown when the set of professions changed.
-local function updateProfessionList(list)
-  local key = table.concat(list, "\1")
+local function updateProfessionList(list, labels, owned)
+  local parts = {}
+  for i, n in ipairs(list) do parts[i] = labels[n] end
+  local key = table.concat(parts, "\1") .. "\2" .. owned
   if key == profNamesKey then return end
   profNamesKey = key
   if profDropdown and profDropdown.SetupMenu then
     profDropdown:SetupMenu(function(_, root)
       local function selected(value) return (ns.db.settings.profFilter or "") == value end
       root:CreateRadio("All professions", selected, setProfession, "")
-      for _, name in ipairs(list) do root:CreateRadio(name, selected, setProfession, name) end
+      for i, name in ipairs(list) do
+        if i == owned + 1 and owned > 0 then root:CreateDivider() end
+        root:CreateRadio(labels[name], selected, setProfession, name)
+      end
     end)
   end
 end
@@ -347,7 +387,16 @@ local function checklist(flips)
   end
 
   if not flips then
-    local names, _, per = professionNames()
+    -- recipes your characters know (scanned, or recognised from the spell book), not the bundled unlearned ones
+    local per, names = {}, {}
+    for _, e in pairs(ns.PooledRecipes()) do
+      local p = e.learned and e.recipe.profession
+      if p then
+        if not per[p] then names[#names + 1] = p end
+        per[p] = (per[p] or 0) + 1
+      end
+    end
+    table.sort(names)
     if #names > 0 then
       local bits = {}
       for _, n in ipairs(names) do bits[#bits + 1] = ("%s %d"):format(n, per[n]) end
@@ -480,9 +529,9 @@ function refilter()
   end
   local raw = #cache.rows
 
-  local profs, profSet = professionNames()
+  local profs, profSet, _, profLabels, profOwned = professionNames()
   if (s.profFilter or "") ~= "" and not profSet[s.profFilter] then s.profFilter = "" end
-  updateProfessionList(profs)
+  updateProfessionList(profs, profLabels, profOwned)
   updateProfessionButton()
   data = applyFilters(cache.rows, flips)
 

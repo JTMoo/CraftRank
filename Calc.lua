@@ -244,6 +244,29 @@ local function belowMinListed(row)
   return min > 0 and row.listed ~= nil and row.listed < min
 end
 
+-- Rows of recipes nobody knows (the bundled ones, over 2000 in all) are priced again only when something they
+-- depend on changed: prices, the learned recipes (sub-crafts), the skills of the characters, the pooled
+-- characters or the sub-craft settings. A refresh that only moved a filter or the market numbers reuses them
+-- (Market.Annotate still runs on every row).
+local bundledCache = { sig = nil, rows = {} }
+
+local function bundledSignature(run)
+  local s = ns.db.settings
+  local n, sum, sq = 0, 0, 0
+  for id, e in pairs(run.pool) do
+    if e.learned then n = n + 1; sum = sum + id; sq = (sq + id * id) % 2147483647 end
+  end
+  local parts = { ns.Prices.Epoch(), s.useSubCrafts and 1 or 0, s.maxDepth or 4, n, sum, sq }
+  for _, key in ipairs(ns.PoolKeys()) do
+    local cd = ns.db.chars[key]
+    parts[#parts + 1] = key
+    for _, p in ipairs(type(cd) == "table" and type(cd.professions) == "table" and cd.professions or {}) do
+      if type(p) == "table" then parts[#parts + 1] = tostring(p.line) .. ":" .. tostring(p.rank) end
+    end
+  end
+  return table.concat(parts, "|")
+end
+
 -- Builds the ranked list. Returns rows, number of recipes skipped for missing prices,
 -- number hidden as rarely seen, number hidden because their materials are not in your bags, number hidden
 -- below Min listed. Prices are looked up fresh unless keepPrices is set (then the
@@ -254,10 +277,25 @@ function ns.Rank(keepPrices)
   local run = newRun()
   local rows, skipped, hidden, missing, quiet = {}, 0, 0, 0, 0
   local counts = {}
+  local sig = bundledSignature(run)
+  if not keepPrices or sig ~= bundledCache.sig then bundledCache.sig, bundledCache.rows = sig, {} end
+  local cached = bundledCache.rows
 
   for recipeID, e in pairs(run.pool) do
     if e.learned or s.includeUnlearned then
-      local row = evalRecipe(run, recipeID, e)
+      local row
+      if e.bundled and not e.learned then
+        row = cached[recipeID]
+        if row == nil then
+          row = evalRecipe(run, recipeID, e) or false
+          cached[recipeID] = row
+        elseif row and ns.Market then
+          ns.Market.Annotate(row)
+        end
+        row = row or nil
+      else
+        row = evalRecipe(run, recipeID, e)
+      end
       if not row then
         skipped = skipped + 1
       elseif s.onlyProfitable and row.profit <= 0 then

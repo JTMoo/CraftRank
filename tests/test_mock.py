@@ -272,9 +272,12 @@ ASSERT(dd and dd._menuGen, "profession dropdown exists")
 local entries = OpenMenu(dd)
 local labels = {}
 for _, e in ipairs(entries) do labels[#labels + 1] = e.text end
-ASSERT(table.concat(labels, ",") == "All professions,Smithing,Testing", "dropdown lists professions: " .. table.concat(labels, ","))
+local lt = "," .. table.concat(labels, ",") .. ","
+ASSERT(labels[1] == "All professions" and lt:find(",Smithing,", 1, true) and lt:find(",Testing,", 1, true) and lt:find(",Leatherworking,", 1, true), "dropdown lists scanned and bundled professions: " .. table.concat(labels, ","))
 ASSERT(entries[1].isSelected(entries[1].data) == true, "All is selected by default")
-entries[2].setSelected(entries[2].data)
+local smithing
+for _, e in ipairs(entries) do if e.data == "Smithing" then smithing = e end end
+smithing.setSelected(smithing.data)
 ASSERT(s.profFilter == "Smithing", "choosing a profession stores the filter")
 for _, rf in ipairs(visibleRows()) do ASSERT(rf.data.col3 == "Smithing", "only Smithing rows: " .. NAMES[rf.data.itemID]) end
 ASSERT(#visibleRows() >= 3, "smithing rows present")
@@ -2631,6 +2634,80 @@ ASSERT(NS.db.settings.sortKey == "seen", "Seen sorting still exists")
 """)
 print("ok: market migration")
 
+# ---- R9.5 all professions by default, one-time migration, dropdown order and marking, unowned rows
+for label, pre, want in (
+    ("a fresh install", "CraftRankDB = nil", True),
+    ("an old profile without a settings version", "CraftRankDB = { settings = { includeUnlearned = false, unlearnedAll = false } }", True),
+    ("a migrated profile keeps its choice", "CraftRankDB = { settingsVersion = 2, settings = { includeUnlearned = false, unlearnedAll = false } }", False),
+):
+    L = mockenv.load()
+    L.execute(pre + '\nFire("ADDON_LOADED", "CraftRank")')
+    L.execute('local s = NS.db.settings; ASSERT((s.includeUnlearned == %s) and (s.unlearnedAll == %s) and NS.db.settingsVersion == 2, "defaults and migration: %s")' % (
+        str(want).lower(), str(want).lower(), label))
+    # a second load never migrates again
+    L.execute('NS.db.settings.includeUnlearned = false; NS.db.settings.unlearnedAll = false; Fire("ADDON_LOADED", "CraftRank")')
+    L.execute('ASSERT(NS.db.settings.includeUnlearned == false and NS.db.settings.unlearnedAll == false, "the migration ran once only")')
+print("ok: all professions on by default, migrated once")
+
+L = mockenv.load()
+L.execute(r"""
+print("=== round 9: professions")
+CraftRankDB = nil
+Fire("ADDON_LOADED", "CraftRank")
+CRAFTRANK_RAISE = true
+local s = NS.db.settings
+s.mode = "crafts"; s.onlyProfitable = false; s.hideRare = false; s.useAlts = true; s.profFilter = ""; s.minListed = 100
+PROFS = { { name = "Tailoring", line = 197, rank = 50, max = 75 } }
+GetProfessions = function() return 1 end
+GetProfessionInfo = function(i) local p = PROFS[i]; return p.name, 1, p.rank, p.max, 0, 0, p.line end
+C_SpellBook = { IsSpellKnown = function() return false end }
+NS.RefreshProfessions()
+NS.db.chars["Bob-Realm"] = { recipes = {}, professions = { { line = 165, name = "Leatherworking", rank = 100, max = 150 } }, known = {}, knownCount = {} }
+setmetatable(AH, { __index = function() return 100 end })
+Fire("TRADE_SKILL_SHOW"); RunTimers()
+SlashCmdList.CRAFTRANK(""); NS.RefreshUI()
+
+local dd
+for _, f in ipairs(ALL) do if f._kind == "DropdownButton" then dd = f end end
+local entries = OpenMenu(dd)
+local labels = {}
+for _, e in ipairs(entries) do labels[#labels + 1] = e.text end
+ASSERT(labels[1] == "All professions", "first entry: " .. labels[1])
+ASSERT(labels[2] == "Leatherworking (Bob)" and labels[3] == "Tailoring (yours)", "owned first and marked: " .. table.concat(labels, ", "))
+ASSERT(entries.dividerAt == 3, "divider after the owned ones: " .. tostring(entries.dividerAt))
+local rest = {}
+for i = 4, #labels do rest[#rest + 1] = labels[i] end
+local sorted = true
+for i = 2, #rest do if rest[i - 1] > rest[i] then sorted = false end end
+ASSERT(#rest >= 3 and sorted, "the rest sorted: " .. table.concat(rest, ", "))
+for _, l in ipairs(rest) do ASSERT(not l:find("(", 1, true), "unowned has no mark: " .. l) end
+local smith
+for _, e in ipairs(entries) do if e.data == "Blacksmithing" then smith = e end end
+ASSERT(smith and smith.text == "Blacksmithing", "bundled professions nobody has are listed")
+
+local unowned
+for _, r in ipairs((NS.Rank())) do
+  if r.recipe.bundled and r.recipe.profession == "Blacksmithing" and not unowned then unowned = r end
+end
+ASSERT(unowned and unowned.col3 == "Blacksmithing" and unowned.skill and unowned.skill.have == nil, "unowned row shows the profession name only")
+local function shown() return FindAll(function(x) return x.cells ~= nil and x.data ~= nil and x:IsShown() end, CraftRankFrame) end
+s.profFilter = "Blacksmithing"; NS.RefreshUI()
+local rf = shown()[1]
+ASSERT(rf and rf.data.col3 == "Blacksmithing", "filter shows rows of a profession nobody has")
+ASSERT(not rf.cells.item:GetText():find("%*"), "no star on a profession nobody has: " .. rf.cells.item:GetText())
+rf._scripts.OnEnter(rf)
+ASSERT(table.concat(TIPLINES, "\n"):find("No character has this profession", 1, true), "tooltip: no character has this profession")
+s.profFilter = "Tailoring"; NS.RefreshUI()
+local star
+for _, f in ipairs(shown()) do if f.data.recipe and not f.data.learned and f.cells.item:GetText():find("%*") then star = f end end
+ASSERT(star ~= nil, "a profession a character has still gets the star")
+s.profFilter = ""
+
+local r1, _, _, _, quiet = NS.Rank()
+ASSERT(#r1 > 1000 and quiet == 0, "all bundled recipes are ranked, none hidden without data: " .. #r1)
+""")
+print("ok: professions dropdown, unowned rows, Min listed interplay")
+
 # ---- R5.1 bug hunt: old saved variables and an empty one, every slash command, event and script once
 RUN_EVERYTHING = r"""
 local function call(label, fn, ...) local ok, err = pcall(fn, ...); if not ok then error(label .. ": " .. tostring(err), 0) end end
@@ -2710,7 +2787,7 @@ for label, db in (("0.4.1 shaped saved data", OLD_DB), ("empty saved data", "nil
     L2.execute(RUN_EVERYTHING)
     L2.execute('ASSERT(type(NS.db.settings.sortKey) == "string" and NS.db.settings.sortBy == nil, "sort settings migrated")')
     L2.execute('ASSERT(type(NS.CharDB().recipes) == "table" and type(NS.db.shopQty) == "table" and type(NS.db.errors) == "table", "defaults filled in")')
-    L2.execute('ASSERT(#NS.db.errors == 0, "no errors were recorded while running everything")')
+    L2.execute('ASSERT(#NS.db.errors == 0, "no errors were recorded while running everything " .. (NS.db.errors[1] and (NS.db.errors[1].label .. ": " .. NS.db.errors[1].msg) or ""))')
     print("ok: every command, event and script ran on " + label)
 
 # the same old data must still rank the recipes that are intact
