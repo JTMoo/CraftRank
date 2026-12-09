@@ -81,9 +81,11 @@ local function computeInfo(itemID)
   -- Vendor price and nearest vendor.
   local v = ns.VendorDB.Get(itemID)
   if v and v.unit and v.unit > 0 then
-    local where = ns.VendorDB.Where(v)
+    local common = ns.VendorDB.Common(itemID, v) -- many vendors sell it: name the kind, not one vendor
+    local where = common and ns.VendorDB.CommonWhere(common) or ns.VendorDB.Where(v)
     local w = where[1]
-    info.vendor = { price = v.unit, limited = v.limited, name = w and w.name, zone = w and w.zone }
+    info.vendor = { price = v.unit, limited = v.limited, name = w and w.name, zone = w and w.zone,
+                    common = common and ns.VendorDB.CommonText(common, w) or nil }
     -- Flip: sells for more on the AH than the vendor asks.
     local ah, _, profit, seen = ns.FlipEconomics(itemID, v)
     if ah and profit > 0 then info.flip = { profit = profit, seen = seen } end
@@ -216,7 +218,7 @@ local function candidates(info, use)
   end
   if info and info.vendor then
     local v = info.vendor
-    local where = v.name and (v.name .. (v.zone and (", " .. v.zone) or "")) or nil
+    local where = v.common or (v.name and (v.name .. (v.zone and (", " .. v.zone) or "")) or nil)
     out[#out + 1] = { "Vendor", ns.Money(v.price) .. (v.limited and " (L)" or "") .. (where and (", " .. where) or "") }
   end
   return out

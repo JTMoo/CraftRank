@@ -70,9 +70,11 @@ def load(pre=None):
     UIParent = CreateFrame("Frame", "UIParent")
     GameTooltip = CreateFrame("GameTooltip", "GameTooltip")
     TIPLINES = {}
-    GameTooltip.AddLine = function(_, t) table.insert(TIPLINES, t) end
-    GameTooltip.AddDoubleLine = function(_, a, b) table.insert(TIPLINES, a .. " | " .. b) end
-    GameTooltip.ClearLines = function() TIPLINES = {} end
+    TIPDATA = {} -- the same lines with their colors, for tools/render_preview.py
+    GameTooltip.AddLine = function(_, t, r, g, b, wrap) table.insert(TIPLINES, t); table.insert(TIPDATA, { l = t, c = { r, g, b }, wrap = wrap }) end
+    GameTooltip.AddDoubleLine = function(_, a, b, lr, lg, lb, rr, rg, rb) table.insert(TIPLINES, a .. " | " .. b); table.insert(TIPDATA, { l = a, r = b, c = { lr, lg, lb }, rc = { rr, rg, rb } }) end
+    GameTooltip.ClearLines = function() TIPLINES = {}; TIPDATA = {} end
+    GameTooltip.SetItemByID = function(_, id) table.insert(TIPDATA, { l = (NAMES[id] or ("item:" .. tostring(id))), c = { 1, 1, 1 }, header = true }) end
     GameTooltip.GetOwner = function() return TIPOWNER end
     ItemRefTooltip = CreateFrame("GameTooltip", "ItemRefTooltip")
     ItemRefTooltip.AddDoubleLine = GameTooltip.AddDoubleLine; ItemRefTooltip.AddLine = GameTooltip.AddLine
@@ -80,7 +82,7 @@ def load(pre=None):
     TooltipDataProcessor = { AddTooltipPostCall = function(kind, fn) POSTCALLS[kind] = fn end }
     Enum.TooltipDataType = { Item = 0 }
     function GetTime() return TIME or 0 end
-    GameTooltip.SetOwner = function() TIPLINES = {} end
+    GameTooltip.SetOwner = function(_, owner) TIPLINES = {}; TIPDATA = {}; TIPOWNER_FRAME = owner end
     function GetZoneText() return "Ironforge" end
     function UnitFactionGroup() return "Alliance" end
     function InCombatLockdown() return false end
@@ -108,7 +110,7 @@ def load(pre=None):
     ''')
     if pre:
         L.execute(pre)
-    FILES = ["Core.lua","Data/Vendors.lua","Data/Recipes.lua","VendorDB.lua","Prices.lua","Recipes.lua","Bundled.lua","Market.lua","Calc.lua","AuctionHouse.lua","ShopUI.lua","Tooltip.lua","Options.lua","UI.lua","Minimap.lua","SelfTest.lua"]
+    FILES = ["Core.lua","Data/Vendors.lua","Data/VendorKinds.lua","Data/Recipes.lua","VendorDB.lua","Prices.lua","Recipes.lua","Bundled.lua","Market.lua","Calc.lua","AuctionHouse.lua","ShopUI.lua","Tooltip.lua","Options.lua","UI.lua","Minimap.lua","SelfTest.lua"]
     for f in FILES:
         src = open(os.path.join(ROOT, f)).read()
         L.execute("NS = NS or {}; local src, name = ...; local fn = assert(load(src, \"@\" .. name)); fn('CraftRank', NS)", src, f)

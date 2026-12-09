@@ -88,9 +88,29 @@ widgetMethods.SetPoint = function(f, ...) table.insert(f._points, { ... }) end
 widgetMethods.GetPoint = function(f) local p = f._points[#f._points]; if p then return table.unpack(p, 1, 5) end end
 widgetMethods.ClearAllPoints = function(f) f._points = {} end
 widgetMethods.GetStringWidth = function(f) return #f._text * 6 end
-widgetMethods.CreateFontString = function(f, name) return new("FontString", name, f) end
-widgetMethods.CreateTexture = function(f, name) return new("Texture", name, f) end
-widgetMethods.HasFocus = function() return false end
+widgetMethods.CreateFontString = function(f, name, layer, template)
+  local fs = new("FontString", name, f); fs._layer, fs._font = layer, template; return fs
+end
+widgetMethods.CreateTexture = function(f, name, layer, template)
+  local t = new("Texture", name, f); t._layer = layer; return t
+end
+-- Layout facts the preview renderer (tools/render_preview.py) reads; the tests never look at them.
+widgetMethods.SetAllPoints = function(f, rel) f._allPoints = rel or true end
+widgetMethods.SetFrameStrata = function(f, v) f._strata = v end
+widgetMethods.SetFrameLevel = function(f, v) f._level = v end
+widgetMethods.SetFontObject = function(f, v) f._font = v end
+widgetMethods.SetJustifyH = function(f, v) f._justifyH = v end
+widgetMethods.SetJustifyV = function(f, v) f._justifyV = v end
+widgetMethods.SetWordWrap = function(f, v) f._wrap = v end
+widgetMethods.SetTextColor = function(f, r, g, b, a) f._textColor = { r, g, b, a } end
+widgetMethods.SetColorTexture = function(f, r, g, b, a) f._color = { r, g, b, a } end
+widgetMethods.SetTexture = function(f, v) f._texture = v end
+widgetMethods.SetAtlas = function(f, v) f._atlas = v end
+widgetMethods.SetVertexColor = function(f, r, g, b, a) f._vertex = { r, g, b, a } end
+widgetMethods.SetAlpha = function(f, v) f._alpha = v end
+widgetMethods.HasFocus = function(f) return f._focus and true or false end
+widgetMethods.SetID = function(f, id) f._id = id end
+widgetMethods.GetID = function(f) return f._id or 0 end
 widgetMethods.SetEnabled = function(f, e) f._enabled = e end
 widgetMethods.Enable = function(f) f._enabled = true end
 widgetMethods.Disable = function(f) f._enabled = false end
@@ -115,6 +135,16 @@ end
 -- Dropdown (WowStyle1DropdownTemplate)
 widgetMethods.SetupMenu = function(f, gen) f._menuGen = gen end
 widgetMethods.GenerateMenu = function(f) end
+
+-- Blizzard's tab helpers (SharedUIPanelTemplates.lua): numTabs / selectedTab on the frame, the selected tab disabled.
+function PanelTemplates_SetNumTabs(f, n) f.numTabs = n end
+function PanelTemplates_SetTab(f, id)
+  f.selectedTab = id
+  for i = 1, f.numTabs or 0 do
+    local t = _G[f:GetName() .. "Tab" .. i]
+    if t then if i == id then t:Disable() else t:Enable() end end
+  end
+end
 
 function CreateFrame(kind, name, parent, template) return new(kind, name, parent, template) end
 -- Opens a dropdown's menu against a recording root description. Returns the list of radio/button entries.

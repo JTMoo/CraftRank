@@ -71,7 +71,15 @@ print(string.format("data: %d characters, %d stored recipes, %d unique pooled, %
 local rows = NS.Rank()
 print("rank rows: " .. #rows)
 line("Rank (crafts, alts, sub-crafts)", ms(function() NS.Rank() end, 3))
-line("RankFlips", ms(function() NS.RankFlips() end, 3))
+line("RankFlips (faction filter on, default)", ms(function() NS.RankFlips() end, 3))
+do
+  local f = NS.db.settings
+  f.flipFaction, f.flipContinent, f.flipMinProfit, f.flipMinListed = false, false, 0, 0
+  line("RankFlips, no filters", ms(function() NS.RankFlips() end, 3))
+  f.flipFaction, f.flipContinent, f.flipMinProfit, f.flipMinListed = true, true, 100, 50
+  line("RankFlips, all filters", ms(function() NS.RankFlips() end, 3))
+  f.flipFaction, f.flipContinent, f.flipMinProfit, f.flipMinListed = true, false, 0, 0
+end
 s.matsInBags = true
 line("Rank with Mats in bags on", ms(function() NS.Rank() end, 3))
 s.matsInBags = false
@@ -132,6 +140,13 @@ line("TRADE_SKILL_LIST_UPDATE x20 + scan of 400", ms(function() for _ = 1, 20 do
 -- flips window
 s.mode = "flips"
 line("RefreshUI (flips)", ms(function() NS.RefreshUI() end, 3))
+do
+  local f = NS.db.settings
+  f.flipSortKey, f.flipSortDesc = "dist", false
+  line("Refilter, flips sorted by distance", ms(function() f.flipSortDesc = not f.flipSortDesc; NS.Refilter() end, 4))
+  f.flipSortKey, f.flipSortDesc = "profit", true
+  line("tab switch crafts -> flips -> crafts (prices kept)", ms(function() CraftRankFrameTab1:Click(); CraftRankFrameTab2:Click() end, 3))
+end
 s.mode = "crafts"
 
 -- market: aggregate a 60k-entry replicate list (CHUNK entries per frame), then rank with market data

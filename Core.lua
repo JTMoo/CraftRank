@@ -24,7 +24,13 @@ local defaults = {
     minListed = 100, -- Crafts mode: hide crafts with fewer than this many listed on the AH (0 = off; no data = shown)
     sortDesc = true,
     profFilter = "",    -- profession shown in Crafts mode, "" = all
-    mode = "crafts",   -- "crafts" | "flips"
+    mode = "crafts",   -- the selected tab: "crafts" | "flips"
+    flipSortKey = "profit", -- Vendor flips tab: item, vendor, dist, cost, sell, profit, margin, listed, stock
+    flipSortDesc = true,
+    flipFaction = true,    -- Vendor flips tab: only vendors of your faction (and neutral ones)
+    flipContinent = false, -- Vendor flips tab: only vendors on your continent
+    flipMinProfit = 0,     -- Vendor flips tab: hide flips earning less than this many copper each (0 = off)
+    flipMinListed = 0,     -- Vendor flips tab: hide flips with fewer than this many listed on the AH (0 = off; no data = shown)
     announceFlips = true,
     matsInBags = false, -- only crafts you can make once from bags and bank
     hideRare = false,  -- hide items the price source has seen fewer than minSeen times
@@ -33,7 +39,7 @@ local defaults = {
     minimap = { hide = false, angle = 200 },
   },
   shopQty = {},      -- [recipeID] = number of crafts last used in the shopping list
-  settingsVersion = 2, -- one-time settings migrations done (see ADDON_LOADED)
+  settingsVersion = 3, -- one-time settings migrations done (see ADDON_LOADED)
   errors = {},       -- last 20 caught errors, see /crank errors
   introSeen = false, -- true once the window was opened (stops the login hint)
   helpDismissed = false, -- the quick-start strip above the window was closed (/crank help shows it again)
@@ -198,6 +204,17 @@ ns.OnScript(f, "OnEvent", function(self, event, name)
   -- 0.13.0: Gold/day and Hide low volume (0.12.0) are gone; the Market column became Listed.
   if st.sortKey == "gold" then st.sortKey = "profit" elseif st.sortKey == "market" then st.sortKey = "listed" end
   st.hideLowVolume, st.minPerDay, CraftRankDB.marketSortDone = nil, nil, nil
+  -- 0.14.0: Crafts and Vendor flips are tabs with their own sorting. The old Show button's choice is the
+  -- selected tab, and the sort the list had in flips mode carries over to the flips tab.
+  if priorVersion < 3 then
+    if st.mode ~= "flips" then st.mode = "crafts" end
+    if st.mode == "flips" then
+      local map = { item = "item", prof = "vendor", cost = "cost", sell = "sell", listed = "listed", profit = "profit", margin = "margin" }
+      st.flipSortKey = map[st.sortKey] or "profit"
+      st.flipSortDesc = st.sortDesc ~= false
+    end
+    CraftRankDB.settingsVersion = 3
+  end
   ns.db = CraftRankDB
   self:UnregisterEvent("ADDON_LOADED")
   -- Each part starts on its own, so one failing part does not stop the others.

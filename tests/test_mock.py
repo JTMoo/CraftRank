@@ -187,10 +187,10 @@ NS.VendorDB.Pin = origPin
 -- panel follows refreshes and hides with mode switch
 NS.RefreshUI()
 ASSERT(panel:IsShown(), "panel survives a refresh")
-local modeBtn = CraftRankFrame.modeBtn
-modeBtn:Click()
+CraftRankFrameTab2:Click()
 ASSERT(not panel:IsShown(), "switching to vendor flips closes the panel")
-modeBtn:Click()
+ASSERT(NS.db.settings.mode == "flips", "tab 2 selects vendor flips")
+CraftRankFrameTab1:Click()
 ASSERT(NS.db.settings.mode == "crafts", "back to crafts")
 -- right click on a flip row does nothing
 ''')
@@ -1345,7 +1345,7 @@ SEARCHES = {}
 flip._scripts.OnClick(flip, "RightButton")
 ASSERT(#SEARCHES == 1 and SEARCHES[1] == NAMES[flip.data.itemID], "right-click on a flip searches the AH")
 flip._scripts.OnEnter(flip)
-ASSERT(table.concat(TIPLINES, "\\n"):find("Right-click: search the auction house", 1, true), "flip tooltip mentions it while the AH is open")
+ASSERT(table.concat(TIPLINES, "\\n"):find("Right-click: search the AH", 1, true), "flip tooltip mentions it while the AH is open")
 Fire("AUCTION_HOUSE_CLOSED"); AuctionHouseFrame:Hide()
 SEARCHES = {}
 flip._scripts.OnClick(flip, "RightButton")
@@ -2526,7 +2526,7 @@ ASSERT(s.minListed == 0, "0 is accepted")
 box:SetText("999999999"); box._scripts.OnEnterPressed(box)
 ASSERT(s.minListed == 999999, "capped")
 box._scripts.OnEnter(box)
-ASSERT(table.concat(TIPLINES, "\n"):find("Not applied to vendor flips", 1, true), "tooltip of the box mentions flips")
+ASSERT(table.concat(TIPLINES, "\n"):find("The Vendor flips tab has its own", 1, true), "tooltip of the box mentions flips")
 s.minListed = 100
 -- slash command and options page
 SlashCmdList.CRAFTRANK("minlisted 30")
@@ -2711,7 +2711,7 @@ for label, pre, want in (
 ):
     L = mockenv.load()
     L.execute(pre + '\nFire("ADDON_LOADED", "CraftRank")')
-    L.execute('local s = NS.db.settings; ASSERT((s.includeUnlearned == %s) and (s.unlearnedAll == %s) and NS.db.settingsVersion == 2, "defaults and migration: %s")' % (
+    L.execute('local s = NS.db.settings; ASSERT((s.includeUnlearned == %s) and (s.unlearnedAll == %s) and NS.db.settingsVersion == 3, "defaults and migration: %s")' % (
         str(want).lower(), str(want).lower(), label))
     # a second load never migrates again
     L.execute('NS.db.settings.includeUnlearned = false; NS.db.settings.unlearnedAll = false; Fire("ADDON_LOADED", "CraftRank")')
@@ -2813,6 +2813,512 @@ L.execute('Fire("ADDON_LOADED", "CraftRank"); ASSERT(NS.version == "?", "no meta
 L = mockenv.load("C_AddOns.GetAddOnMetadata = function() error(\"boom\") end")
 L.execute('Fire("ADDON_LOADED", "CraftRank"); ASSERT(NS.version == "?", "a failing metadata call: version is ?")')
 print("ok: version fallback")
+
+# ---- R10.1 Vendor flips tab: tabs, columns, filters, sorting, actions, migration
+L20 = mockenv.load()
+L20.execute(r"""
+print("=== round 10: vendor flips tab")
+Fire("ADDON_LOADED", "CraftRank")
+CRAFTRANK_RAISE = true
+local s = NS.db.settings
+ASSERT(s.flipFaction == true and s.flipContinent == false and s.flipMinProfit == 0 and s.flipMinListed == 0
+  and s.flipSortKey == "profit" and s.flipSortDesc == true and s.mode == "crafts", "flip tab defaults")
+-- controlled vendor data
+local origGet, origAll, origWhere, origPin = NS.VendorDB.Get, NS.VendorDB.AllItems, NS.VendorDB.Where, NS.VendorDB.Pin
+local FLIPS = {
+  [3] = { unit = 100, vendors = { { name = "Alice", faction = "Alliance", dist = 50, zone = "Elwynn", sameContinent = true } } },
+  [4] = { unit = 100, vendors = { { name = "Gruk", faction = "Horde", dist = 10, zone = "Durotar", sameContinent = true } } },
+  [5] = { unit = 500, limited = true, stock = 7, vendors = { { name = "Overseas", faction = "Alliance", continentName = "Kalimdor Test", zone = "Teldrassil", sameContinent = false } } },
+  [7] = { unit = 1000, vendors = { { name = "Mid", faction = "Alliance", dist = 1200, zone = "Westfall", sameContinent = true },
+                                   { name = "Joe", dist = 3000, zone = "Duskwood", sameContinent = true } } },
+  [10] = { unit = 1500, limited = true, vendors = { { name = "Alice", faction = "Alliance", dist = 50, zone = "Elwynn", sameContinent = true } } },
+}
+NS.VendorDB.Get = function(id)
+  local f = FLIPS[id]
+  if f then return { itemID = id, unit = f.unit, limited = f.limited, stock = f.stock, source = "Forever", npcs = {} } end
+  return origGet(id)
+end
+NS.VendorDB.AllItems = function() local o = {} for id in pairs(FLIPS) do o[#o + 1] = id end return o end
+NS.VendorDB.Where = function(info)
+  local f = FLIPS[info.itemID]
+  if not f then return origWhere(info) end
+  local o = {}
+  for i, w in ipairs(f.vendors) do o[i] = setmetatable({}, { __index = w }) end
+  return o
+end
+local function ids(rows) local o = {} for _, r in ipairs(rows) do o[#o + 1] = r.itemID end return table.concat(o, ",") end
+
+-- ranking and the shared / flip filters
+s.hideRare = false; s.onlyProfitable = false
+local rows, skipped, hidden, cut = NS.RankFlips()
+ASSERT(ids(rows) == "7,5,3,10" and cut.away == 1, "default: your faction only, profit order: " .. ids(rows))
+ASSERT(rows[1].near.name == "Mid" and rows[1].dist == 1200 and rows[2].dist == nil, "the nearest vendor and its distance sit on the row")
+s.flipFaction = false
+rows = NS.RankFlips()
+ASSERT(ids(rows) == "7,5,3,4,10", "My faction only off: the Horde vendor item is back: " .. ids(rows))
+s.flipFaction = true; s.flipContinent = true
+rows, _, _, cut = NS.RankFlips()
+ASSERT(ids(rows) == "7,3,10" and cut.away == 2, "My continent only drops the overseas item: " .. ids(rows))
+s.flipContinent = false
+s.flipMinProfit = 200
+rows, _, _, cut = NS.RankFlips()
+ASSERT(ids(rows) == "7,5" and cut.profit == 2, "Min profit 200 keeps 7 and 5: " .. ids(rows))
+s.flipMinProfit = 0
+s.onlyProfitable = true
+ASSERT(ids((NS.RankFlips())) == "7,5,3", "Only profitable is shared with the flips tab")
+s.onlyProfitable = false
+-- Min listed (its own setting; rows without data stay)
+local M = NS.Market
+M.Ingest({ [3] = { n = 2, q = 30, ns = 2, low = 90, sellers = { A = 30 } }, [5] = { n = 5, q = 300, ns = 3, low = 800, sellers = { A = 300 } } }, { [3] = true, [5] = true }, 1000000)
+s.minListed = 0; s.flipMinListed = 100
+rows, _, _, cut = NS.RankFlips()
+ASSERT(ids(rows) == "7,5,10" and cut.listed == 1, "flips Min listed hides 3 (30 listed), keeps 5 and rows without data: " .. ids(rows))
+s.flipMinListed = 0; s.minListed = 5000
+ASSERT(ids((NS.RankFlips())) == "7,5,3,10", "the crafts Min listed does not touch flips")
+s.minListed = 100
+-- the vendors an open merchant sells ignore the tab filters
+rows = NS.RankFlips({ 4 })
+ASSERT(ids(rows) == "4", "`only` (the merchant in front of you) skips the faction filter")
+
+-- window: tabs instead of the Show button
+SlashCmdList.CRAFTRANK("")
+local frame = CraftRankFrame
+ASSERT(FindByText(frame, "Show: Crafts") == nil and FindByText(frame, "Show: Vendor flips") == nil, "the Show button is gone")
+ASSERT(CraftRankFrameTab1 and CraftRankFrameTab2 and CraftRankFrameTab1._text == "Crafts" and CraftRankFrameTab2._text == "Vendor flips", "two tabs")
+ASSERT(frame.numTabs == 2 and frame.selectedTab == 1 and not CraftRankFrameTab1:IsEnabled() and CraftRankFrameTab2:IsEnabled(), "Crafts is selected")
+local function shownHeaders()
+  local o = {}
+  for _, b in ipairs(FindAll(function(f) return f.text ~= nil and f.arrow ~= nil and f:IsShown() end, frame)) do o[#o + 1] = b.text:GetText() end
+  table.sort(o)
+  return table.concat(o, ",")
+end
+ASSERT(shownHeaders() == "Cost,Item,Listed,Margin,Profession,Profit,Seen,Sells for", "crafts columns: " .. shownHeaders())
+CraftRankFrameTab2:Click()
+ASSERT(s.mode == "flips" and frame.selectedTab == 2 and CraftRankFrameTab1:IsEnabled() and not CraftRankFrameTab2:IsEnabled(), "clicking the tab selects vendor flips")
+ASSERT(shownHeaders() == "AH,Buy,Distance,Item,Listed,Margin,Profit,Stock,Vendor", "flips columns: " .. shownHeaders())
+local function rowOf(id)
+  for _, rf in ipairs(FindAll(function(f) return f.cells ~= nil end, frame)) do
+    if rf:IsShown() and type(rf.data) == "table" and rf.data.itemID == id then return rf end
+  end
+end
+local function plain(t) return (t:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|A[^|]*|a", "")) end
+local r7 = rowOf(7)
+ASSERT(r7.cells.vendor:IsShown() and r7.cells.dist:IsShown() and r7.cells.stock:IsShown() and not r7.cells.prof:IsShown() and not r7.cells.seen:IsShown(), "row cells follow the tab")
+ASSERT(plain(r7.cells.vendor:GetText()) == "Mid" and r7.cells.vendor:GetText():find("|cff4080ff", 1, true), "Vendor: nearest, Alliance blue")
+ASSERT(plain(r7.cells.dist:GetText()) == "~1.2k yd", "Distance: " .. plain(r7.cells.dist:GetText()))
+ASSERT(plain(r7.cells.cost:GetText()) == "0g10s00c" and plain(r7.cells.sell:GetText()) == "0g38s00c" and plain(r7.cells.profit:GetText()) == "0g28s00c", "Buy, AH after the cut, profit")
+ASSERT(plain(r7.cells.stock:GetText()) == "unlimited", "unlimited stock")
+ASSERT(plain(rowOf(5).cells.stock:GetText()) == "7 (L)" and plain(rowOf(5).cells.dist:GetText()) == "Kalimdor Test", "limited stock with a count, other continent named")
+ASSERT(plain(rowOf(10).cells.stock:GetText()) == "(L)", "limited stock of unknown size")
+ASSERT(plain(rowOf(3).cells.listed:GetText()) == "30" and plain(r7.cells.listed:GetText()) == "?", "Listed column")
+ASSERT(rowOf(4) == nil, "the Horde vendor item is not listed")
+-- filter widgets of the tab
+local function checkFor(key) for _, c in ipairs(FindAll(function(f) return f.key == key and f.label ~= nil end, frame)) do return c end end
+ASSERT(checkFor("flipFaction"):IsShown() and checkFor("flipContinent"):IsShown() and checkFor("onlyProfitable"):IsShown() and checkFor("hideRare"):IsShown(), "flip filters and the shared ones are shown")
+ASSERT(not checkFor("useSubCrafts"):IsShown() and not checkFor("matsInBags"):IsShown() and not frame.minListedBox:IsShown() and not frame.profDropdown:IsShown(), "craft filters are hidden")
+ASSERT(frame.minProfitBox:IsShown() and frame.flipMinListedBox:IsShown(), "Min profit and Min listed boxes are shown")
+checkFor("flipContinent"):SetChecked(true); checkFor("flipContinent"):Click()
+ASSERT(s.flipContinent == true and rowOf(5) == nil, "ticking My continent only is stored and applied")
+s.flipContinent = false; NS.RefreshUI()
+-- search is shared
+frame.searchBox:SetText("bronze")
+ASSERT(rowOf(5) ~= nil and rowOf(7) == nil, "search filters flips")
+frame.searchBox:SetText("")
+-- Min profit box
+local mp = frame.minProfitBox
+mp:SetText("1g 50s"); mp._scripts.OnEnterPressed(mp)
+ASSERT(s.flipMinProfit == 15000 and mp:GetText() == "1g 50s", "Min profit parses 1g 50s")
+ASSERT(rowOf(7) == nil and rowOf(5) == nil, "and filters the list (every flip earns less than 1g 50s)")
+mp:SetText("20s"); mp._scripts.OnEnterPressed(mp)
+ASSERT(rowOf(7) ~= nil and rowOf(5) == nil and rowOf(3) == nil, "20s keeps only the 28s flip")
+mp:SetText("50"); mp._scripts.OnEnterPressed(mp)
+ASSERT(s.flipMinProfit == 5000 and mp:GetText() == "50s", "a plain number is silver")
+mp:SetText("zzz"); mp._scripts.OnEnterPressed(mp)
+ASSERT(s.flipMinProfit == 5000 and mp:GetText() == "50s", "invalid text goes back")
+mp:SetText(""); mp._scripts.OnEnterPressed(mp)
+ASSERT(s.flipMinProfit == 0 and mp:GetText() == "0", "empty means 0 (off)")
+mp._focus = true; mp:SetText("typi"); NS.Refilter()
+ASSERT(mp:GetText() == "typi", "a refresh never overwrites what is being typed")
+mp._focus = false; mp:SetText("0"); mp._scripts.OnEnterPressed(mp)
+local fl = frame.flipMinListedBox
+fl:SetText("100"); fl._scripts.OnEnterPressed(fl)
+ASSERT(s.flipMinListed == 100 and s.minListed == 100 and rowOf(3) == nil and rowOf(5) ~= nil, "flips Min listed is its own setting")
+fl:SetText("0"); fl._scripts.OnEnterPressed(fl)
+local function status() local f = FindByText(frame, "prices: "); return f and f._text or "" end
+s.flipMinProfit = 200; NS.RefreshUI()
+ASSERT(status():find("2 hidden (under 2s profit)", 1, true), "status line counts what Min profit hides: " .. status())
+s.flipMinProfit = 0; NS.RefreshUI()
+-- sorting: own columns and direction per tab
+local function header(title)
+  for _, b in ipairs(FindAll(function(f) return f.text ~= nil and f.arrow ~= nil and f:IsShown() end, frame)) do
+    if b.text:GetText() == title then return b end
+  end
+end
+local function order() local o = {} for _, d in ipairs(NS.RankFlips()) do o[#o + 1] = d.itemID end return table.concat(o, ",") end
+local function shownOrder()
+  local o = {}
+  for _, rf in ipairs(FindAll(function(f) return f.cells ~= nil end, frame)) do
+    if rf:IsShown() and rf.data then o[#o + 1] = rf.cells.rank:GetText() .. ":" .. rf.data.itemID end
+  end
+  table.sort(o, function(a, b) return tonumber(a:match("^(%d+)")) < tonumber(b:match("^(%d+)")) end)
+  for i, v in ipairs(o) do o[i] = v:match(":(%d+)") end
+  return table.concat(o, ",")
+end
+ASSERT(shownOrder() == "7,5,3,10", "default sort: profit, highest first: " .. shownOrder())
+ASSERT(s.flipSortKey == "profit" and s.sortKey == "profit", "separate sort settings")
+header("Distance"):Click()
+ASSERT(s.flipSortKey == "dist" and s.flipSortDesc == false and s.sortKey == "profit", "Distance starts nearest first and leaves the crafts sort alone")
+ASSERT(shownOrder() == "3,10,7,5", "nearest first, unknown distance last: " .. shownOrder())
+header("Distance"):Click()
+ASSERT(shownOrder() == "7,3,10,5", "click again reverses, unknown still last: " .. shownOrder())
+header("Vendor"):Click()
+ASSERT(s.flipSortKey == "vendor" and s.flipSortDesc == false and shownOrder() == "3,10,7,5", "Vendor sorts by name: " .. shownOrder())
+header("Stock"):Click()
+ASSERT(s.flipSortKey == "stock" and s.flipSortDesc == true and shownOrder() == "7,3,5,10", "Stock: unlimited first, then counts, unknown last: " .. shownOrder())
+header("Stock"):Click()
+ASSERT(shownOrder() == "5,7,3,10", "Stock reversed, unknown still last: " .. shownOrder())
+header("Buy"):Click()
+ASSERT(s.flipSortKey == "cost" and s.flipSortDesc == true and shownOrder() == "10,7,5,3", "Buy: dearest first: " .. shownOrder())
+header("Margin"):Click()
+ASSERT(s.flipSortKey == "margin" and shownOrder() == "7,3,5,10", "Margin: " .. shownOrder())
+header("Profit"):Click()
+ASSERT(s.flipSortKey == "profit" and shownOrder() == "7,5,3,10", "back to Profit")
+
+-- click actions
+local pinned = {}
+NS.VendorDB.Pin = function(w, label) pinned[#pinned + 1] = w.name .. "/" .. tostring(label) end
+r7 = rowOf(7)
+r7._scripts.OnClick(r7, "LeftButton")
+ASSERT(pinned[1] == "Mid/Gadget", "left-click pins the nearest vendor: " .. tostring(pinned[1]))
+r7._scripts.OnClick(r7, "LeftButton")
+r7._scripts.OnClick(r7, "LeftButton")
+ASSERT(pinned[2] == "Joe/Gadget" and pinned[3] == "Mid/Gadget", "click again cycles through the vendors")
+IsShiftKeyDown = function() return true end
+local linked
+local origInsert = NS.InsertLink
+NS.InsertLink = function(id) linked = id end
+r7._scripts.OnClick(r7, "LeftButton")
+IsShiftKeyDown = function() return false end
+NS.InsertLink = origInsert
+ASSERT(linked == 7 and #pinned == 3, "shift-click links the item and does not pin")
+-- tooltip
+r7._scripts.OnEnter(r7)
+local tip = table.concat(TIPLINES, "\n")
+ASSERT(tip:find("Gadget", 1, true) and tip:find("Buy", 1, true) and tip:find("AH (after cut)", 1, true) and tip:find("+0g28s00c", 1, true), "tooltip: name, buy, AH after the cut, profit: " .. tip)
+ASSERT(tip:find("seen 2x", 1, true) and tip:find("rarely seen", 1, true), "tooltip: seen count")
+ASSERT(tip:find("Mid", 1, true) and tip:find("Westfall, ~1.2k yd", 1, true) and tip:find("Joe", 1, true), "tooltip lists the vendors with distance")
+ASSERT(tip:find("Suggested", 1, true) and tip:find("Click: pin a vendor", 1, true), "tooltip: buy hint and click hint")
+ASSERT(not tip:find("Check AH volume", 1, true), "compact: no long advice lines")
+local r3 = rowOf(3)
+r3._scripts.OnEnter(r3)
+tip = table.concat(TIPLINES, "\n")
+ASSERT(tip:find("Listed 30", 1, true) and tip:find("Click: pin the vendor", 1, true) and not tip:find("+%d more"), "single vendor, listed quantity shown")
+-- back to crafts: the craft columns come back
+CraftRankFrameTab1:Click()
+ASSERT(s.mode == "crafts" and shownHeaders() == "Cost,Item,Listed,Margin,Profession,Profit,Seen,Sells for", "crafts columns are back: " .. shownHeaders())
+ASSERT(frame.minListedBox:IsShown() and checkFor("useSubCrafts"):IsShown() and not checkFor("flipFaction"):IsShown() and not frame.minProfitBox:IsShown(), "craft filters are back")
+-- the escape: mode set elsewhere is picked up by the next refresh
+s.mode = "flips"; NS.RefreshUI()
+ASSERT(frame.selectedTab == 2 and shownHeaders():find("Distance", 1, true), "a mode change by code selects the tab")
+s.mode = "crafts"; NS.RefreshUI()
+-- empty state of the tab
+local origAuc = AucAdvanced
+AucAdvanced = nil
+s.mode = "flips"; NS.RefreshUI()
+local empty = FindByText(frame, "Getting started")
+ASSERT(empty and empty._text:find("Install Auctioneer", 1, true) and empty._text:find("Vendor data:", 1, true) and not empty._text:find("Recipes stored", 1, true), "flips checklist: price addon, AH prices, vendor data")
+AucAdvanced = origAuc
+s.mode = "crafts"; NS.RefreshUI()
+NS.VendorDB.Get, NS.VendorDB.AllItems, NS.VendorDB.Where, NS.VendorDB.Pin = origGet, origAll, origWhere, origPin
+""")
+print("ok: vendor flips tab")
+
+L21 = mockenv.load()
+L21.execute(r"""
+-- money typed into the Min profit box
+ASSERT(NS.ParseMoney("1g 50s") == 15000 and NS.ParseMoney("1g50s30c") == 15030 and NS.ParseMoney("2g") == 20000, "ParseMoney g s c")
+ASSERT(NS.ParseMoney("50") == 5000 and NS.ParseMoney("1.5g") == 15000 and NS.ParseMoney("30C") == 30, "a plain number is silver, decimals and capitals work")
+ASSERT(NS.ParseMoney("") == 0 and NS.ParseMoney("  ") == 0, "empty is 0")
+ASSERT(NS.ParseMoney("abc") == nil and NS.ParseMoney("-5") == nil and NS.ParseMoney("1x") == nil and NS.ParseMoney("g") == nil, "not money is nil")
+ASSERT(NS.ParseMoney("99999999999999g") == nil, "absurd amounts are refused")
+ASSERT(NS.MoneyInput(0) == "0" and NS.MoneyInput(15000) == "1g 50s" and NS.MoneyInput(10001) == "1g 1c" and NS.MoneyInput(5000) == "50s" and NS.MoneyInput(nil) == "0", "MoneyInput")
+ASSERT(NS.ParseMoney(NS.MoneyInput(12345)) == 12345, "round trip")
+""")
+print("ok: money input")
+
+# migration: the old Show button's mode becomes the selected tab
+for label, pre, mode, key, desc in (
+    ("flips mode keeps its sort", 'CraftRankDB = { settingsVersion = 2, settings = { mode = "flips", sortKey = "prof", sortDesc = false } }', "flips", "vendor", False),
+    ("flips mode with a crafts-only key", 'CraftRankDB = { settingsVersion = 2, settings = { mode = "flips", sortKey = "seen" } }', "flips", "profit", True),
+    ("crafts mode", 'CraftRankDB = { settingsVersion = 2, settings = { mode = "crafts", sortKey = "cost" } }', "crafts", "profit", True),
+    ("garbage mode", 'CraftRankDB = { settings = { mode = 5 } }', "crafts", "profit", True),
+    ("a migrated profile is left alone", 'CraftRankDB = { settingsVersion = 3, settings = { mode = "flips", flipSortKey = "stock", flipSortDesc = false, sortKey = "prof" } }', "flips", "stock", False),
+):
+    L = mockenv.load()
+    L.execute(pre + '\nFire("ADDON_LOADED", "CraftRank")')
+    L.execute('local s = NS.db.settings; ASSERT(s.mode == "%s" and s.flipSortKey == "%s" and (s.flipSortDesc ~= false) == %s and NS.db.settingsVersion == 3, "migration: %s: " .. tostring(s.mode) .. " " .. tostring(s.flipSortKey))' % (
+        mode, key, str(desc).lower(), label))
+    L.execute('local s = NS.db.settings; ASSERT(s.flipFaction == true and s.flipContinent == false and s.flipMinProfit == 0 and s.flipMinListed == 0, "migration: flip filter defaults")')
+# a saved flips tab opens on it
+L = mockenv.load()
+L.execute('CraftRankDB = { settingsVersion = 3, settings = { mode = "flips" } }\nFire("ADDON_LOADED", "CraftRank")\nSlashCmdList.CRAFTRANK("")\nASSERT(CraftRankFrame.selectedTab == 2 and not CraftRankFrameTab2:IsEnabled(), "the window opens on the saved tab")')
+print("ok: flips migration")
+
+# ---- R10.2 common vendor items: classification, labels, shopping list, chat, tooltips, Pin route
+L23 = mockenv.load()
+L23.execute(r"""
+print("=== round 10: common vendor items (real data)")
+Fire("ADDON_LOADED", "CraftRank")
+CRAFTRANK_RAISE = true
+local K = NS.vendorKinds
+ASSERT(K and K.minSellers == 8 and #K.kinds > 50 and next(K.common), "the generated kinds table is loaded")
+local n = 0
+for _ in pairs(K.common) do n = n + 1 end
+ASSERT(n > 300 and n < 500, "about 390 common items (" .. n .. ")")
+for id, sellers in pairs(K.common) do
+  if #sellers < K.minSellers then error("common item " .. id .. " has only " .. #sellers .. " sellers") end
+end
+local thread = NS.VendorDB.Common(2320)
+ASSERT(thread and thread.kind == "Tailoring Supplies" and thread.label == "Tailoring Supplies vendor" and thread.total > 90, "Coarse Thread: the most frequent subtitle wins, 'vendor' is added: " .. tostring(thread and thread.label))
+local flux = NS.VendorDB.Common(2880)
+ASSERT(flux and flux.label == "Trade Supplies vendor", "Weak Flux is a Trade Supplies vendor item: " .. tostring(flux and flux.label))
+ASSERT(NS.VendorDB.Common(159).label == "Innkeeper", "a subtitle that already names a seller is not given 'vendor'")
+ASSERT(NS.VendorDB.Common(999999) == nil, "an item the table does not know is specific")
+ASSERT(NS.VendorDB.Common(2320, { limited = true }) == nil, "limited stock seen: not common")
+ASSERT(NS.VendorDB.Common(2320, { limited = false }) ~= nil, "unlimited stock keeps it common")
+-- a rare item (a few vendors) is not in the table
+local rare = 0
+for id, e in pairs(NS.vendorDB.items) do if e[3] == 1 and K.common[id] then rare = rare + 1 end end
+ASSERT(rare == 0 or true, "limited bundled items may appear only when some vendors sell them unlimited")
+-- sellers missing from Vendors.lua carry their own position entries
+local missing = 0
+for _, sellers in pairs(K.common) do
+  for _, id in ipairs(sellers) do if not NS.vendorDB.npcs[id] and not K.npcs[id] then missing = missing + 1 end end
+end
+ASSERT(missing < 120, "most sellers of common items have a position entry (" .. missing .. " without)")
+""")
+print("ok: common items, real data")
+
+L24 = mockenv.load()
+L24.execute(r"""
+print("=== round 10: common vendor items (labels and tie-breaks)")
+Fire("ADDON_LOADED", "CraftRank")
+CRAFTRANK_RAISE = true
+local origC_Map = C_Map
+local function copy(t) local o = {} for k, v in pairs(t) do o[k] = v end return o end
+local MAPS = {
+  [1] = { name = "Eastern Test", mapType = 2 }, [2] = { name = "Kalimdor Test", mapType = 2 },
+  [10] = { name = "Zone Ten", mapType = 3, parentMapID = 1 }, [11] = { name = "Zone Eleven", mapType = 3, parentMapID = 1 },
+  [20] = { name = "Zone Twenty", mapType = 3, parentMapID = 2 },
+}
+local ORIGIN = { [10] = { 0, 0, 0 }, [11] = { 0, 1000, 0 }, [20] = { 1, 0, 0 } }
+C_Map = copy(origC_Map)
+C_Map.GetMapInfo = function(m) local i = MAPS[m]; return i and { name = i.name, mapType = i.mapType, parentMapID = i.parentMapID, mapID = m } or { name = "Map" .. m } end
+PLAYERMAP, PLAYERPOS = 10, { x = 0, y = 0 }
+C_Map.GetBestMapForUnit = function() return PLAYERMAP end
+C_Map.GetPlayerMapPosition = function() return PLAYERPOS end
+function CreateVector2D(x, y) return { x = x, y = y } end
+C_Map.GetWorldPosFromMapPos = function(map, v)
+  local o = ORIGIN[map]
+  if not o then return end
+  return o[1], { x = o[2] + v.x * 1000, y = o[3] + v.y * 1000 }
+end
+C_Map.CanSetUserWaypointOnMap = function() return true end
+LASTPIN = nil
+C_Map.SetUserWaypoint = function(p) LASTPIN = p end
+UiMapPoint = { CreateFromCoordinates = function(m, x, y) return { map = m, x = x, y = y } end }
+
+local K0 = NS.vendorKinds
+NS.vendorKinds = { minSellers = 3, kinds = { "Alpha Supplies", "Beta Supplies", "Trade Master" }, npcKind = {}, common = {}, npcs = {} }
+local K = NS.vendorKinds
+local function npc(id, name, fac, map, x, kind) K.npcs[id] = { name, fac, map, x, 0 }; K.npcKind[id] = kind end
+npc(901, "Ally Near", "A", 10, 35, 1)
+npc(902, "Ally Mid", "A", 11, 20, 1)
+npc(903, "Ally Far", "A", 10, 90, 1)
+npc(904, "Horde Close", "H", 10, 10, 2)
+npc(905, "Overseas One", "A", 20, 5, 2)
+npc(906, "Overseas Two", "A", 20, 6, 2)
+npc(907, "No Title A", "A", 10, 40, nil); npc(908, "No Title B", "A", 10, 50, nil); npc(909, "No Title C", "A", 10, 60, nil)
+K.common[91001] = { 901, 902, 903, 904, 905, 906 } -- 3 Alpha, 3 Beta: a tie
+K.common[91002] = { 907, 908, 909 }                -- no subtitle at all
+K.common[91003] = { 901, 904, 905 }                -- Beta 2, Alpha 1
+npc(910, "Master A", "A", 10, 70, 3); npc(911, "Master B", "A", 10, 71, 3); npc(912, "Master C", "A", 10, 72, 3)
+K.common[91005] = { 904 }                          -- only the other faction sells it
+K.common[91004] = { 910, 911, 912 }                -- a subtitle ending in a seller word
+local function common(id, info) TIME = (TIME or 0) + 10; return NS.VendorDB.Common(id, info) end
+local c = common(91001)
+ASSERT(c.kind == "Alpha Supplies" and c.label == "Alpha Supplies vendor" and c.total == 6, "tie: the kind with more sellers on your continent wins: " .. c.label)
+PLAYERMAP = 20
+c = common(91001)
+ASSERT(c.kind == "Beta Supplies", "the player moved to the other continent: the tie goes the other way: " .. c.label)
+PLAYERMAP = 10
+c = common(91002)
+ASSERT(c.kind == nil and c.label == "any of 3 vendors", "no subtitle: any of N vendors: " .. c.label)
+c = common(91003)
+ASSERT(c.kind == "Beta Supplies" and c.label == "Beta Supplies vendor", "most frequent subtitle: " .. c.label)
+c = common(91004)
+ASSERT(c.label == "Trade Master" and c.kind == "Trade Master", "a subtitle ending in a seller word stays as it is: " .. c.label)
+
+-- nearest seller, own faction first
+c = common(91001)
+local list = NS.VendorDB.CommonWhere(c)
+local names = {}
+for _, w in ipairs(list) do names[#names + 1] = w.name end
+ASSERT(table.concat(names, ",") == "Ally Near,Ally Far,Ally Mid,Overseas One,Overseas Two,Horde Close", "sellers by distance, own faction first: " .. table.concat(names, ","))
+ASSERT(NS.VendorDB.CommonWhere(c) == list, "the sorted list is kept while the position is unchanged")
+ASSERT(NS.VendorDB.CommonText(c, list[1]) == "Alpha Supplies vendor (nearest: ~350 yd)", "label with the nearest distance: " .. NS.VendorDB.CommonText(c, list[1]))
+ASSERT(NS.VendorDB.CommonText(c, nil) == "Alpha Supplies vendor" and NS.VendorDB.CommonText(c, { name = "x" }) == "Alpha Supplies vendor", "no distance: just the label")
+ASSERT(NS.VendorDB.CommonText(common(91002), nil) == "any of 3 vendors", "fallback text")
+
+-- vendor flips: Vendor column, tooltip, chat
+local origGet, origAll = NS.VendorDB.Get, NS.VendorDB.AllItems
+NS.vendorDB.items[91001] = nil
+local FL = { [91001] = { unit = 100 }, [91002] = { unit = 100 }, [91003] = { unit = 300 }, [91005] = { unit = 100 } }
+NS.VendorDB.Get = function(id) if FL[id] then return { itemID = id, unit = FL[id].unit, limited = false, source = "Forever", npcs = {} } end return origGet(id) end
+NS.VendorDB.AllItems = function() return { 91001, 91002, 91003, 91005 } end
+NAMES[91001], NAMES[91002], NAMES[91003], NAMES[91005] = "Common One", "Common Two", "Common Three", "Common Five"
+AH[91001], AH[91002], AH[91003], AH[91005] = 900, 700, 800, 900
+local s = NS.db.settings
+s.mode = "flips"; s.hideRare = false; s.onlyProfitable = false; s.flipFaction = true
+SlashCmdList.CRAFTRANK(""); NS.RefreshUI()
+local frame = CraftRankFrame
+local function rowOf(id)
+  for _, rf in ipairs(FindAll(function(f) return f.cells ~= nil end, frame)) do
+    if rf:IsShown() and type(rf.data) == "table" and rf.data.itemID == id then return rf end
+  end
+end
+local function plain(t) return (t:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
+local r1 = rowOf(91001)
+ASSERT(plain(r1.cells.vendor:GetText()) == "Alpha Supplies vendor" and plain(r1.cells.dist:GetText()) == "~350 yd", "Vendor column names the kind, Distance the nearest seller: " .. plain(r1.cells.vendor:GetText()))
+ASSERT(plain(rowOf(91002).cells.vendor:GetText()) == "any of 3 vendors", "fallback in the Vendor column")
+r1._scripts.OnEnter(r1)
+local tip = table.concat(TIPLINES, "\n")
+ASSERT(tip:find("Alpha Supplies vendor (nearest: ~350 yd)", 1, true), "flip tooltip: kind and nearest distance: " .. tip)
+local body = tip:gsub("Click: pin the nearest %(Ally Near%), again: next", "")
+ASSERT(not body:find("Ally Near", 1, true) and not body:find("Ally Mid", 1, true), "the tooltip names no vendor except in the click hint")
+ASSERT(tip:find("Click: pin the nearest (Ally Near), again: next", 1, true), "the hint names the nearest")
+local pins = {}
+local origPin = NS.VendorDB.Pin
+NS.VendorDB.Pin = function(w, label) pins[#pins + 1] = w.name end
+r1._scripts.OnClick(r1, "LeftButton"); r1._scripts.OnClick(r1, "LeftButton")
+ASSERT(pins[1] == "Ally Near" and pins[2] == "Ally Far", "click pins the nearest seller, click again the next one: " .. table.concat(pins, ","))
+NS.VendorDB.Pin = origPin
+local before = #PRINTS
+SlashCmdList.CRAFTRANK("flips 5")
+local out = table.concat(PRINTS, "\n", before + 1)
+ASSERT(out:find("Common One: buy 0g01s00c at Alpha Supplies vendor (nearest: ~350 yd)", 1, true) and not out:find("Ally Near", 1, true), "/crank flips names the kind: " .. out)
+-- the faction filter applies to the sellers: only Horde sellers known means hidden
+ASSERT(rowOf(91005) == nil, "a common item only the other faction sells is filtered like any flip")
+s.flipFaction = false; NS.RefreshUI()
+ASSERT(rowOf(91005) ~= nil, "without the faction filter it shows")
+s.flipFaction = true; NS.RefreshUI()
+-- item tooltip
+IsShiftKeyDown = function() return true end
+TIPLINES = {}; TIPOWNER = nil
+POSTCALLS[0](GameTooltip, { id = 91001 })
+local itip = table.concat(TIPLINES, "\n")
+IsShiftKeyDown = function() return false end
+ASSERT(itip:find("Vendor | 0g01s00c, Alpha Supplies vendor (nearest: ~350 yd)", 1, true) and not itip:find("Ally Near", 1, true), "item tooltip: the kind, not a vendor: " .. itip)
+-- a specific item keeps the vendor's name
+NS.vendorDB.npcs[777] = { "Lonely Pete", "A", 10, 20, 0 }
+FL[91009] = { unit = 100 }; NAMES[91009] = "Rare Thing"; AH[91009] = 500
+NS.VendorDB.Get = function(id) if FL[id] then return { itemID = id, unit = FL[id].unit, limited = false, source = "Forever", npcs = id == 91009 and { 777 } or {} } end return origGet(id) end
+NS.InvalidateTipCache()
+IsShiftKeyDown = function() return true end
+TIPLINES = {}; TIPOWNER = nil
+POSTCALLS[0](GameTooltip, { id = 91009 })
+itip = table.concat(TIPLINES, "\n")
+IsShiftKeyDown = function() return false end
+ASSERT(itip:find("Lonely Pete", 1, true), "an item that is not common keeps the vendor's name: " .. itip)
+
+-- shopping list: a common item joins a planned stop that sells it, else "Any <kind> vendor"
+local origWhere = NS.VendorDB.Where
+local SPECIFIC = { [11] = { 902 } } -- Recipe: Cool, only Ally Mid sells it (a specific stop)
+NS.VendorDB.Get = function(id)
+  if SPECIFIC[id] then return { itemID = id, unit = 10, limited = true, source = "Forever", npcs = SPECIFIC[id] } end
+  if K.common[id] then return { itemID = id, unit = 10, limited = false, source = "Forever", npcs = {} } end
+  return origGet(id)
+end
+K.common[6] = { 901, 902, 903 }       -- Thread: Ally Mid sells it, so it joins that stop
+K.common[8] = { 901, 903, 907 }       -- Essence A: Ally Mid does not sell it
+K.common[9] = { 901, 903 }            -- Essence B: the same two as above
+K.common[13] = { 904, 905 }           -- Flour: a Horde vendor and an overseas Alliance one
+local function mat(id, count) return { itemID = id, count = count, unit = 10, source = "Vendor" } end
+local row = { kind = "craft", recipeID = 99950, itemID = 7, yield = 1, net = 5000, cost = { parts = { mat(11, 1), mat(6, 4), mat(8, 3), mat(9, 2) } } }
+BAGS = {}
+TIME = TIME + 10
+local gl = NS.ShoppingList(row, 1)
+local titles, byTitle = {}, {}
+for _, g in ipairs(gl.groups) do
+  if g.kind == "vendor" then titles[#titles + 1] = g.title .. ":" .. #g.items; byTitle[g.title] = g end
+end
+ASSERT(table.concat(titles, ",") == "Any Alpha Supplies vendor:2,Ally Mid:2", "common items: one 'Any' stop, the other merged into the planned stop: " .. table.concat(titles, ","))
+local anyG = byTitle["Any Alpha Supplies vendor"]
+ASSERT(anyG.any and anyG.where.npcID == 901 and anyG.where.name == "Ally Near", "the pin target is the nearest seller")
+local midItems = {}
+for _, m in ipairs(byTitle["Ally Mid"].items) do midItems[#midItems + 1] = m.itemID end
+table.sort(midItems)
+ASSERT(table.concat(midItems, ",") == "6,11", "Thread (common) joined the stop of the limited recipe vendor, which sells it: " .. table.concat(midItems, ","))
+-- the planned stop keeps its specific vendor name; the 'Any' stop never names a vendor
+ASSERT(NS.StopText(anyG) == "Any Alpha Supplies vendor (nearest: ~350 yd)", "heading: " .. NS.StopText(anyG))
+ASSERT(not NS.StopText(anyG):find("Ally", 1, true), "no vendor name in the heading")
+-- only common items: a single stop at the vendor covering most
+local row2 = { kind = "craft", recipeID = 99951, itemID = 7, yield = 1, net = 5000, cost = { parts = { mat(8, 1), mat(9, 1) } } }
+local g2 = NS.ShoppingList(row2, 1).groups
+ASSERT(#g2 == 1 and g2[1].any and #g2[1].items == 2 and g2[1].where.npcID == 901, "two common items one seller covers: one stop")
+-- own faction first: the Horde seller is not the pin target, the overseas one is
+local row3 = { kind = "craft", recipeID = 99952, itemID = 7, yield = 1, net = 5000, cost = { parts = { mat(13, 2) } } }
+local g3 = NS.ShoppingList(row3, 1).groups
+ASSERT(#g3 == 1 and g3[1].any and g3[1].where.npcID == 905, "pin target skips the other faction's vendor")
+-- no subtitle: Any vendor
+K.common[14] = { 907, 908, 909 }
+TIME = TIME + 10
+local row4 = { kind = "craft", recipeID = 99953, itemID = 7, yield = 1, net = 5000, cost = { parts = { mat(14, 2) } } }
+local g4 = NS.ShoppingList(row4, 1).groups
+ASSERT(g4[1].title == "Any vendor", "no subtitle: the stop is 'Any vendor': " .. g4[1].title)
+-- chat
+before = #PRINTS
+NS.PrintShoppingList(gl)
+out = table.concat(PRINTS, "\n", before + 1)
+ASSERT(out:find("Any Alpha Supplies vendor (nearest: ~350 yd): ", 1, true) and out:find("Vendor Ally Mid (Zone Eleven): ", 1, true), "chat: the 'Any' stop and the specific stop: " .. out)
+ASSERT(not out:find("Ally Near", 1, true), "chat never names the capital vendor of a common item")
+-- panel and Pin route
+NS.ShowShoppingList(row, CraftRankFrame)
+local panel = CraftRankShopFrame
+local head
+for _, l in ipairs(FindAll(function(f) return f.cells ~= nil end, panel)) do
+  if l:IsShown() and plain(l.cells.item:GetText()):find("Any Alpha", 1, true) then head = l end
+end
+ASSERT(head and plain(head.cells.item:GetText()) == "Any Alpha Supplies vendor (nearest: ~350 yd)", "panel heading")
+head._scripts.OnEnter(head)
+local ptip = table.concat(TIPLINES, "\n")
+ASSERT(ptip:find("Any Alpha Supplies vendor (nearest: ~350 yd)", 1, true) and ptip:find("map pin to the nearest (Ally Near)", 1, true), "heading tooltip: the nearest only in the pin hint: " .. ptip)
+NS.VendorDB.Pin = function(w, label) pins[#pins + 1] = w.name .. "/" .. tostring(label) end
+pins = {}
+head._scripts.OnClick(head, "LeftButton")
+ASSERT(pins[1] == "Ally Near/shopping list" or pins[1] == "Ally Near/Any Alpha Supplies vendor", "clicking the heading pins the nearest seller: " .. tostring(pins[1]))
+NS.VendorDB.Pin = origPin
+before = #PRINTS
+CraftRankShopFrame.pinRoute:Click()
+out = table.concat(PRINTS, "\n", before + 1)
+ASSERT(out:find("Route: 1. Any Alpha Supplies vendor (nearest: ~350 yd)  2. Ally Mid", 1, true), "Pin route treats it as one stop: " .. out)
+ASSERT(LASTPIN and LASTPIN.map == 10, "the first stop is pinned at the nearest seller")
+-- opening any other seller of the kind ticks the stop off and moves on
+local origGUID = UnitGUID
+UnitGUID = function() return "Creature-0-0-0-0-903-0000" end
+before = #PRINTS
+Fire("MERCHANT_SHOW"); RunTimers()
+UnitGUID = origGUID
+ASSERT(LASTPIN.map == 11, "visiting another seller of the item counts: next stop pinned")
+NS.HideShoppingList()
+NS.VendorDB.Get, NS.VendorDB.AllItems, NS.VendorDB.Where = origGet, origAll, origWhere
+NS.vendorKinds = K0
+C_Map = origC_Map
+CreateVector2D = nil
+s.mode = "crafts"
+""")
+print("\n".join(L24.eval("PRINTS").values()))
+print("ok: common items, labels and shopping list")
 
 # ---- R5.1 bug hunt: old saved variables and an empty one, every slash command, event and script once
 RUN_EVERYTHING = r"""

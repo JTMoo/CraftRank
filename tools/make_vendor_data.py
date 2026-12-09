@@ -85,7 +85,7 @@ def load_tylesser(folder):
             for i in range(0, len(flat) - 1, 3):
                 cnt = flat[i + 2] if i + 2 < len(flat) else 1
                 if not best or cnt > best[0]: best = (cnt, m, flat[i], flat[i + 1])
-        npcs[npc] = {"name": n["name"], "faction": n["faction"],
+        npcs[npc] = {"name": n["name"], "faction": n["faction"], "title": n["title"],
                      "map": best[1] if best else None, "x": best[2] if best else None, "y": best[3] if best else None}
     return vendors, npcs, ns.data.built["date"]
 

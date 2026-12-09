@@ -2,7 +2,7 @@
 ## Title: CraftRank
 ## Notes: Ranks crafts (incl. sub-crafts) and vendor flips by profit using Auctioneer prices.
 ## Author: Jonathan
-## Version: 0.13.0
+## Version: 0.14.0
 ## IconTexture: Interface\Icons\INV_Misc_Coin_02
 ## AddonCompartmentFunc: CraftRank_OnAddonCompartmentClick
 ## AddonCompartmentFuncOnEnter: CraftRank_OnAddonCompartmentEnter
@@ -14,6 +14,7 @@
 
 Core.lua
 Data\Vendors.lua
+Data\VendorKinds.lua
 Data\Recipes.lua
 VendorDB.lua
 Prices.lua

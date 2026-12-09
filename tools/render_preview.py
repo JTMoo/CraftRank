@@ -1,0 +1,1262 @@
+#!/usr/bin/env python3
+"""Renders CraftRank's UI states to PNG without the game (an approximation, see the README dev section).
+
+It loads the addon in the mock WoW runtime (tests/mockenv.py) with a sample data set, drives the UI like a
+user, dumps the mock frame tree for each state, resolves the anchors to rectangles, writes one HTML file per
+state (absolutely positioned divs imitating WoW) and screenshots them with Playwright (node).
+
+    python3 tools/render_preview.py [--out previews] [--only shopping] [--branch NAME]
+
+Output: <out>/<branch>/<state>.html and .png, index.html (a gallery) and a text report of layout problems:
+  red outline     text wider than its box (the game would cut it off)
+  orange outline  a frame or region outside its parent or the screen
+  yellow outline  text overlapping other text of the same window
+No Blizzard art or font is used: panels are flat colours, icons are grey squares with the item id, the
+font is DejaVu Serif scaled to roughly the width of Friz Quadrata.
+"""
+import argparse, html, json, os, re, subprocess, sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, os.path.join(ROOT, "tests"))
+import mockenv  # noqa: E402
+
+SCREEN_W, SCREEN_H = 1920, 1080  # the UI space of a 1080p screen at UI scale 1 (--screen WxH)
+FONT_FILE = "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf"
+FONT_FILE_BOLD = "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf"
+FONT_SCALE = 0.86  # DejaVu Serif is wider than Friz Quadrata; scale both rendering and measuring
+
+GOLD = (1.0, 0.82, 0.0)
+WHITE = (1.0, 1.0, 1.0)
+GREY = (0.5, 0.5, 0.5)
+FONTS = {  # font object -> (size, color)
+    "GameFontNormal": (12, GOLD), "GameFontNormalSmall": (10, GOLD), "GameFontNormalLarge": (16, GOLD),
+    "GameFontHighlight": (12, WHITE), "GameFontHighlightSmall": (10, WHITE), "GameFontHighlightLarge": (16, WHITE),
+    "GameFontDisable": (12, GREY), "GameFontDisableSmall": (10, GREY),
+}
+STRATA = {"BACKGROUND": 0, "LOW": 1, "MEDIUM": 2, "HIGH": 3, "DIALOG": 4, "FULLSCREEN": 5,
+          "FULLSCREEN_DIALOG": 6, "TOOLTIP": 7}
+LAYERS = {"BACKGROUND": 0, "BORDER": 1, "ARTWORK": 2, "OVERLAY": 3, "HIGHLIGHT": 4}
+
+# ---------------------------------------------------------------------------------------------------------
+# Sample data (Lua). Item ids 91xxx are made up; the unlearned Leatherworking craft uses the bundled data.
+
+SAMPLE = r'''
+CraftRankDB = nil -- the real defaults: all professions, Min listed 100
+NAMES = { [2307] = "Fine Leather Boots", [2318] = "Light Leather", [2320] = "Coarse Thread", [2406] = "Pattern: Fine Leather Boots" }
+local items = {
+  [91001] = { "Linen Cloth", 40 }, [91002] = { "Wool Cloth", 120 }, [91003] = { "Silk Cloth", 650 },
+  [91004] = { "Mageweave Cloth", 900 }, [91005] = { "Runecloth", 1800 },
+  [91006] = { "Coarse Thread", 40 }, [91007] = { "Fine Thread", 320 }, [91008] = { "Silken Thread", 2000 },
+  [91009] = { "Blue Dye", 250 }, [91010] = { "Bolt of Wool Cloth", 560 }, [91011] = { "Bolt of Silk Cloth", 3100 },
+  [91012] = { "Bolt of Mageweave", 4200 }, [91013] = { "Bolt of Runecloth", 9500 },
+  [91101] = { "Woolen Cape", 5400 }, [91102] = { "Silk Headband", 16500 }, [91103] = { "Mageweave Bag", 24800 },
+  [91104] = { "Runecloth Robe with a Very Long Name Indeed", 61000 }, [91105] = { "Bolt of Wool Cloth", 560 },
+  [91106] = { "Mooncloth", 52000 },
+  [91210] = { "Copper Bar", 90 }, [91211] = { "Tin Bar", 210 }, [91201] = { "Bronze Bar", 380 },
+  [91202] = { "Bronze Axe", 2900 }, [91203] = { "Heavy Bronze Mace", 5100 }, [91212] = { "Weak Flux", 100 },
+  [91301] = { "Minor Healing Potion", 700 }, [91302] = { "Flask of Petrification", 120000 },
+  [91303] = { "Rune Thread", 420 },
+  [91401] = { "Pattern: Red Woolen Bag", 3200 }, [91402] = { "Elven Wine", 210 }, [91403] = { "Imported Zhevra Hide", 2400 },
+  [91404] = { "Moonwell Water", 700 }, [91405] = { "Recipe: Goblin Rocket Fuel", 5200 }, [91406] = { "Smoked Sagefish", 35 },
+  [91407] = { "Handful of Copper Bolts", 330 },
+}
+AH = {}; SEEN = {}
+for id, e in pairs(items) do NAMES[id] = e[1]; AH[id] = e[2]; SEEN[id] = 12 + id % 40 end
+AH[91006] = nil; AH[91007] = nil; AH[91008] = nil; AH[91009] = nil; AH[91212] = nil; AH[91303] = nil -- vendor goods have no AH price
+AH[2307] = 21000; AH[2318] = 150; AH[2320] = 40; SEEN[2307] = 9
+SEEN[91103] = 3; SEEN[91104] = 2; SEEN[91407] = 3
+AH[91104] = 61000
+C_Item.GetItemIconByID = function(id) return id end -- the preview draws the id on the icon square
+local origInfo = C_Item.GetItemInfo
+C_Item.GetItemInfo = function(id)
+  local name, _, q, a, b, c, d, e, f, g, price, h, i, bind = origInfo(id)
+  if not NAMES[id] then return end
+  return NAMES[id], "|cff1eff00|Hitem:" .. id .. "::::::::60:::::|h[" .. NAMES[id] .. "]|h|r", 2, 1, 1, "", "", "", 1, "", 10 + id % 7, 1, 1, 0
+end
+setmetatable(AH, nil)
+
+RECIPES = {
+  [5101] = { name = "Bolt of Wool Cloth", out = 91010, r = { { 91002, 3 } } },
+  [5102] = { name = "Bolt of Silk Cloth", out = 91011, r = { { 91003, 4 } } },
+  [5103] = { name = "Bolt of Mageweave", out = 91012, r = { { 91004, 4 } } },
+  [5111] = { name = "Woolen Cape", out = 91101, r = { { 91010, 5 }, { 91007, 2 } } },
+  [5112] = { name = "Silk Headband", out = 91102, r = { { 91011, 3 }, { 91008, 2 }, { 91009, 1 } } },
+  [5113] = { name = "Mageweave Bag", out = 91103, r = { { 91012, 3 }, { 91008, 3 } } },
+  [5114] = { name = "Runecloth Robe", out = 91104, r = { { 91013, 4 }, { 91005, 6 }, { 91008, 4 }, { 91009, 2 } } },
+  [5115] = { name = "Mooncloth", out = 91106, r = { { 91013, 1 }, { 91303, 2 } } },
+  [5104] = { name = "Bolt of Runecloth", out = 91013, r = { { 91005, 4 } } },
+}
+PROFESSION = "Tailoring"
+CD[5115] = 3600 * 30
+PROFS = { { name = "Tailoring", line = 197, rank = 205, max = 225 } }
+GetProfessions = function() return 1 end
+GetProfessionInfo = function(i) local p = PROFS[i]; return p.name, 1, p.rank, p.max, 0, 0, p.line end
+C_SpellBook = { IsSpellKnown = function() return false end }
+Fire("ADDON_LOADED", "CraftRank")
+CRAFTRANK_RAISE = false
+local s = NS.db.settings
+s.hideRare = false; s.onlyProfitable = false; s.mode = "crafts"; s.minListed = 100
+NS.RefreshProfessions()
+-- Bob, an alt with Blacksmithing and Leatherworking
+NS.db.chars["Bob-Realm"] = { professions = { { line = 164, name = "Blacksmithing", rank = 120, max = 150 }, { line = 165, name = "Leatherworking", rank = 90, max = 150 } },
+  known = {}, knownCount = {}, recipes = {
+  [5201] = { name = "Smelt Bronze", profession = "Blacksmithing", output = 91201, qtyMin = 2, qtyMax = 2, learned = true,
+    reagents = { { items = { 91210 }, count = 1 }, { items = { 91211 }, count = 1 } } },
+  [5202] = { name = "Bronze Axe", profession = "Blacksmithing", output = 91202, qtyMin = 1, qtyMax = 1, learned = true,
+    reagents = { { items = { 91201 }, count = 6 }, { items = { 91212 }, count = 1 } } },
+  [5203] = { name = "Heavy Bronze Mace", profession = "Blacksmithing", output = 91203, qtyMin = 1, qtyMax = 1, learned = true,
+    reagents = { { items = { 91201 }, count = 8 }, { items = { 91212 }, count = 2 } } },
+} }
+-- Vendors: Coarse/Fine thread, Blue Dye and Weak Flux are common goods; Silken Thread has a single seller
+local V = {
+  Tharynn = { name = "Tharynn Bouden", zone = "Elwynn Forest", npcID = 1001, map = 37, x = 0.42, y = 0.66, dist = 350, faction = "Alliance" },
+  Drusilla = { name = "Drusilla La Salle", zone = "Elwynn Forest", npcID = 1002, map = 37, x = 0.5, y = 0.2, dist = 820, faction = "Alliance" },
+  Mazk = { name = "Mazk Snipeshot", zone = "Stranglethorn Vale", npcID = 1003, map = 224, x = 0.27, y = 0.77, dist = 5200, faction = "Horde" },
+  Elara = { name = "Elara Moonwhisper", zone = "Darnassus", npcID = 1004, map = 89, x = 0.4, y = 0.5, continentName = "Kalimdor", faction = "Alliance" },
+}
+for _, w in pairs(V) do w.sameContinent = w.name ~= "Elara Moonwhisper" end
+local vendorOf = { [91007] = V.Tharynn, [91009] = V.Tharynn, [91212] = V.Tharynn, [91006] = V.Tharynn, [91008] = V.Mazk, [91303] = V.Drusilla }
+for id, price in pairs({ [91006] = 40, [91007] = 320, [91008] = 2000, [91009] = 250, [91212] = 100, [91303] = 420 }) do
+  local w = vendorOf[id]
+  NS.db.vendorItems[id] = { price = price, vendor = w.name, zone = w.zone, npcID = w.npcID, map = w.map, x = w.x, y = w.y, limited = false }
+end
+-- vendor flips: items the vendors sell for less than the AH pays
+local flipOf = { [91401] = { V.Tharynn, 600, true, 3 }, [91402] = { V.Tharynn, 90 }, [91403] = { V.Mazk, 1200 }, [91404] = { V.Elara, 150 },
+  [91405] = { V.Drusilla, 4800, true }, [91406] = { V.Drusilla, 40 }, [91407] = { V.Tharynn, 100 } }
+for id, f in pairs(flipOf) do
+  local w = f[1]
+  NS.db.vendorItems[id] = { price = f[2], vendor = w.name, zone = w.zone, npcID = w.npcID, map = w.map, x = w.x, y = w.y, limited = f[3] or false, stock = f[4] }
+end
+local MULTI = { [91401] = { V.Tharynn, V.Drusilla, V.Mazk, V.Elara } } -- nearest first, like the real list
+-- Common goods: unlimited stock at many vendors, so they are named by the kind of vendor, not by one vendor
+MULTI[91009] = { V.Tharynn, V.Drusilla }; MULTI[91407] = { V.Tharynn, V.Drusilla, V.Mazk }
+NS.vendorKinds = { minSellers = 8, kinds = { "Trade Supplies" }, npcKind = { [1001] = 1, [1002] = 1, [1003] = 1 }, npcs = {},
+  common = { [91009] = { 1001, 1002 }, [91407] = { 1001, 1002, 1003 } } }
+NS.VendorDB.Where = function(info)
+  local list = MULTI[info.itemID]
+  if not list then
+    list = {}
+    for _, w in pairs(V) do if w.name == info.vendor then list = { w } end end
+  end
+  local out = {}
+  for i, w in ipairs(list) do out[i] = setmetatable({}, { __index = w }) end
+  return out
+end
+-- the unlearned craft from the bundled data, taught by a vendor
+NS.recipeDB.items[2158] = 2406
+C_TradeSkillUI.GetRecipeSourceText = function() return "|cffffd100Vendor:|r Bob|nOrgrimmar" end
+NS.db.vendorItems[2406] = { price = 500, vendor = "Bob Vendor", zone = "Orgrimmar", npcID = 1010, map = 85, x = 0.5, y = 0.5, limited = true }
+AH[2406] = nil
+-- listing data: a market scan found these quantities
+local now = 1000000
+NS.Market.Ingest({ [91101] = { n = 12, q = 240, ns = 6, low = 5200, sellers = { A = 100, B = 90, C = 50 } },
+  [91102] = { n = 5, q = 160, ns = 3, low = 15800, sellers = { A = 100, B = 60 } },
+  [91103] = { n = 3, q = 40, ns = 2, low = 24000, sellers = { A = 40 } },
+  [91104] = { n = 2, q = 12, ns = 1, low = 60000, sellers = { A = 12 } },
+  [91202] = { n = 20, q = 420, ns = 8, low = 2800, sellers = { A = 200, B = 220 } },
+  [91203] = { n = 6, q = 130, ns = 4, low = 4900, sellers = { A = 130 } },
+  [91106] = { n = 9, q = 150, ns = 4, low = 51000, sellers = { A = 150 } },
+  [91401] = { n = 4, q = 64, ns = 3, low = 3100, sellers = { A = 40, B = 24 } }, [91402] = { n = 15, q = 420, ns = 7, low = 200, sellers = { A = 220, B = 200 } },
+  [91404] = { n = 3, q = 18, ns = 2, low = 690, sellers = { A = 18 } }, [91407] = { n = 30, q = 250, ns = 9, low = 320, sellers = { A = 250 } } },
+  { [91401] = true, [91402] = true, [91404] = true, [91407] = true, [91101] = true, [91102] = true, [91103] = true, [91104] = true, [91202] = true, [91203] = true, [91106] = true }, now)
+NS.Market.Data().sales[91202] = { sold = 1, expired = 8, by = { Jon = { sold = 1, expired = 8 } } }
+SERVERTIME = now + 3600
+Fire("TRADE_SKILL_SHOW"); RunTimers()
+NS.RefreshProfessions()
+NS.db.helpDismissed = true
+NS.db.introSeen = true
+-- a ready-made stock in the bags so "(have 4)" shows
+BAGS = { [91002] = 20, [91004] = 4, [91210] = 4 }
+NS.Prices.ClearCache()
+'''
+
+# ---------------------------------------------------------------------------------------------------------
+# Frame tree dump (Lua -> JSON)
+
+DUMP = r'''
+function PreviewDump()
+  local ids = {}
+  for i, f in ipairs(ALL) do ids[f] = i end
+  local out = {}
+  for i, f in ipairs(ALL) do
+    local pts = {}
+    for _, p in ipairs(f._points) do
+      local e = { point = p[1] }
+      local a2 = p[2]
+      if type(a2) == "table" then e.rel = ids[a2]; e.relPoint = p[3]; e.x = p[4]; e.y = p[5]
+      elseif type(a2) == "string" then e.relPoint = a2; e.x = p[3]; e.y = p[4]
+      else e.x = p[2]; e.y = p[3] end
+      pts[#pts + 1] = e
+    end
+    local ap = f._allPoints
+    if type(ap) == "table" then ap = ids[ap] end
+    local scripts = {}
+    for k in pairs(f._scripts) do scripts[#scripts + 1] = k end
+    out[i] = { id = i, kind = f._kind, name = f._name, parent = f._parent and ids[f._parent] or nil,
+      shown = f._shown, points = pts, allPoints = ap, w = f._w, h = f._h, strata = f._strata, level = f._level,
+      font = type(f._font) == "string" and f._font or nil, text = f._text, justifyH = f._justifyH, justifyV = f._justifyV,
+      wrap = f._wrap, textColor = f._textColor, color = f._color, texture = type(f._texture) ~= "table" and f._texture or nil,
+      atlas = f._atlas, vertex = f._vertex, alpha = f._alpha, template = f._template, layer = f._layer,
+      enabled = f._enabled, checked = f._checked, scripts = scripts, hasData = f.data ~= nil,
+      isRow = f.cells ~= nil }
+  end
+  return out
+end
+function PreviewTip()
+  local out = {}
+  for i, l in ipairs(TIPDATA) do out[i] = { l = l.l, r = l.r, c = l.c, rc = l.rc, wrap = l.wrap, header = l.header } end
+  return out
+end
+'''
+
+
+def lua_to_py(v):
+    """Converts a lupa table to Python (sequences to lists, the rest to dicts)."""
+    if hasattr(v, "items") and not isinstance(v, (str, bytes)):
+        keys = list(v.keys())
+        if keys and all(isinstance(k, int) for k in keys) and sorted(keys) == list(range(1, len(keys) + 1)):
+            return [lua_to_py(v[k]) for k in sorted(keys)]
+        return {str(k): lua_to_py(x) for k, x in v.items()}
+    return v
+
+
+# ---------------------------------------------------------------------------------------------------------
+# Text: color codes, measuring
+
+_fonts = {}
+
+
+def pil_font(size, bold=False):
+    from PIL import ImageFont
+    key = (round(size * 4), bold)
+    if key not in _fonts:
+        _fonts[key] = ImageFont.truetype(FONT_FILE_BOLD if bold else FONT_FILE, key[0])
+    return _fonts[key]
+
+
+def parse_text(text, base):
+    """Splits WoW markup into runs: ("text", str, rgb) or ("icon", w, h, kind). base is the default color."""
+    runs = []
+    color = base
+    i = 0
+    buf = []
+
+    def flush():
+        if buf:
+            runs.append(("text", "".join(buf), color))
+            buf.clear()
+
+    n = len(text)
+    while i < n:
+        c = text[i]
+        if c == "\n":
+            flush(); runs.append(("br",)); i += 1; continue
+        if c == "\r" or (ord(c) < 32 and c != "\t"):
+            i += 1; continue
+        if c == "|" and i + 1 < n:
+            d = text[i + 1]
+            if d == "|":
+                buf.append("|"); i += 2; continue
+            if d == "n":
+                flush(); runs.append(("br",)); i += 2; continue
+            if d == "c" and i + 10 <= n:
+                flush()
+                h = text[i + 2:i + 10]
+                try:
+                    color = (int(h[2:4], 16) / 255, int(h[4:6], 16) / 255, int(h[6:8], 16) / 255)
+                except ValueError:
+                    pass
+                i += 10; continue
+            if d == "r":
+                flush(); color = base; i += 2; continue
+            if d == "T":
+                j = text.find("|t", i)
+                if j > 0:
+                    flush()
+                    parts = text[i + 2:j].split(":")
+                    size = 14
+                    try:
+                        size = int(parts[1]) or 14
+                    except (IndexError, ValueError):
+                        pass
+                    runs.append(("icon", size, size, "tex")); i = j + 2; continue
+            if d == "A":
+                j = text.find("|a", i)
+                if j > 0:
+                    flush()
+                    parts = text[i + 3:j].split(":")
+                    size = 12
+                    try:
+                        size = int(parts[1])
+                    except (IndexError, ValueError):
+                        pass
+                    runs.append(("icon", size, size, parts[0])); i = j + 2; continue
+            if d == "H":
+                j = text.find("|h", i + 2)
+                if j > 0:
+                    i = j + 2; continue
+            if d == "h":
+                i += 2; continue
+        buf.append(c); i += 1
+    flush()
+    return runs
+
+
+def run_width(runs, size, bold=False):
+    f = pil_font(size * FONT_SCALE, bold)
+    w = 0.0
+    for r in runs:
+        if r[0] == "text":
+            w += f.getlength(r[1]) / 4
+        elif r[0] == "icon":
+            w += r[1]
+    return w
+
+
+def lines_of(runs):
+    out, cur = [], []
+    for r in runs:
+        if r[0] == "br":
+            out.append(cur); cur = []
+        else:
+            cur.append(r)
+    out.append(cur)
+    return out
+
+
+def wrap_lines(runs, size, width, bold=False):
+    """Greedy word wrap. Returns a list of run lists."""
+    result = []
+    for line in lines_of(runs):
+        # tokens keep their color
+        tokens = []
+        for r in line:
+            if r[0] == "text":
+                for part in re.findall(r"\S+\s*|\s+", r[1]):
+                    tokens.append(("text", part, r[2]))
+            else:
+                tokens.append(r)
+        cur, curw = [], 0.0
+        for t in tokens:
+            tw = run_width([t], size, bold)
+            if cur and curw + tw > width + 0.5 and (t[0] != "text" or t[1].strip()):
+                result.append(cur); cur, curw = [], 0.0
+            cur.append(t); curw += tw
+        result.append(cur)
+    return result
+
+
+def rgb(c, a=1.0):
+    return "rgba(%d,%d,%d,%.3f)" % (round(c[0] * 255), round(c[1] * 255), round(c[2] * 255), a)
+
+
+# ---------------------------------------------------------------------------------------------------------
+# Layout
+
+
+class Layout:
+    def __init__(self, nodes, root_ids=None):
+        self.nodes = {n["id"]: n for n in nodes}
+        self.kids = {}
+        for n in nodes:
+            self.kids.setdefault(n.get("parent"), []).append(n["id"])
+        self.memo = {}
+        self.uiparent = next((n["id"] for n in nodes if n.get("name") == "UIParent"), None)
+        self.busy = set()
+
+    WINDOWS = ("CraftRankFrame", "CraftRankShopFrame", "CraftRankOptionsFrame", "CraftRankHelpStrip")
+
+    def window_of(self, nid):
+        """The window a node belongs to: the nearest ancestor that is a CraftRank window (attached panels count
+        as windows of their own: they sit beside the main window on purpose)."""
+        while nid is not None:
+            n = self.nodes[nid]
+            if n.get("name") in self.WINDOWS or n.get("parent") in (None, self.uiparent):
+                return nid
+            nid = n.get("parent")
+        return None
+
+    def parent_of(self, nid):
+        return self.nodes[nid].get("parent")
+
+    def visible(self, nid):
+        while nid is not None:
+            n = self.nodes[nid]
+            if not n["shown"]:
+                return False
+            nid = n.get("parent")
+        return True
+
+    def font_of(self, n):
+        font = n.get("font")
+        par = self.nodes.get(n.get("parent")) if n.get("parent") else None
+        if font is None and par and "SearchBoxTemplate" in (par.get("template") or "") and n["kind"] == "FontString":
+            return 10, GREY
+        if font in FONTS:
+            size, color = FONTS[font]
+        elif n["kind"] in ("Button",):
+            size, color = FONTS["GameFontNormal"]
+        elif n["kind"] == "EditBox":
+            size, color = 12, WHITE
+        else:
+            size, color = 12, WHITE
+        if n.get("textColor"):
+            tc = n["textColor"]
+            color = tuple(tc[:3]) if isinstance(tc, list) and len(tc) >= 3 else tuple(float(v) for v in tc.values())[:3]
+        return size, color
+
+    def own_text_size(self, n):
+        size, color = self.font_of(n)
+        runs = parse_text(n.get("text") or "", color)
+        return runs, size
+
+    def rect(self, nid):
+        if nid in self.memo:
+            return self.memo[nid]
+        if nid in self.busy:
+            return (0, 0, 0, 0)
+        self.busy.add(nid)
+        r = self._rect(nid)
+        self.busy.discard(nid)
+        self.memo[nid] = r
+        return r
+
+    def _rect(self, nid):
+        n = self.nodes[nid]
+        if nid == self.uiparent or n.get("parent") is None:
+            return (0.0, 0.0, float(SCREEN_W), float(SCREEN_H))
+        parent = n["parent"]
+        pr = self.rect(parent)
+        pts = n.get("points") or []
+        w, h = n.get("w") or 0, n.get("h") or 0
+        ap = n.get("allPoints")
+        if ap and not pts:
+            base = pr if ap is True else self.rect(ap)
+            return base
+        L = R = T = B = CX = CY = None
+        for p in pts:
+            relid = p.get("rel") or parent
+            rr = self.rect(relid)
+            point = p["point"]
+            rp = p.get("relPoint") or point
+            ax = self._ax(rr, rp) + (p.get("x") or 0)
+            ay = self._ay(rr, rp) - (p.get("y") or 0)
+            hx, vy = self._parts(point)
+            if hx == "L": L = ax
+            elif hx == "R": R = ax
+            else: CX = ax
+            if vy == "T": T = ay
+            elif vy == "B": B = ay
+            else: CY = ay
+        # sizes
+        if w <= 0 and L is not None and R is not None:
+            w = R - L
+        if h <= 0 and T is not None and B is not None:
+            h = B - T
+        runs = None
+        if "PanelTabButtonTemplate" in (n.get("template") or ""):
+            # Blizzard's tab: 32 high, as wide as its text plus 20 (PanelTemplates_TabResize)
+            runs, size = self.own_text_size(n)
+            if w <= 0:
+                w = max([run_width(r, 10) for r in lines_of(runs)] or [0]) + 20
+            if h <= 0:
+                h = 32
+        if n["kind"] == "FontString":
+            runs, size = self.own_text_size(n)
+            if w <= 0:
+                w = max(run_width(r, size) for r in [rr_ for rr_ in [x for x in lines_of(runs)]]) if runs else 0
+            if h <= 0:
+                if n.get("wrap") is not False and w > 0:
+                    nl = len(wrap_lines(runs, size, w))
+                else:
+                    nl = len(lines_of(runs))
+                h = max(1, nl) * (size * 1.2)
+        if L is not None: left = L
+        elif R is not None: left = R - w
+        elif CX is not None: left = CX - w / 2
+        else: left = pr[0]
+        if T is not None: top = T
+        elif B is not None: top = B - h
+        elif CY is not None: top = CY - h / 2
+        else: top = pr[1]
+        return (left, top, w, h)
+
+    @staticmethod
+    def _parts(point):
+        hx = "L" if "LEFT" in point else ("R" if "RIGHT" in point else "C")
+        vy = "T" if "TOP" in point else ("B" if "BOTTOM" in point else "M")
+        return hx, vy
+
+    def _ax(self, r, point):
+        hx, _ = self._parts(point)
+        return r[0] if hx == "L" else (r[0] + r[2] if hx == "R" else r[0] + r[2] / 2)
+
+    def _ay(self, r, point):
+        _, vy = self._parts(point)
+        return r[1] if vy == "T" else (r[1] + r[3] if vy == "B" else r[1] + r[3] / 2)
+
+
+# ---------------------------------------------------------------------------------------------------------
+# Painting
+
+
+class Page:
+    def __init__(self, title):
+        self.title = title
+        self.items = []  # html fragments in paint order
+        self.problems = []
+        self.text_boxes = []  # (root, label, rect) for the overlap check
+
+    def add(self, s):
+        self.items.append(s)
+
+    def problem(self, kind, msg, rect=None):
+        self.problems.append({"kind": kind, "msg": msg, "rect": rect})
+        if rect:
+            colors = {"overflow": "#ff2020", "outside": "#ff9a1f", "overlap": "#ffe020"}
+            x, y, w, h = rect
+            self.add('<div class="prob" style="left:%.1fpx;top:%.1fpx;width:%.1fpx;height:%.1fpx;outline:1px solid %s"></div>'
+                     % (x - 0.5, y - 0.5, max(w, 2) + 1, max(h, 2) + 1, colors[kind]))
+
+
+def esc(s):
+    return html.escape(s, quote=True)
+
+
+def text_html(lines, size, justify, bold=False, line_h=None):
+    """HTML for already split lines (each a run list)."""
+    out = []
+    for line in lines:
+        spans = []
+        for r in line:
+            if r[0] == "text":
+                spans.append('<span style="color:%s">%s</span>' % (rgb(r[2]), esc(r[1]).replace(" ", "&nbsp;") if r[1].strip() == "" else esc(r[1])))
+            elif r[0] == "icon":
+                kind = r[3]
+                if "checkmark" in kind:
+                    spans.append('<span class="mark" style="color:#40ff40;width:%dpx">&#10003;</span>' % r[1])
+                elif "clock" in kind:
+                    spans.append('<span class="mark" style="color:#9ec7ff;width:%dpx">&#9719;</span>' % r[1])
+                else:
+                    spans.append('<span class="icon" style="width:%dpx;height:%dpx"></span>' % (r[1], r[2]))
+        out.append("<div class=\"ln\" style=\"height:%.1fpx\">%s</div>" % (line_h or size * 1.2, "".join(spans) or "&nbsp;"))
+    return "".join(out)
+
+
+def paint_text(page, L, n, rect, label, root, runs=None, size=None, color=None, justify="LEFT", wrap=True,
+               vjust="MIDDLE", bold=False, check_overflow=True, box_w=None):
+    x, y, w, h = rect
+    if runs is None:
+        runs, size_ = L.own_text_size(n)
+        size = size_
+    if not any(r[0] != "br" and (r[0] != "text" or r[1]) for r in runs):
+        return
+    fs = size * FONT_SCALE
+    if wrap and w > 0:
+        lines = wrap_lines(runs, size, w, bold)
+    else:
+        lines = lines_of(runs)
+    widths = [run_width(ln, size, bold) for ln in lines]
+    tw = max(widths) if widths else 0
+    lh = size * 1.2
+    th = lh * len(lines)
+    # overflow checks
+    if check_overflow:
+        if not wrap and w > 0 and tw > w + 0.5:
+            page.problem("overflow", "text wider than its box (%.0f > %.0f px): %s" % (tw, w, label), (x, y, w, h))
+        elif wrap and h > 0 and n.get("h") and th > h + 1.5:
+            page.problem("overflow", "wrapped text taller than its box (%.0f > %.0f px): %s" % (th, h, label), (x, y, w, h))
+    # visual text box for the overlap check
+    vw = min(tw, w) if w > 0 and not wrap else tw
+    if justify == "RIGHT": vx = x + w - vw
+    elif justify == "CENTER": vx = x + (w - vw) / 2
+    else: vx = x
+    if vjust == "TOP": vy = y
+    elif vjust == "BOTTOM": vy = y + h - th
+    else: vy = y + (h - th) / 2
+    page.text_boxes.append((root, label, (vx, vy, vw, th)))
+    align = {"LEFT": "left", "RIGHT": "right", "CENTER": "center"}.get(justify, "left")
+    # the div is as wide as the rect (or the text when the rect has no width)
+    bw = w if w > 0 else tw + 2
+    page.add('<div class="tx" style="left:%.1fpx;top:%.1fpx;width:%.1fpx;height:%.1fpx;font-size:%.2fpx;text-align:%s;%s">%s</div>'
+             % (x, vy, bw, th, fs, align, "font-weight:bold;" if bold else "", text_html(lines, size, justify, bold, lh)))
+
+
+def panel_style(kind, rect):
+    x, y, w, h = rect
+    return 'left:%.1fpx;top:%.1fpx;width:%.1fpx;height:%.1fpx' % (x, y, w, h)
+
+
+def paint_frame(page, L, n, rect, root, label):
+    """Draws the template look of a frame (background, border, button face...)."""
+    x, y, w, h = rect
+    tpl = n.get("template") or ""
+    st = panel_style(n["kind"], rect)
+    if n.get("name") == "CraftRankOptionsFrame":
+        page.add('<div class="panel" style="%s"></div>' % st)  # Blizzard's settings window around the page
+        return
+    if "BasicFrameTemplate" in tpl:
+        page.add('<div class="panel" style="%s"></div>' % st)
+        page.add('<div class="inset" style="left:%.1fpx;top:%.1fpx;width:%.1fpx;height:%.1fpx"></div>' % (x + 6, y + 26, w - 12, h - 32))
+        page.add('<div class="titlebar" style="left:%.1fpx;top:%.1fpx;width:%.1fpx;height:22px"></div>' % (x + 3, y + 3, w - 6))
+        page.add('<div class="closebtn" style="left:%.1fpx;top:%.1fpx">x</div>' % (x + w - 24, y + 3))
+    elif "PanelTabButtonTemplate" in tpl:
+        sel = n.get("enabled") is False  # the selected tab is the disabled one
+        page.add('<div class="tab%s" style="%s"></div>' % (" sel" if sel else "", st))
+    elif "UIPanelButtonTemplate" in tpl:
+        dis = n.get("enabled") is False
+        page.add('<div class="btn%s" style="%s"></div>' % (" dis" if dis else "", st))
+    elif "InputBoxTemplate" in tpl or "SearchBoxTemplate" in tpl:
+        page.add('<div class="edit" style="%s"></div>' % st)
+    elif "UICheckButtonTemplate" in tpl:
+        page.add('<div class="check" style="%s">%s</div>' % (st, "&#10003;" if n.get("checked") else ""))
+    elif "WowStyle1DropdownTemplate" in tpl or n["kind"] == "DropdownButton":
+        page.add('<div class="dd" style="%s"></div>' % st)
+        page.add('<div class="ddarrow" style="left:%.1fpx;top:%.1fpx">v</div>' % (x + w - 16, y + 2))
+        page.add('<div class="tx" style="left:%.1fpx;top:%.1fpx;width:%.1fpx;height:%.1fpx;font-size:%.1fpx;line-height:%.1fpx;color:#fff">All professions</div>' % (x + 8, y, w - 24, h, 12 * FONT_SCALE, h))
+    elif n["kind"] == "Slider":
+        page.add('<div class="slider" style="%s"></div>' % st)
+
+
+def check_outside(page, L, nid, rect, label, region=False):
+    n = L.nodes[nid]
+    if rect[2] <= 0 or rect[3] <= 0:
+        return
+    if "PanelTabButtonTemplate" in (n.get("template") or ""):
+        return  # tabs hang below the window on purpose
+    win = L.window_of(nid)
+    if rect[0] < -1 or rect[1] < -1 or rect[0] + rect[2] > SCREEN_W + 1 or rect[1] + rect[3] > SCREEN_H + 1:
+        page.problem("outside", "%s is outside the screen" % label, rect)
+        return
+    if win is None or win == nid:
+        return
+    wr = L.rect(win)
+    tol = 1.5
+    if n.get("name") and "Scroll" in n["name"]:
+        return
+    if n["kind"] in ("Slider",) or (n.get("parent") is not None and "Scroll" in (L.nodes[n["parent"]].get("name") or "")):
+        return
+    if rect[0] < wr[0] - tol or rect[1] < wr[1] - tol or rect[0] + rect[2] > wr[0] + wr[2] + tol or rect[1] + rect[3] > wr[1] + wr[3] + tol:
+        wn = L.nodes[win]
+        page.problem("outside", "%s is outside its window %s" % (label, wn.get("name") or wn["kind"]), rect)
+
+
+
+def build_page(title, nodes, roots, tip=None, extra=None):
+    """Paints the visible tree under `roots` (node ids) and an optional tooltip. Returns a Page."""
+    L = Layout(nodes)
+    page = Page(title)
+    order = []  # (strata, level, seq, node id, root)
+    seq = 0
+    byid = L.nodes
+
+    def eff(nid):
+        n = byid[nid]
+        s = n.get("strata")
+        lv = n.get("level")
+        p = n.get("parent")
+        if p is not None and p != L.uiparent:
+            ps, pl = eff(p)
+        else:
+            ps, pl = "MEDIUM", 0
+        return (s or ps), (lv if lv is not None else pl + 1)
+
+    frames = []
+
+    def collect(nid, root):
+        nonlocal seq
+        n = byid[nid]
+        if not L.visible(nid):
+            return
+        if n["kind"] not in ("FontString", "Texture"):
+            seq += 1
+            s, lv = eff(nid)
+            frames.append((STRATA.get(s, 2), lv, seq, nid, root))
+        for c in L.kids.get(nid, []):
+            collect(c, root)
+
+    for r in roots:
+        collect(r, r)
+    def wroot(nid): return L.window_of(nid)
+    frames.sort(key=lambda t: t[:3])
+    for _, _, _, nid, root in frames:
+        root = L.window_of(nid)
+        n = byid[nid]
+        rect = L.rect(nid)
+        label = (n.get("name") or n["kind"]) + "#" + str(nid)
+        # outside its window / the screen (regions and frames of a window must stay inside the window)
+        check_outside(page, L, nid, rect, label)
+        if n["kind"] == "FontString" or n["kind"] == "Texture":
+            continue
+        paint_frame(page, L, n, rect, root, label)
+        # own regions in layer order: textures first, then font strings
+        regs = [c for c in L.kids.get(nid, []) if byid[c]["kind"] in ("Texture", "FontString") and L.visible(c)]
+        regs.sort(key=lambda c: (LAYERS.get(byid[c].get("layer") or ("OVERLAY" if byid[c]["kind"] == "FontString" else "ARTWORK"), 3),
+                                 0 if byid[c]["kind"] == "Texture" else 1, c))
+        for c in regs:
+            cn = byid[c]
+            cr = L.rect(c)
+            cl = "%s.%s#%d" % (n.get("name") or n["kind"], cn["kind"], c)
+            if (cn.get("layer") or "") == "HIGHLIGHT":
+                continue
+            if cn["kind"] == "Texture":
+                paint_texture(page, L, cn, cr, n, cl)
+            else:
+                size, color = L.font_of(cn)
+                just = cn.get("justifyH") or "CENTER" if False else (cn.get("justifyH") or "CENTER")
+                # FontStrings default to centered horizontally in the game when given a width
+                just = cn.get("justifyH") or "CENTER"
+                vj = cn.get("justifyV") or "MIDDLE"
+                wrap = cn.get("wrap") is not False
+                paint_text(page, L, cn, cr, cl, root, justify=just, wrap=wrap, vjust=vj,
+                           bold=False)
+                check_outside(page, L, c, cr, cl, region=True)
+        # the frame's own text (buttons, edit boxes)
+        if n["kind"] in ("Button", "EditBox", "CheckButton", "DropdownButton") and (n.get("text") or "") != "" and n["kind"] != "CheckButton":
+            tpl = n.get("template") or ""
+            runs, size = L.own_text_size(n)
+            if n["kind"] == "Button":
+                dis = n.get("enabled") is False
+                color = GREY if dis else GOLD
+                runs = parse_text(n.get("text") or "", color)
+                if "PanelTabButtonTemplate" in tpl:
+                    runs = parse_text(n.get("text") or "", WHITE if dis else GOLD)
+                    paint_text(page, L, n, (rect[0], rect[1] + (-1 if dis else 3), rect[2], rect[3] - 6), label + " text", root, runs=runs, size=10, justify="CENTER", wrap=False)
+                elif "UIPanelButtonTemplate" in tpl:
+                    inner = (rect[0] + 6, rect[1], rect[2] - 12, rect[3])
+                    paint_text(page, L, n, inner, label + " text", root, runs=runs, size=12, justify="CENTER", wrap=False)
+                else:
+                    paint_text(page, L, n, rect, label + " text", root, runs=runs, size=size, justify="CENTER", wrap=False)
+            else:
+                inner = (rect[0] + 8, rect[1], rect[2] - 16, rect[3])
+                paint_text(page, L, n, inner, label + " text", root, runs=parse_text(n["text"], WHITE), size=12, justify="LEFT", wrap=False)
+    # overlap check: text of the same window root
+    boxes = page.text_boxes
+    for i in range(len(boxes)):
+        for j in range(i + 1, len(boxes)):
+            a, b = boxes[i], boxes[j]
+            if a[0] != b[0]:
+                continue
+            ax, ay, aw, ah = a[2]
+            bx, by, bw, bh = b[2]
+            ox = min(ax + aw, bx + bw) - max(ax, bx)
+            oy = min(ay + ah, by + bh) - max(ay, by)
+            if ox > 3 and oy > 3:
+                page.problem("overlap", "text overlaps text: %s / %s" % (a[1], b[1]), (max(ax, bx), max(ay, by), ox, oy))
+    # buttons that touch or overlap each other (the faces, not the text)
+    btns = [(nid, L.rect(nid)) for _, _, _, nid, _ in frames if byid[nid]["kind"] == "Button" and "UIPanelButtonTemplate" in (byid[nid].get("template") or "")]
+    for i in range(len(btns)):
+        for j in range(i + 1, len(btns)):
+            (ia, a), (ib, b) = btns[i], btns[j]
+            if L.window_of(ia) != L.window_of(ib):
+                continue
+            ox = min(a[0] + a[2], b[0] + b[2]) - max(a[0], b[0])
+            oy = min(a[1] + a[3], b[1] + b[3]) - max(a[1], b[1])
+            if ox > 1 and oy > 1:
+                page.problem("overlap", "buttons overlap: %s (%s) / %s (%s)" % (
+                    byid[ia].get("text"), ia, byid[ib].get("text"), ib), (max(a[0], b[0]), max(a[1], b[1]), ox, oy))
+    if tip:
+        paint_tooltip(page, tip)
+    if extra:
+        extra(page)
+    return page, L
+
+
+def paint_texture(page, L, n, rect, owner, label):
+    x, y, w, h = rect
+    if w <= 0 or h <= 0:
+        return
+    if n.get("color"):
+        c = n["color"]
+        if isinstance(c, dict):
+            c = [c[k] for k in sorted(c, key=int)]
+        a = c[3] if len(c) > 3 and c[3] is not None else 1
+        page.add('<div class="tex" style="left:%.1fpx;top:%.1fpx;width:%.1fpx;height:%.1fpx;background:%s"></div>' % (x, y, w, h, rgb(c[:3], a)))
+    elif n.get("texture") is not None or n.get("atlas"):
+        tid = n.get("texture")
+        lab = "" if tid in (None, 1) else esc(str(tid))
+        if n.get("atlas") and "sortarrow" in n["atlas"]:
+            page.add('<div class="arrow" style="left:%.1fpx;top:%.1fpx;width:%.1fpx;height:%.1fpx"></div>' % (x, y, w, h))
+        else:
+            page.add('<div class="icon big" style="left:%.1fpx;top:%.1fpx;width:%.1fpx;height:%.1fpx;font-size:6px">%s</div>' % (x, y, w, h, lab))
+
+
+def paint_tooltip(page, tip, anchor=None):
+    """tip: list of {l, r, c, rc, wrap, header}. anchor = (x, y, w, h) of the owner."""
+    L_SIZE, size = 12, 12
+    lines = []
+    maxw = 0.0
+    gap = 24
+    # layout: a double line is left + gap + right; wrapped lines break at 300px
+    for t in tip:
+        base_l = tuple(t["c"][:3]) if t.get("c") and t["c"][0] is not None else WHITE
+        runs_l = parse_text(t.get("l") or "", base_l)
+        if t.get("r") is not None:
+            base_r = tuple(t["rc"][:3]) if t.get("rc") and t["rc"][0] is not None else WHITE
+            runs_r = parse_text(t["r"], base_r)
+            wl, wr = run_width(runs_l, size), run_width(runs_r, size)
+            lines.append(("double", runs_l, runs_r, wl, wr))
+            maxw = max(maxw, wl + gap + wr)
+        else:
+            w = run_width(runs_l, size)
+            lines.append(("single", runs_l, w, bool(t.get("wrap")), t.get("header")))
+            if not t.get("wrap"):
+                maxw = max(maxw, w)
+    width = min(max(maxw + 4, 160), 420) if maxw else 160
+    width = max(width, 200 if any(l[0] == "single" and l[3] for l in lines) else 0)
+    body = []
+    height = 12
+    for ln in lines:
+        if ln[0] == "double":
+            body.append('<div class="tl dbl" style="height:%dpx"><span class="l">%s</span><span class="r">%s</span></div>'
+                        % (size * 1.25, text_html([ln[1]], size, "LEFT", line_h=size * 1.25), text_html([ln[2]], size, "RIGHT", line_h=size * 1.25)))
+            height += size * 1.25
+        else:
+            if ln[3]:
+                ls = wrap_lines(ln[1], size, width)
+            else:
+                ls = [ln[1]]
+            sz = size + (2 if ln[4] else 0)
+            body.append('<div class="tl" style="%s">%s</div>' % ("font-weight:bold;" if ln[4] else "", text_html(ls, sz, "LEFT", line_h=sz * 1.25)))
+            height += len(ls) * sz * 1.25
+    ax, ay, aw, ah = anchor if anchor else (SCREEN_W - 420, SCREEN_H - 300, 0, 0)
+    x = ax + aw + 6
+    if x + width + 20 > SCREEN_W:
+        x = max(4, ax - width - 26)
+    y = min(max(4, ay), SCREEN_H - height - 14)
+    page.add('<div class="tooltip" style="left:%.0fpx;top:%.0fpx;width:%.0fpx;font-size:%.2fpx">%s</div>' % (x, y, width + 16, size * FONT_SCALE, "".join(body)))
+    if x + width + 14 > SCREEN_W or y + height + 8 > SCREEN_H:
+        page.problem("outside", "tooltip leaves the screen", (x, y, width + 14, height + 8))
+    # nothing more: tooltips are drawn last
+
+
+CSS = """
+body{margin:0;background:#101418}
+#screen{position:relative;width:%dpx;height:%dpx;overflow:hidden;background:linear-gradient(135deg,#1c2a1f 0%%,#232a36 55%%,#1a1d26 100%%);font-family:'Friz Quadrata TT','DejaVu Serif',serif}
+#screen div{position:absolute;box-sizing:border-box}
+.panel{background:rgba(14,14,20,.94);border:2px solid #8a7440;border-radius:3px;box-shadow:0 0 8px #000}
+.titlebar{background:linear-gradient(#3b3524,#201d14)}
+.inset{background:rgba(0,0,0,.38);border:1px solid #3a3320}
+.closebtn{width:20px;height:18px;background:#5a1a1a;border:1px solid #a08040;color:#ffd100;font-size:11px;text-align:center;line-height:16px}
+.btn{background:linear-gradient(#7a2222,#3c0d0d);border:1px solid #b09040;border-radius:3px}
+.tab{background:linear-gradient(#1c1810,#0d0b07);border:1px solid #6b5a30;border-top:none;border-radius:0 0 6px 6px}
+.tab.sel{background:linear-gradient(#3b3524,#26211a);border-color:#a08040}
+.btn.dis{background:linear-gradient(#3a3a3a,#222);border-color:#555}
+.edit{background:rgba(0,0,0,.55);border:1px solid #6b6b6b;border-radius:2px}
+.check{background:rgba(0,0,0,.6);border:1px solid #b09040;color:#ffd100;font-size:16px;text-align:center;line-height:22px;transform:scale(.8)}
+.dd{background:linear-gradient(#262626,#161616);border:1px solid #6b6b6b;border-radius:3px}
+.ddarrow{color:#ffd100;font-size:10px;width:12px}
+.slider{background:rgba(255,255,255,.06);border-left:1px solid #444}
+.tex{}
+.arrow{background:#ffd100;clip-path:polygon(0 0,100%% 0,50%% 100%%)}
+.icon{display:inline-block;vertical-align:middle;background:#6a6a6a;border:1px solid #222;color:#fff;overflow:hidden;line-height:1.1;text-align:center}
+.icon.big{position:absolute;color:#ddd}
+.mark{display:inline-block;text-align:center;font-weight:bold}
+.tx{white-space:nowrap;overflow:visible;pointer-events:none}
+.tx .ln{white-space:nowrap}
+#screen .ln,#screen .tl,#screen .tl span{position:relative!important}
+.tooltip{background:rgba(10,10,32,.96);border:1px solid #9a9a9a;border-radius:4px;padding:6px 8px;color:#fff;box-shadow:0 0 6px #000}
+.tl{position:relative!important}
+.tl.dbl{display:flex;justify-content:space-between;gap:24px;white-space:nowrap}
+.tl.dbl span{position:relative!important}
+.tl .ln{position:relative!important}
+.prob{pointer-events:none;z-index:50}
+.chat{background:rgba(0,0,0,.6);border:1px solid #444;color:#fff;font-family:'DejaVu Sans',sans-serif;padding:6px}
+.chat .ln{position:relative!important;white-space:nowrap}
+.caption{position:absolute;left:10px;bottom:6px;color:#9aa;font:11px monospace}
+"""
+
+
+def write_html(page, path, title, caption=""):
+    css = CSS % (SCREEN_W, SCREEN_H)
+    doc = "<!doctype html><html><head><meta charset='utf-8'><title>%s</title><style>%s</style></head><body><div id='screen'>%s<div class='caption'>%s</div></div></body></html>" % (
+        esc(title), css, "".join(page.items), esc(caption))
+    with open(path, "w") as f:
+        f.write(doc)
+
+
+# ---------------------------------------------------------------------------------------------------------
+# Driving the addon
+
+
+def new_world():
+    L = mockenv.load()
+    L.execute(DUMP)
+    L.execute(SAMPLE)
+    return L
+
+
+def dump(L):
+    return lua_to_py(L.eval("PreviewDump()"))
+
+
+def tip_of(L):
+    t = lua_to_py(L.eval("PreviewTip()"))
+    return t if isinstance(t, list) else []
+
+
+def rect_of_owner(L, nodes_layout):
+    idx = L.eval("(function() for i, f in ipairs(ALL) do if f == TIPOWNER_FRAME then return i end end end)()")
+    return nodes_layout.rect(idx) if idx else None
+
+
+def top_roots(nodes, names):
+    out = []
+    for n in nodes:
+        if n.get("name") in names:
+            out.append(n["id"])
+    return out
+
+
+STATES = []
+
+
+def state(name, doc):
+    def deco(fn):
+        STATES.append((name, doc, fn))
+        return fn
+    return deco
+
+
+def find_row(L, text):
+    return L.eval('''(function() for _, f in ipairs(FindAll(function(x) return x.cells ~= nil and x.data ~= nil and x:IsShown() end, CraftRankFrame)) do
+      if f.cells.item:GetText():find("%s", 1, true) then return f end end end)()''' % text)
+
+
+@state("main_crafts", "Main window, Crafts, default sort (profit)")
+def s_main(L, ctx):
+    L.execute('SlashCmdList.CRAFTRANK(""); NS.RefreshUI(); RunTimers()')
+    return {"roots": ["CraftRankFrame"]}
+
+
+@state("main_sorted_listed", "Main window sorted by Listed (header click)")
+def s_sorted(L, ctx):
+    L.execute('''SlashCmdList.CRAFTRANK(""); NS.RefreshUI()
+      for _, b in ipairs(FindAll(function(x) return x._kind == "Button" and x._scripts.OnClick and x:IsShown() end, CraftRankFrame)) do
+        for _, c in ipairs(b._children) do if c._text == "Listed" then b._scripts.OnClick(b) end end
+      end''')
+    return {"roots": ["CraftRankFrame"]}
+
+
+@state("row_tooltip", "Row tooltip of a craft")
+def s_rowtip(L, ctx):
+    L.execute('''SlashCmdList.CRAFTRANK(""); NS.RefreshUI()
+      local want
+      for _, f in ipairs(FindAll(function(x) return x.cells ~= nil and x.data ~= nil and x:IsShown() end, CraftRankFrame)) do
+        if f.data.itemID == 91103 then want = f end
+      end
+      want = want or FindAll(function(x) return x.cells ~= nil and x.data ~= nil and x:IsShown() end, CraftRankFrame)[1]
+      want._scripts.OnEnter(want)''')
+    return {"roots": ["CraftRankFrame"], "tip": True}
+
+
+@state("row_tooltip_unlearned", "Row tooltip of an unlearned craft")
+def s_rowtip2(L, ctx):
+    L.execute('''SlashCmdList.CRAFTRANK(""); NS.RefreshUI()
+      local want
+      for _, f in ipairs(FindAll(function(x) return x.cells ~= nil and x.data ~= nil and x:IsShown() end, CraftRankFrame)) do
+        if f.data.learned == false then want = want or f end
+      end
+      if want then want._scripts.OnEnter(want) end''')
+    return {"roots": ["CraftRankFrame"], "tip": True}
+
+
+@state("shopping", "Shopping list of a multi-level craft (AH, vendors, craft steps)")
+def s_shop(L, ctx):
+    L.execute('''SlashCmdList.CRAFTRANK(""); NS.RefreshUI()
+      local row
+      for _, f in ipairs(FindAll(function(x) return x.cells ~= nil and x.data ~= nil and x:IsShown() end, CraftRankFrame)) do
+        if f.data.itemID == 91102 then row = f end
+      end
+      row = row or FindAll(function(x) return x.cells ~= nil and x.data ~= nil and x:IsShown() end, CraftRankFrame)[1]
+      row._scripts.OnClick(row, "RightButton")
+      CraftRankShopFrame.box:SetText("5"); RunTimers()''')
+    return {"roots": ["CraftRankFrame"]}
+
+
+@state("shopping_ah_open", "Shopping list with the auction house open")
+def s_shop_ah(L, ctx):
+    L.execute('''AuctionHouseFrame = CreateFrame("Frame", "AuctionHouseFrame"); Fire("AUCTION_HOUSE_SHOW"); AuctionHouseFrame:Show()
+      SlashCmdList.CRAFTRANK(""); NS.RefreshUI()
+      local row
+      for _, f in ipairs(FindAll(function(x) return x.cells ~= nil and x.data ~= nil and x:IsShown() end, CraftRankFrame)) do
+        if f.data.itemID == 91104 then row = f end
+      end
+      row = row or FindAll(function(x) return x.cells ~= nil and x.data ~= nil and x:IsShown() end, CraftRankFrame)[1]
+      row._scripts.OnClick(row, "RightButton")
+      CraftRankShopFrame.box:SetText("3"); RunTimers()''')
+    return {"roots": ["CraftRankFrame"]}
+
+
+@state("shopping_learn_first", "Shopping list of an unlearned craft (Learn first)")
+def s_shop_learn(L, ctx):
+    L.execute('''SlashCmdList.CRAFTRANK(""); NS.RefreshUI()
+      local row
+      for _, f in ipairs(FindAll(function(x) return x.cells ~= nil and x.data ~= nil and x:IsShown() end, CraftRankFrame)) do
+        if f.data.learned == false and f.data.itemID == 2307 then row = f end
+      end
+      if row then row._scripts.OnClick(row, "RightButton"); RunTimers() end''')
+    return {"roots": ["CraftRankFrame"]}
+
+
+@state("item_tooltip", "Item tooltip (two lines)")
+def s_item(L, ctx):
+    L.execute('''TIPDATA = {}; TIPLINES = {}; TIPOWNER = nil
+      GameTooltip:SetOwner(UIParent); TIPDATA = {}
+      GameTooltip:SetItemByID(91011)
+      NS.InvalidateTipCache()
+      POSTCALLS[Enum.TooltipDataType.Item](GameTooltip, { id = 91011 })''')
+    return {"roots": [], "tip": True, "plain_tip_item": True}
+
+
+@state("item_tooltip_shift", "Item tooltip with Shift held (every candidate line)")
+def s_item_shift(L, ctx):
+    L.execute('''IsShiftKeyDown = function() return true end
+      GameTooltip:SetOwner(UIParent); TIPDATA = {}
+      GameTooltip:SetItemByID(91011)
+      NS.InvalidateTipCache()
+      POSTCALLS[Enum.TooltipDataType.Item](GameTooltip, { id = 91011 })
+      IsShiftKeyDown = function() return false end''')
+    return {"roots": [], "tip": True, "plain_tip_item": True}
+
+
+@state("item_tooltip_vendor", "Item tooltip of a vendor item")
+def s_item_vendor(L, ctx):
+    L.execute('''GameTooltip:SetOwner(UIParent); TIPDATA = {}
+      GameTooltip:SetItemByID(91007)
+      NS.InvalidateTipCache()
+      POSTCALLS[Enum.TooltipDataType.Item](GameTooltip, { id = 91007 })''')
+    return {"roots": [], "tip": True, "plain_tip_item": True}
+
+
+@state("help_strip", "Quick-start strip above the window (first run)")
+def s_help(L, ctx):
+    L.execute('''NS.db.helpDismissed = false; NS.db.introSeen = false; CraftRankDB.helpDismissed = false
+      SlashCmdList.CRAFTRANK(""); if NS.ShowHelpStrip then NS.ShowHelpStrip() end; NS.RefreshUI()''')
+    return {"roots": ["CraftRankFrame"]}
+
+
+@state("empty_checklist", "Empty list: the onboarding checklist")
+def s_empty(L, ctx):
+    L.execute('''for k in pairs(NS.db.chars) do NS.db.chars[k] = nil end
+      NS.db.chars[NS.CharKey()] = { recipes = {} }
+      NS.db.settings.includeUnlearned = false; NS.db.settings.unlearnedAll = false
+      NS.db.helpDismissed = true
+      AH = {}; NS.Prices.ClearCache()
+      SlashCmdList.CRAFTRANK(""); NS.RefreshUI()''')
+    return {"roots": ["CraftRankFrame"]}
+
+
+def click_header(title):
+    return '''for _, b in ipairs(FindAll(function(x) return x._kind == "Button" and x._scripts.OnClick and x:IsShown() end, CraftRankFrame)) do
+        for _, c in ipairs(b._children) do if c._text == "%s" and b.arrow then b._scripts.OnClick(b) end end
+      end''' % title
+
+
+@state("flips_tab", "Vendor flips tab, default sort (profit), My faction only on")
+def s_flips(L, ctx):
+    L.execute('SlashCmdList.CRAFTRANK(""); CraftRankFrameTab2:Click(); RunTimers()')
+    return {"roots": ["CraftRankFrame"]}
+
+
+@state("flips_sorted_distance", "Vendor flips tab sorted by Distance (header click)")
+def s_flips_dist(L, ctx):
+    L.execute('SlashCmdList.CRAFTRANK(""); CraftRankFrameTab2:Click(); RunTimers()\n' + click_header("Distance"))
+    return {"roots": ["CraftRankFrame"]}
+
+
+@state("flips_filtered", "Vendor flips tab: all factions, Min profit 1s50c, Min listed 20")
+def s_flips_filtered(L, ctx):
+    L.execute('''SlashCmdList.CRAFTRANK(""); CraftRankFrameTab2:Click()
+      local s = NS.db.settings
+      s.flipFaction = false; s.flipMinProfit = 150; s.flipMinListed = 20
+      NS.RefreshUI(true); RunTimers()''')
+    return {"roots": ["CraftRankFrame"]}
+
+
+@state("flips_tooltip", "Flip row tooltip (four vendors, limited stock)")
+def s_flips_tip(L, ctx):
+    L.execute('''SlashCmdList.CRAFTRANK(""); CraftRankFrameTab2:Click(); RunTimers()
+      for _, f in ipairs(FindAll(function(x) return x.cells ~= nil and x.data ~= nil and x:IsShown() end, CraftRankFrame)) do
+        if f.data.itemID == 91401 then f._scripts.OnEnter(f) end
+      end''')
+    return {"roots": ["CraftRankFrame"], "tip": True}
+
+
+@state("flips_common", "Vendor flips: a common item named by its kind of vendor (tooltip)")
+def s_flips_common(L, ctx):
+    L.execute('''SlashCmdList.CRAFTRANK(""); CraftRankFrameTab2:Click(); RunTimers()
+      for _, f in ipairs(FindAll(function(x) return x.cells ~= nil and x.data ~= nil and x:IsShown() end, CraftRankFrame)) do
+        if f.data.itemID == 91407 then f._scripts.OnEnter(f) end
+      end''')
+    return {"roots": ["CraftRankFrame"], "tip": True}
+
+
+@state("shopping_any_vendor", "Shopping list with an 'Any <kind> vendor' group next to a specific vendor stop")
+def s_shop_any(L, ctx):
+    L.execute('''SlashCmdList.CRAFTRANK(""); NS.RefreshUI()
+      local row
+      for _, f in ipairs(FindAll(function(x) return x.cells ~= nil and x.data ~= nil and x:IsShown() end, CraftRankFrame)) do
+        if f.data.itemID == 91102 then row = f end
+      end
+      row._scripts.OnClick(row, "RightButton")
+      CraftRankShopFrame.box:SetText("5"); RunTimers()''')
+    return {"roots": ["CraftRankFrame"]}
+
+
+@state("flips_all_hidden", "Vendor flips tab: every flip hidden by Min profit (empty list says why)")
+def s_flips_hidden(L, ctx):
+    L.execute('''SlashCmdList.CRAFTRANK(""); CraftRankFrameTab2:Click()
+      NS.db.settings.flipMinProfit = 1000000; NS.RefreshUI(true); RunTimers()''')
+    return {"roots": ["CraftRankFrame"]}
+
+
+@state("flips_checklist", "Vendor flips tab without a price addon (checklist)")
+def s_flips_empty(L, ctx):
+    L.execute('''AucAdvanced = nil; AH = {}; NS.Prices.ClearCache()
+      SlashCmdList.CRAFTRANK(""); CraftRankFrameTab2:Click(); RunTimers()''')
+    return {"roots": ["CraftRankFrame"]}
+
+
+@state("options", "Options page")
+def s_options(L, ctx):
+    # Blizzard's Settings window gives a canvas page its size and place; imitate that
+    L.execute('''SlashCmdList.CRAFTRANK("options")
+      if CraftRankOptionsFrame then
+        CraftRankOptionsFrame:SetSize(660, 560)
+        CraftRankOptionsFrame:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
+        CraftRankOptionsFrame:Show()
+      end''')
+    return {"roots": ["CraftRankOptionsFrame"], "options": True}
+
+
+@state("chat_print", "Print to chat of a shopping list")
+def s_chat(L, ctx):
+    L.execute('''SlashCmdList.CRAFTRANK(""); NS.RefreshUI()
+      local row
+      for _, f in ipairs(FindAll(function(x) return x.cells ~= nil and x.data ~= nil and x:IsShown() end, CraftRankFrame)) do
+        if f.data.itemID == 91102 then row = f end
+      end
+      row = row or FindAll(function(x) return x.cells ~= nil and x.data ~= nil and x:IsShown() end, CraftRankFrame)[1]
+      row._scripts.OnClick(row, "RightButton"); CraftRankShopFrame.box:SetText("5"); RunTimers()
+      PRINTS = {}
+      for _, f in ipairs(FindAll(function(x) return x._kind == "Button" and x._text == "Print to chat" end, CraftRankShopFrame)) do f:Click() end''')
+    return {"roots": ["CraftRankFrame"], "chat": True}
+
+
+def render_state(name, doc, fn, outdir):
+    L = new_world()
+    ctx = {}
+    spec = fn(L, ctx) or {}
+    nodes = dump(L)
+    byname = {n.get("name"): n["id"] for n in nodes if n.get("name")}
+    roots = [byname[r] for r in spec.get("roots", []) if r in byname]
+    # the shopping list belongs to the main window root; keep it as part of the same window for the overlap check
+    tip = tip_of(L) if spec.get("tip") else None
+    L2 = Layout(nodes)
+    anchor = None
+    if spec.get("tip") and not spec.get("plain_tip_item"):
+        owner = L.eval("(function() for i, f in ipairs(ALL) do if f == TIPOWNER_FRAME then return i end end end)()")
+        if owner:
+            anchor = L2.rect(owner)
+    if spec.get("plain_tip_item"):
+        anchor = (SCREEN_W / 2 - 100, SCREEN_H / 2 - 120, 0, 0)
+    extra = None
+    if spec.get("chat"):
+        prints = [str(x) for x in L.eval("PRINTS").values()]
+        extra = lambda page: paint_chat(page, prints)
+    page, _ = build_page(name, nodes, roots, None, extra)
+    if tip:
+        paint_tooltip(page, tip, anchor)
+    return page
+
+
+def paint_chat(page, prints):
+    size = 13
+    x, y, w = 14, SCREEN_H - 14 - 20 * 1 - len(prints) * 20, 760
+    lines = []
+    for p in prints:
+        runs = parse_text(p, WHITE)
+        lines.append(runs)
+    h = len(lines) * (size * 1.35) + 12
+    y = SCREEN_H - h - 16
+    body = "".join(text_html([ln], size, "LEFT", line_h=size * 1.35) for ln in lines)
+    page.add('<div class="chat" style="left:%dpx;top:%.0fpx;width:%dpx;height:%.0fpx;font-size:%.1fpx">%s</div>' % (x, y, w, h, size * FONT_SCALE, body))
+    for ln in lines:
+        wd = run_width(ln, size)
+        if wd * 1.0 > w - 12:
+            page.problem("overflow", "chat line wider than the chat frame (%.0f px), it will wrap" % wd, (x, y, w, h))
+
+
+def main():
+    global SCREEN_W, SCREEN_H
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--out", default="previews")
+    ap.add_argument("--only", help="render only the states whose name contains this text")
+    ap.add_argument("--branch", help="folder name below --out (default: the current git branch)")
+    ap.add_argument("--screen", default="%dx%d" % (SCREEN_W, SCREEN_H), help="UI space size, e.g. 1600x900")
+    args = ap.parse_args()
+    SCREEN_W, SCREEN_H = (int(v) for v in args.screen.lower().split("x"))
+    branch = args.branch
+    if not branch:
+        try:
+            branch = subprocess.check_output(["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=ROOT, text=True).strip()
+        except Exception:
+            branch = "local"
+    branch = branch.replace("/", "-")
+    outdir = os.path.join(args.out, branch)
+    os.makedirs(outdir, exist_ok=True)
+    jobs, report, gallery = [], [], []
+    for name, doc, fn in STATES:
+        if args.only and args.only not in name:
+            continue
+        try:
+            page = render_state(name, doc, fn, outdir)
+        except Exception as e:  # keep going: one broken state must not hide the others
+            report.append((name, [{"kind": "error", "msg": "state failed: %r" % e}]))
+            import traceback; traceback.print_exc()
+            continue
+        hp = os.path.abspath(os.path.join(outdir, name + ".html"))
+        pp = os.path.abspath(os.path.join(outdir, name + ".png"))
+        write_html(page, hp, name, "%s: %s" % (branch, doc))
+        jobs += [hp, pp]
+        report.append((name, page.problems))
+        gallery.append((name, doc, name + ".png", page.problems))
+    if jobs:
+        shot = os.path.join(HERE, "screenshot_html.js")
+        r = subprocess.run(["node", shot, str(SCREEN_W), str(SCREEN_H)] + jobs, capture_output=True, text=True)
+        if r.returncode != 0:
+            print(r.stdout, r.stderr, file=sys.stderr)
+            sys.exit("screenshots failed (is Playwright for node installed? see PLAYWRIGHT_PATH)")
+    # gallery
+    rows = []
+    for name, doc, png, probs in gallery:
+        plist = "".join("<li class='%s'>%s</li>" % (p["kind"], esc(p["msg"])) for p in probs) or "<li class='none'>no layout problems detected</li>"
+        rows.append("<section><h2>%s <small>%s</small></h2><a href='%s'><img src='%s' width='%d'></a><ul>%s</ul></section>"
+                    % (esc(name), esc(doc), png, png, SCREEN_W // 2, plist))
+    with open(os.path.join(outdir, "index.html"), "w") as f:
+        f.write("<!doctype html><meta charset='utf-8'><title>CraftRank previews: %s</title>"
+                "<style>body{background:#181a1f;color:#ddd;font-family:sans-serif;margin:20px}small{color:#889}"
+                "li.overflow{color:#ff6060}li.outside{color:#ffb050}li.overlap{color:#ffe040}li.none{color:#7a7}img{border:1px solid #333}</style>"
+                "<h1>CraftRank previews: %s</h1><p>Approximation: no Blizzard art, approximate font. "
+                "Outlines: red = text too wide, orange = outside its parent or the screen, yellow = overlapping text.</p>%s"
+                % (esc(branch), esc(branch), "".join(rows)))
+    # text report
+    total = 0
+    print("Rendered %d state(s) to %s" % (len(gallery), os.path.abspath(outdir)))
+    for name, probs in report:
+        print("  %-26s %s" % (name, "ok" if not probs else "%d problem(s)" % len(probs)))
+        seen = set()
+        for p in probs:
+            if p["msg"] in seen:
+                continue
+            seen.add(p["msg"])
+            total += 1
+            print("      [%s] %s" % (p["kind"], p["msg"]))
+    print("Gallery: %s" % os.path.abspath(os.path.join(outdir, "index.html")))
+    print("%d distinct layout problem(s)" % total)
+
+
+if __name__ == "__main__":
+    main()
