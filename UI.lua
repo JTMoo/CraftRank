@@ -735,7 +735,7 @@ local function checklist(flips)
       or "AH prices available",
       function() ns.Print(("%d of %d items have an AH price."):format(priced, #items)); ns.RefreshUI() end,
       "Click: read the prices again.")
-  else
+  elseif src then
     step(false, "No AH prices yet. Scan the auction house with CraftRank (its tab at the auction house); this list updates by itself.",
       function() openScanTab() end, "Click: open CraftRank's tab at the auction house.")
   end

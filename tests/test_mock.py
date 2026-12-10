@@ -357,7 +357,7 @@ NS.RefreshUI()
 local txt = checklist()
 ASSERT(txt and txt:find("Getting started", 1, true), "checklist shown for an empty list")
 ASSERT(txt:find("To do   Scan the AH with CraftRank: open it, click its CraftRank tab", 1, true), "step 1 to do without prices: scan with CraftRank")
-ASSERT(txt:find("To do   No AH prices", 1, true), "step 2 to do")
+ASSERT(not txt:find("No AH prices", 1, true), "no second scan line while step 1 already asks for a scan")
 ASSERT(txt:find("To do   No recipes stored. Open each of your profession windows", 1, true), "step 3 to do without recipes")
 ASSERT(not txt:find("\\226\\128\\148"), "no em dash in the checklist")
 -- price addon present
