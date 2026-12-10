@@ -85,7 +85,7 @@ def load(pre=None):
     GameTooltip.SetOwner = function(_, owner) TIPLINES = {}; TIPDATA = {}; TIPOWNER_FRAME = owner end
     function GetZoneText() return "Ironforge" end
     function UnitFactionGroup() return "Alliance" end
-    function InCombatLockdown() return false end
+    function InCombatLockdown() return COMBAT == true end
     C_Map = { GetMapInfo = function(m) return {name="Map"..m} end }
     C_AddOns = { LoadAddOn = function() return false end, GetAddOnMetadata = function(addon, key) if addon == "CraftRank" then return TOC_META[key] end end }
     C_Map.GetBestMapForUnit = function() return nil end

@@ -59,6 +59,11 @@ function ns.AHTabUpdate()
   widgets.scan:SetText(busy and M.ButtonText() or "Scan auction house")
   if busy or not M.Available() then widgets.scan:Disable() else widgets.scan:Enable() end
   widgets.last:SetText(lastScanText())
+  if widgets.auto then
+    local on = ns.db and ns.db.settings.autoScan and true or false
+    widgets.auto:SetChecked(on)
+    widgets.autoText:SetText(M.AutoStatus() or "")
+  end
   widgets.open:SetText((CraftRankFrame and CraftRankFrame:IsShown()) and "Close CraftRank" or "Open CraftRank")
   local notice = M.Notice()
   widgets.notice:SetText(notice or "")
@@ -120,9 +125,30 @@ local function buildPage(parent)
   end, "ANCHOR_TOP")
   widgets.scan = scan
 
+  -- Scan automatically when the AH opens (the same setting as the options page)
+  local auto = CreateFrame("CheckButton", "CraftRankAHAutoScan", page, "UICheckButtonTemplate")
+  auto:SetSize(26, 26)
+  auto:SetPoint("TOPLEFT", scan, "BOTTOMLEFT", 0, -8)
+  local autoLabel = auto:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+  autoLabel:SetPoint("LEFT", auto, "RIGHT", 4, 0)
+  autoLabel:SetText("Scan automatically when the AH opens")
+  auto.label = autoLabel
+  ns.OnClick(auto, function(self)
+    ns.db.settings.autoScan = self:GetChecked() and true or false
+    ns.SettingsChanged()
+    return self:GetChecked() and "select" or "off"
+  end)
+  ns.OnHover(auto, function(tt)
+    tt:AddLine("Scan automatically when the AH opens", 1, 0.82, 0)
+    tt:AddLine(("Starts a scan about a second after the window opens when the last scan is older than %d minutes (/crank autoscan <minutes>), no scan is running, no other addon is reading the list and you are not in combat. The window stays usable while it reads."):format(ns.Market.AutoGapMinutes()), 1, 1, 1, true)
+    local why = ns.Market.AutoStatus()
+    if why then tt:AddLine(why, 1, 0.82, 0, true) end
+  end, "ANCHOR_RIGHT")
+  widgets.auto = auto
+
   local barBg = page:CreateTexture(nil, "ARTWORK")
   barBg:SetSize(300, 10)
-  barBg:SetPoint("TOP", scan, "BOTTOM", 0, -22)
+  barBg:SetPoint("TOP", scan, "BOTTOM", 0, -46)
   barBg:SetColorTexture(0.15, 0.15, 0.18, 1)
   local fill = page:CreateTexture(nil, "OVERLAY")
   fill:SetSize(1, 10)
@@ -136,13 +162,19 @@ local function buildPage(parent)
   widgets.status = status
 
   local last = page:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-  last:SetPoint("TOP", status, "BOTTOM", 0, -26)
+  last:SetPoint("TOP", status, "BOTTOM", 0, -20)
   last:SetWidth(560)
   last:SetJustifyH("CENTER")
   widgets.last = last
 
+  local autoText = page:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+  autoText:SetPoint("TOP", last, "BOTTOM", 0, -10)
+  autoText:SetWidth(560)
+  autoText:SetJustifyH("CENTER")
+  widgets.autoText = autoText
+
   local notice = page:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-  notice:SetPoint("TOP", last, "BOTTOM", 0, -14)
+  notice:SetPoint("TOP", autoText, "BOTTOM", 0, -12)
   notice:SetWidth(560)
   notice:SetJustifyH("CENTER")
   notice:SetTextColor(1, 0.6, 0.2)
@@ -152,7 +184,7 @@ local function buildPage(parent)
   info:SetPoint("BOTTOM", 0, 64)
   info:SetWidth(600)
   info:SetJustifyH("CENTER")
-  info:SetText("CraftRank only scans when you click. It never buys, bids or posts. Auctioneer or Auctionator keep working next to it.")
+  info:SetText("CraftRank scans when you click, and by itself when the window opens if the box is ticked. It never buys, bids or posts. Auctioneer or Auctionator keep working next to it.")
 
   local open = CreateFrame("Button", "CraftRankAHOpenButton", page, "UIPanelButtonTemplate")
   open:SetSize(150, 24)

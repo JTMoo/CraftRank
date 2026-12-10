@@ -196,6 +196,7 @@ C_AuctionHouse = {
   ReplicateItems = function() end,
   GetNumReplicateItems = function() return #REPL end,
   GetReplicateItemInfo = function(i) return table.unpack(REPL[i], 1, 18) end,
+  GetReplicateItemTimeLeft = function(i) return (i * 7) % 4 end, -- a time-left band per auction (fingerprints)
 }
 local pending = {}
 C_Timer.After = function(_, fn) pending[#pending + 1] = fn end
@@ -235,8 +236,8 @@ local function size(v)
   else return #tostring(v) end
 end
 local m = M.Data()
-print(string.format("saved data after 6 scans of 60k entries: market %d KB (snapshots %d KB, sellers %d KB, prices+history %d KB, times %d KB), whole CraftRankDB %d KB",
-  size(m) // 1024, size(m.snaps) // 1024, size(m.sellers) // 1024, size(m.px) // 1024, size(m.pt) // 1024, size(CraftRankDB) // 1024))
+print(string.format("saved data after 6 scans of 60k entries: market %d KB (snapshots %d KB, sellers %d KB, fingerprints %d KB, prices+history %d KB, times %d KB), whole CraftRankDB %d KB",
+  size(m) // 1024, size(m.snaps) // 1024, size(m.sellers) // 1024, (size(m.auc) + size(m.own)) // 1024, size(m.px) // 1024, size(m.pt) // 1024, size(CraftRankDB) // 1024))
 local px, hist = 0, 0
 for _, e in pairs(m.px) do px = px + 1; hist = hist + #e.h // 2 end
 print(string.format("%d snapshots, last has %d items, %d priced items, %d history points", #snaps, M.Stats().items, px, hist))

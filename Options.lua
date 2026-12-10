@@ -18,6 +18,7 @@ local OPTIONS = {
   { type = "check", key = "unlearnedAll", label = "Unlearned: all professions (off: only your characters' professions)" },
   { type = "check", key = "preferScan", label = "Prices: CraftRank's own scan first (off: Auctioneer or Auctionator first)",
     apply = function() if ns.Prices then ns.Prices.ClearCache() end end },
+  { type = "check", key = "autoScan", label = "Scan automatically when the AH opens" },
   { type = "check", key = "hideRare", label = "Hide rarely seen items" },
   { type = "check", key = "flipFaction", label = "Vendor flips: only vendors of my faction" },
   { type = "check", key = "flipContinent", label = "Vendor flips: only vendors on my continent" },
@@ -44,6 +45,7 @@ end
 -- keeps both windows in step and refreshes the ranking.
 function ns.SettingsChanged()
   if ns.RefreshOptions then ns.RefreshOptions() end
+  if ns.AHTabUpdate then ns.AHTabUpdate() end
   if ns.RefreshUI then ns.RefreshUI(true) end -- settings do not change prices
 end
 
@@ -118,7 +120,7 @@ local function build()
       ns.OnScript(box, "OnEscapePressed", function(self) self:SetText(tostring(read(o))); self:ClearFocus() end)
       widgets[#widgets + 1] = { o = o, box = box }
     end
-    y = y - 30
+    y = y - 28
   end
 
   -- Hidden items (Hide this item in the row menu) come back with one button
