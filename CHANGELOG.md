@@ -4,6 +4,8 @@ One section per version, newest first. The section of the version in `CraftRank.
 
 ## Unreleased
 
+## 0.24.0 (2026-12-10)
+
 - **Calmer first screen, part 2.** A new install lists only the recipes of **your own professions** (Include unlearned stays on for them: what you could learn next, with its price). **Unlearned: all professions** is off by default and is now a checkbox in the Settings panel. Existing profiles are not touched: they keep what they have (both choices on for anyone who never changed them).
 - Before any price source exists (no scan yet, no price addon) the **Crafts tab shows the next steps** (scan the auction house or use a price addon, open your profession windows) instead of a list of losing crafts. The grey line **Show crafts anyway** lists them regardless until you change tab or close the window. The list appears by itself after the first scan. The tour's crafts step says so and the shopping list step is skipped.
 - The **Refresh button is gone** (the window updates by itself). `/crank refresh` reads prices and recipes again by hand. Texts that said "press Refresh" no longer do.
