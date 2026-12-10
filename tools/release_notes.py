@@ -59,7 +59,13 @@ def changelog_section(version: str) -> str:
         sys.exit(f"CHANGELOG.md has no '## {version}' section. Add one (or rename 'Unreleased') before releasing.")
     if not text:
         sys.exit(f"The '## {version}' section of CHANGELOG.md is empty.")
-    return text
+    return escape_tags(text)
+
+
+def escape_tags(text: str) -> str:
+    """Escape < and > outside `code` spans: a bare <word> is read as an HTML tag by GitHub."""
+    parts = re.split(r"(`[^`\n]*`)", text)
+    return "".join(p if p.startswith("`") else p.replace("<", "&lt;").replace(">", "&gt;") for p in parts)
 
 
 def previous_tag(version: str, ref: str):
