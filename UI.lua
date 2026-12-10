@@ -54,8 +54,8 @@ local function columnHelp(key, mode)
   return v
 end
 local layouts, curLayout -- layouts[mode] = { cols = { {key, title, w, x, justify}, ... }, byKey = { [key] = col } }
-local TAB_TITLES = { "Crafts", "Vendor flips", "Leveling" }
-local TAB_MODES = { "crafts", "flips", "level" }
+local TAB_TITLES = { "Crafts", "Vendor flips", "Leveling", "Cooldowns" }
+local TAB_MODES = { "crafts", "flips", "level", "cooldowns" }
 
 local function computeLayouts()
   local function sum(cols) local n = 0 for _, c in ipairs(cols) do n = n + c.w end return n end
@@ -75,7 +75,7 @@ local function computeLayouts()
 end
 
 local frame, rowFrames, data, offset = nil, {}, {}, 0
-local levelOn = false -- the Leveling tab is showing (see ns.SetLevelMode)
+local levelOn = false -- a panel tab (Leveling or Cooldowns) is showing (see ns.SetLevelMode)
 local headers, headerButtons, craftOnly, flipOnly, tabs = {}, {}, {}, {}, {}
 local STALE = 2 * 86400 -- prices older than this show in orange
 local scroll, profDropdown, profNamesKey
@@ -300,6 +300,7 @@ end
 -- Called when the shopping list closes or the tab changes: nothing is selected any more.
 function ns.ClearSelection()
   if ns.LevelClearSelection then ns.LevelClearSelection() end
+  if ns.CooldownClearSelection then ns.CooldownClearSelection() end
   if selKey == nil then return end
   selKey = nil
   paintSelection()
@@ -922,10 +923,14 @@ function ns.RefreshUI(keepPrices)
   if ns.InvalidateTipCache then ns.InvalidateTipCache() end
   if not frame or not frame:IsShown() then cache = nil; return end
   keepPrices = keepPrices and ns.Prices.CacheAge() < 60
-  if ns.db.settings.mode == "level" and ns.LevelRefresh then
+  local mode = ns.db.settings.mode
+  local panelTab = (mode == "level" and ns.LevelRefresh) or (mode == "cooldowns" and ns.CooldownRefresh) or nil
+  if panelTab then
     if not keepPrices then ns.Prices.ClearCache() end
     ns.SetLevelMode(true)
-    ns.LevelRefresh()
+    if mode ~= "level" and ns.LevelHide then ns.LevelHide() end
+    if mode ~= "cooldowns" and ns.CooldownHide then ns.CooldownHide() end
+    panelTab()
     return
   end
   ns.SetLevelMode(false)
@@ -940,7 +945,7 @@ end
 
 -- Display-only changes (search, sorting, profession filter) reuse the cached ranking.
 function ns.Refilter()
-  if ns.db.settings.mode == "level" then ns.RefreshUI(true); return end
+  if ns.db.settings.mode == "level" or ns.db.settings.mode == "cooldowns" then ns.RefreshUI(true); return end
   if cache and frame and frame:IsShown() and cache.flips == (ns.db.settings.mode == "flips") then
     refilter()
   else
@@ -1356,7 +1361,7 @@ function ns.ApplySavedPosition()
   frame:SetPoint(p.point, UIParent, p.relPoint, p.x, p.y)
 end
 
--- Switches the tab (Crafts, Vendor flips, Leveling). False when it is already the selected one.
+-- Switches the tab (Crafts, Vendor flips, Leveling, Cooldowns). False when it is already the selected one.
 function switchMode(mode)
   if ns.db.settings.mode == mode then return false end
   ns.db.settings.mode = mode
@@ -1636,7 +1641,7 @@ function build()
   ns.OnScript(frame, "OnEvent", function(_, event)
     if event == "BAG_UPDATE_DELAYED" then
       local mode = ns.db.settings.mode
-      if frame:IsShown() and (mode == "level" or (ns.db.settings.matsInBags and mode ~= "flips")) then bagRefresh() end
+      if frame:IsShown() and (mode == "level" or mode == "cooldowns" or (ns.db.settings.matsInBags and mode ~= "flips")) then bagRefresh() end
       return
     end
     if frame:IsShown() then redraw() end
@@ -1672,6 +1677,7 @@ function ns.SetLevelMode(on)
     if frame.searchBox then frame.searchBox:Show() end
     curLayout = nil -- headers and zones are placed (and shown) again by the next refresh
     if ns.LevelHide then ns.LevelHide() end
+    if ns.CooldownHide then ns.CooldownHide() end
   end
 end
 

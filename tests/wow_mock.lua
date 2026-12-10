@@ -231,6 +231,7 @@ widgetMethods.SetWordWrap = function(f, v) f._wrap = v end
 widgetMethods.SetTextColor = function(f, r, g, b, a) f._textColor = { r, g, b, a } end
 widgetMethods.SetColorTexture = function(f, r, g, b, a) f._color = { r, g, b, a } end
 widgetMethods.SetTexture = function(f, v) f._texture = v end
+widgetMethods.SetDesaturated = function(f, v) f._desaturated = v and true or false end
 widgetMethods.SetAtlas = function(f, v) f._atlas = v end
 widgetMethods.SetVertexColor = function(f, r, g, b, a) f._vertex = { r, g, b, a } end
 widgetMethods.SetAlpha = function(f, v) f._alpha = v end
