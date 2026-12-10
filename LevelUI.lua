@@ -22,6 +22,7 @@ local COLS = {
 local COLOR_CODE = { orange = "|cffff8040", yellow = "|cffffff00", green = "|cff40c040", gray = "|cff808080" }
 local COLOR_NAME = { orange = "Orange", yellow = "Yellow", green = "Green", gray = "Gray" }
 local LINK = "|cff66ccff" -- the colour of a clickable line of text (plan steps)
+local RED, ORANGE, GOLD = "|cffff4040", "|cffff9933", "|cffffd100"
 
 -- What each column means (header tooltip).
 local HELP = {
@@ -210,6 +211,15 @@ local function rowMenu(row)
       search:SetTooltip(function(tt) tt:AddLine("Open the auction house first.", 1, 0.5, 0.25, true) end)
     end
     root:CreateButton("Link in chat", function() ns.InsertLink(d.itemID) end)
+    local pick = state and state.pick
+    if pick then
+      local name = ns.RecipeName(d.c.recipe)
+      if d.excl then
+        root:CreateButton("Use " .. name .. " again", function() L.Exclude(pick, d.recipeID, false); ns.LevelPathChanged() end)
+      else
+        root:CreateButton("Never use " .. name, function() L.Exclude(pick, d.recipeID, true); ns.LevelPathChanged() end)
+      end
+    end
     if not d.learned and d.c.acq then
       local c = d.c
       local best = c.acq.best
@@ -298,7 +308,10 @@ local function fillRow(row, d, idx)
   if row.icon.SetDesaturated then row.icon:SetDesaturated(not d.learned) end -- a grey icon: the recipe is not learned yet
   local name = ns.ItemName(d.itemID)
   if d.row.yield ~= 1 then name = name .. " x" .. ns.FormatCount(d.row.yield) end
-  c.item:SetText("|c" .. ns.ItemColor(d.itemID) .. name .. "|r")
+  local mark = ""
+  if d.excl then mark = "  |cff808080never used|r"
+  elseif d.pricey then mark = "  " .. ORANGE .. "pricey|r" end
+  c.item:SetText("|c" .. ns.ItemColor(d.itemID) .. name .. "|r" .. mark)
   c.chance:SetText(chanceText(d))
   c.craft:SetText(money(d.perCraft))
   local listed = d.listed
@@ -370,6 +383,26 @@ local function recipeSourceLines(tt, d)
   ns.AddAcquireLines(tt, d.c.acq, d.perCraft)
 end
 
+-- Why a reagent is scarce, in a few words.
+local function scarceText(sp)
+  local name = ns.ItemName(sp.itemID) or "a reagent"
+  if sp.why == "cooldown" then
+    return ("%s: only a craft with a long cooldown makes it%s"):format(name, sp.listed and sp.listed >= 0 and (", " .. sp.listed .. " listed") or "")
+  end
+  return ("%s: only %d listed"):format(name, sp.listed or 0)
+end
+
+-- One tooltip line for pricey, scarce reagents and excluded recipes (rows, zones, plan steps).
+local function priceyLines(tt, c, pricey, excl)
+  if excl then tt:AddLine("Never used in the plan. Right-click: use it again.", 0.6, 0.6, 0.6, true) end
+  for _, sp in ipairs(c.scarce or {}) do tt:AddLine("Scarce: " .. scarceText(sp), 1, 0.6, 0.3, true) end
+  if pricey then
+    local b = state and state.budget
+    tt:AddLine(b and ("Pricey: materials over your budget (%s per craft). Used last."):format(ns.Money(b))
+      or "Pricey: materials cost over 4x the cheapest craft per skill point. Used last.", 1, 0.6, 0.3, true)
+  end
+end
+
 -- ---- Herbs and ores: tooltips (what a click does depends on whether a hotspot is known)
 
 local function gatherClickLines(tt, d)
@@ -431,6 +464,7 @@ local function rowTip(tt, d)
   tt:AddDoubleLine("Net per craft", money(d.perCraft), 1, 0.82, 0, 1, 1, 1)
   tt:AddDoubleLine("Listed", d.listed == nil and "no scan data" or tostring(d.listed), 1, 0.82, 0, 1, 1, 1)
   recipeSourceLines(tt, d)
+  priceyLines(tt, d.c, d.pricey, d.excl)
   clickLines(tt)
 end
 
@@ -441,7 +475,7 @@ local ZONES = {
     clickLines(tt)
   end,
   chance = function(tt, d) chanceLines(tt, d); clickLines(tt) end,
-  craft = function(tt, d) netLines(tt, d); clickLines(tt) end,
+  craft = function(tt, d) netLines(tt, d); priceyLines(tt, d.c, d.pricey, d.excl); clickLines(tt) end,
   listed = function(tt, d) listedLines(tt, d); clickLines(tt) end,
 }
 local ZONE_COLS = { "item", "chance", "craft", "listed" }
@@ -463,6 +497,23 @@ local function commitTarget(box)
     ns.RefreshUI(true)
   end
   if state and state.target then box:SetText(tostring(L.Target(state.pick) or state.target)) end
+  box:ClearFocus()
+end
+
+local function budgetText()
+  local b = L.Budget()
+  return b and ns.MoneyInput(b) or "auto"
+end
+
+local function commitBudget(box)
+  local text = (box:GetText() or ""):lower():gsub("%s+", "")
+  local n
+  if text == "" or text == "auto" or text == "0" then n = 0 else n = ns.ParseMoney(text) end
+  if n then
+    ns.db.settings.levelBudget = n
+    if n ~= (tonumber(state and state.budget) or 0) then ns.LevelPathChanged() end
+  end
+  box:SetText(budgetText())
   box:ClearFocus()
 end
 
@@ -564,15 +615,93 @@ local function stepTip(tt, st)
   if st.e then return gatherStepTip(tt, st) end
   if st.train then return trainTip(tt, st) end
   tt:AddLine(("%d-%d: %s"):format(st.from, st.to, ns.RecipeName(st.c.recipe)), 1, 0.82, 0)
+  if st.chosen then tt:AddLine("Your pick for this range.", 1, 0.82, 0, true) end
   local p1 = ns.SkillChance(st.c.colors, st.from)
   local p2 = ns.SkillChance(st.c.colors, math.max(st.from, st.to - 1))
   tt:AddDoubleLine("Crafts", tostring(st.crafts), 1, 1, 1, 1, 1, 1)
   tt:AddDoubleLine("Skill-up", ("%d%% to %d%%"):format(math.floor(p1 * 100 + 0.5), math.floor(p2 * 100 + 0.5)), 1, 1, 1, 1, 1, 1)
   tt:AddDoubleLine("Net per craft", money(st.c.perCraft), 1, 1, 1, 1, 1, 1)
   tt:AddDoubleLine("Step total", money(st.gold), 1, 1, 1, 1, 1, 1)
-  if st.over then tt:AddLine("More than half of what is listed: the price will drop.", 1, 0.6, 0.3, true) end
+  tt:AddDoubleLine("Materials", ns.Money(st.cost or 0), 1, 1, 1, 1, st.pricey and 0.25 or 1, st.pricey and 0.25 or 1)
+  if st.over == "supply" then
+    local it = st.c.supplyItem
+    tt:AddLine(("Not enough %s listed for this many crafts."):format(it and ns.ItemName(it) or "of a reagent"), 1, 0.6, 0.3, true)
+  elseif st.over then tt:AddLine("More than half of what is listed: the price will drop.", 1, 0.6, 0.3, true) end
+  priceyLines(tt, st.c, st.pricey, false)
   if not st.c.learned then tt:AddLine(("Recipe: %s"):format(recipeText({ c = st.c, learned = false })), 1, 0.6, 0.3, true) end
   tt:AddLine("Click: shopping list for this step", GREEN[1], GREEN[2], GREEN[3])
+  tt:AddLine("Right-click: other recipes for this range", 0.6, 0.6, 0.6)
+end
+
+-- ---- Alternatives of a step: the right-click menu of a plan step
+
+local function reagentWhere(p)
+  if p.source == "Craft" then return "craft it yourself" end
+  if p.source == "Vendor" then
+    local ok, info = pcall(ns.VendorDB.Get, p.itemID)
+    local w = ok and info and ns.VendorDB.Where(info)
+    local name = w and w[1] and w[1].name
+    return name and ("vendor: " .. name) or "vendor"
+  end
+  return "AH"
+end
+
+local function altTip(tt, a, st)
+  tt:AddLine(ns.RecipeName(a.c.recipe), 1, 0.82, 0)
+  tt:AddDoubleLine("Crafts", a.partial and ("%d (only to skill %d)"):format(a.crafts, a.covers) or tostring(a.crafts), 1, 1, 1, 1, 1, 1)
+  tt:AddDoubleLine("Materials", ns.Money(a.mats), 1, 1, 1, 1, a.pricey and 0.25 or 1, a.pricey and 0.25 or 1)
+  if a.learn > 0 then tt:AddDoubleLine("Recipe", ns.Money(a.learn), 1, 1, 1, 1, 1, 1) end
+  tt:AddDoubleLine("Net", money(a.net), 1, 1, 1, 1, 1, 1)
+  if not a.c.learned and a.learn == 0 then tt:AddLine("Recipe: already in the plan.", 0.7, 0.7, 0.7, true)
+  elseif not a.c.learned then tt:AddLine(("Recipe: %s"):format(recipeText({ c = a.c, learned = false })), 1, 0.6, 0.3, true) end
+  local shown = 0
+  for _, p in ipairs(a.parts) do
+    shown = shown + 1
+    if shown > 6 then tt:AddLine(("+%d more materials"):format(#a.parts - 6), 0.7, 0.7, 0.7); break end
+    local scarce = false
+    for _, sp in ipairs(a.scarce or {}) do if sp.itemID == p.itemID then scarce = true end end
+    tt:AddDoubleLine(("%s x%s"):format(ns.ItemName(p.itemID) or "?", ns.FormatCount(p.count)), reagentWhere(p) .. (scarce and ", scarce" or ""),
+      0.9, 0.9, 0.9, 1, scarce and 0.6 or 1, scarce and 0.3 or 1)
+  end
+  tt:AddLine("Ranks lower: " .. (a.hint or "?"), 0.7, 0.7, 0.7, true)
+  tt:AddLine(("Click: use it for skill %d-%d"):format(st.from, st.to), GREEN[1], GREEN[2], GREEN[3])
+end
+
+local function stepMenu(b)
+  local st = b.step
+  local pick = state and state.pick
+  if not (st and st.c and not st.train and not st.e and pick and state.plan) then return false end
+  local alts, blocked = L.Alternatives(state.cands, state.plan, st, { learnedOnly = state.learnedOnly, budget = state.budget, excluded = state.excluded })
+  local curName = ns.RecipeName(st.c.recipe)
+  local function build(_, root)
+    root:CreateTitle(("%d-%d: %s ~%sx, mats %s"):format(st.from, st.to, curName, ns.FormatCount(st.crafts), ns.Money(st.cost or 0)))
+    if #alts == 0 then
+      root:CreateTitle("No other recipe works in this range.")
+    end
+    for _, a in ipairs(alts) do
+      local text = ("%s  ~%sx  %s  (%s)"):format(ns.RecipeName(a.c.recipe), ns.FormatCount(a.crafts), ns.Money(a.total), a.hint or "")
+      local btn = root:CreateButton(text, function()
+        L.SetChoice(pick, st.from, st.to, a.recipeID)
+        ns.LevelPathChanged()
+      end)
+      btn:SetTooltip(function(tt) altTip(tt, a, st) end)
+    end
+    root:CreateDivider()
+    if st.chosen then
+      root:CreateButton("Back to the suggestion here", function() L.ClearChoice(pick, st.from, st.to); ns.LevelPathChanged() end)
+    end
+    root:CreateButton("Never use " .. curName, function() L.Exclude(pick, st.recipeID, true); ns.LevelPathChanged() end)
+    for i, a in ipairs(blocked) do
+      if i > 3 then break end
+      root:CreateButton("Use " .. ns.RecipeName(a.c.recipe) .. " again", function() L.Exclude(pick, a.recipeID, false); ns.LevelPathChanged() end)
+    end
+    if L.HasPath(pick) then
+      root:CreateButton("Reset to suggested path", function() L.Reset(pick); ns.LevelPathChanged() end)
+    end
+  end
+  local ok = MenuUtil and MenuUtil.CreateContextMenu and pcall(MenuUtil.CreateContextMenu, b, build)
+  if ok then return false end
+  return false
 end
 
 local function stepClick(b)
@@ -592,6 +721,23 @@ local function stepClick(b)
   return false
 end
 
+local function stepRight(b)
+  if b.step and b.step.c and not b.step.train and not b.step.e then return stepMenu(b) end
+  return false
+end
+
+-- A plan line: the range, crafts, net and materials (red when pricey), your pick, warnings.
+local function stepLine(st)
+  if st.train then
+    return LINK .. L.StepText(st) .. (st.levelShort and ("  " .. ORANGE .. "(needs level %d)|r"):format(st.levelShort) or "") .. "|r"
+  end
+  local mats = ns.Money(st.cost or 0)
+  local text = LINK .. L.StepText(st, true) .. ", " .. (st.pricey and (RED .. "mats " .. mats .. "|r" .. LINK) or ("mats " .. mats))
+  if st.chosen then text = text .. "  " .. GOLD .. "(your pick)|r" end
+  if st.over then text = text .. "  " .. ORANGE .. (st.over == "supply" and "(reagent scarce)" or "(over half of what is listed)") .. "|r" end
+  return text .. "|r"
+end
+
 -- The plan box: crafts, what they earn (recipes and training included) and the training, then the steps.
 local function updatePlan()
   local pl = panel.plan
@@ -600,6 +746,12 @@ local function updatePlan()
   for _, b in ipairs(pl.lines) do b.step, b.more = nil, nil; b:Hide() end
   pl.list:SetEnabled(false); pl.print:SetEnabled(false)
   pl.list.reason, pl.print.reason = nil, nil
+  local hasPath = pick and not state.gather and L.HasPath(pick)
+  pl.reset:SetEnabled(hasPath and true or false)
+  pl.reset.reason = not hasPath and "Nothing chosen or excluded: this is the suggested path." or nil
+  pl.budget:SetShown(not state.gather)
+  pl.budgetLabel:SetShown(not state.gather)
+  if not pl.budget:HasFocus() then pl.budget:SetText(budgetText()) end
   pl.sum:SetText("")
   if state.gather and pick then
     -- herbs and ores: the route by skill, no shopping list (nothing to buy)
@@ -659,7 +811,7 @@ local function updatePlan()
   end
   local pr = planRow()
   planList = pr and ns.ShoppingList(pr, 1) or nil
-  local bits = { ("%s crafts"):format(ns.FormatCount(plan.crafts)), ("net %s"):format(ns.SignedMoney(plan.net)) }
+  local bits = { ("%s crafts"):format(ns.FormatCount(plan.crafts)), ("net %s"):format(ns.SignedMoney(plan.net)), ("mats %s"):format(ns.Money(plan.cost or 0)) }
   if (plan.trainCost or 0) > 0 then bits[#bits + 1] = "training " .. ns.Money(plan.trainCost) end
   local text = table.concat(bits, "   ")
   if not plan.reached then text = text .. ("\n|cffff9933Stops at %d: no craft left that gives skill-ups.|r"):format(plan.to) end
@@ -670,8 +822,7 @@ local function updatePlan()
     local st = plan.steps[i]
     if i <= shown and st then
       b.step = st
-      local text = L.StepText(st) .. (st.levelShort and ("  |cffff9933(needs level %d)|r"):format(st.levelShort) or "") .. ((not st.train and st.over) and "  |cffff9933(over half of what is listed)|r" or "")
-      b.text:SetText(LINK .. text .. "|r")
+      b.text:SetText(stepLine(st))
       b:Show()
     elseif i == shown + 1 and #plan.steps > shown then
       b.more = true
@@ -987,7 +1138,7 @@ local function build()
     b.text = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     b.text:SetPoint("LEFT", b, "LEFT", 4, 0)
     b.text:SetJustifyH("LEFT")
-    ns.OnClick(b, function(self) return stepClick(self) end, nil, "plan step")
+    ns.OnClick(b, function(self) return stepClick(self) end, function(self) return stepRight(self) end, "plan step")
     ns.OnHover(b, function(tt, self)
       if self.step then stepTip(tt, self.step)
       elseif self.more then
@@ -1014,6 +1165,32 @@ local function build()
     "Every material of the plan in one list, the recipes to learn first.")
   pl.print = planButton("Print to chat", 58, function() return printPlan() end,
     "The plan as a few lines of chat.")
+  pl.reset = planButton("Reset path", 86, function()
+    local pick = state and state.pick
+    if not (pick and L.HasPath(pick)) then return false end
+    L.Reset(pick)
+    ns.LevelPathChanged()
+  end, "Forget the recipes you chose or excluded: back to the suggested path.")
+  -- Budget: the most the materials of one craft may cost; empty or auto = automatic
+  local bl = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  bl:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -100, PLAN_Y - 118)
+  bl:SetText("Budget")
+  local bb = CreateFrame("EditBox", nil, panel, "InputBoxTemplate")
+  bb:SetSize(70, 20)
+  bb:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -24, PLAN_Y - 114)
+  bb:SetAutoFocus(false)
+  bb:SetMaxLetters(14)
+  ns.OnScript(bb, "OnEnterPressed", commitBudget)
+  ns.OnScript(bb, "OnEditFocusLost", commitBudget)
+  ns.OnScript(bb, "OnEscapePressed", function(self)
+    self:SetText(budgetText())
+    self:ClearFocus()
+  end)
+  ns.OnHover(bb, function(tt)
+    tt:AddLine("Budget per craft", 1, 1, 1)
+    tt:AddLine("The most the materials of one craft may cost, like 5g or 50s. Dearer crafts rank last. auto: over 4x the cheapest craft per skill point, and over 1g. Press Enter to apply.", 0.8, 0.8, 0.8, true)
+  end, "ANCHOR_LEFT")
+  pl.budget, pl.budgetLabel = bb, bl
   panel.plan = pl
   local pz = CreateFrame("Frame", nil, panel)
   pz:EnableMouse(true)
@@ -1029,13 +1206,13 @@ function ns.LevelHide()
   if panel then panel:Hide() end
 end
 
-function ns.LevelRefresh()
+local function refresh(replan)
   local frame = ns.UI.Frame()
   if not frame then return end
   if not panel then build() end
   panel:Show()
   ns.UI.SyncTabs(3)
-  state = L.Compute()
+  state = L.Compute(replan)
   local p = state.pick
   if panel.dropdown then updateProfessionList() end
   if panel.cycle then panel.cycle:SetText(p and p.label or "No profession") end
@@ -1080,4 +1257,14 @@ function ns.LevelRefresh()
   render()
   updatePlan()
   ns.UI.SetStatus(statusParts())
+end
+
+function ns.LevelRefresh() refresh(false) end
+
+-- The user's path (choices, exclusions) or the budget changed: the plan is recomputed from the stored prices, the shopping list
+-- of the old plan is closed.
+function ns.LevelPathChanged()
+  selID = nil
+  if ns.HideShoppingList then ns.HideShoppingList() end
+  if panel and panel:IsShown() then refresh(true) end
 end

@@ -38,9 +38,11 @@ local defaults = {
     hideRare = false,  -- hide items the price source has seen fewer than minSeen times
     minSeen = 5,
     maxDepth = 4,
+    levelBudget = 0,    -- Leveling tab: most the materials of ONE craft may cost (copper); 0 = automatic (see Leveling.lua markPricey)
     minimap = { hide = false, angle = 200 },
   },
   shopQty = {},      -- [recipeID] = number of crafts last used in the shopping list
+  levelPlans = {},   -- [charKey#line] = { choices = { { from, to, recipe } }, excluded = { [recipeID] = true } }: the Leveling path the user picked
   ignored = {},      -- [itemID] = true: items hidden with "Hide this item" in the row menu (/crank unhide, options page)
   settingsVersion = 3, -- one-time settings migrations done (see ADDON_LOADED)
   errors = {},       -- last 20 caught errors, see /crank errors
@@ -377,6 +379,31 @@ SlashCmdList.CRAFTRANK = ns.Safe(function(msg)
       if ns.LevelPrint then ns.LevelPrint() end
       return
     end
+    if msg:match("^level%s+reset") then
+      -- /crank level reset: forget the recipes chosen or excluded for the picked profession
+      local pick = ns.Leveling and ns.Leveling.Pick()
+      if pick and ns.Leveling.HasPath(pick) then
+        ns.Leveling.Reset(pick)
+        ns.Print(("Leveling path of %s reset to the suggestion."):format(pick.label))
+        if ns.LevelPathChanged then ns.LevelPathChanged() end
+      else
+        ns.Print("Nothing chosen or excluded: the path is the suggestion.")
+      end
+      return
+    end
+    if msg:match("^level%s+budget") then
+      -- /crank level budget <amount|auto>: the most the materials of one craft may cost
+      local arg = msg:match("^level%s+budget%s*(.-)$") or ""
+      if arg ~= "" then
+        local n = arg == "auto" and 0 or ns.ParseMoney(arg)
+        if not n then ns.Print("Use an amount like 5g or 50s, or auto."); return end
+        ns.db.settings.levelBudget = n
+        if ns.LevelPathChanged then ns.LevelPathChanged() end
+      end
+      local b = ns.Leveling and ns.Leveling.Budget()
+      ns.Print(b and ("Leveling budget: %s of materials per craft."):format(ns.Money(b)) or "Leveling budget: auto. Set it with /crank level budget <amount>.")
+      return
+    end
     local target = tonumber(msg:match("^level%s+(%d+)"))
     if target then ns.db.settings.levelTarget = target end
     ns.db.settings.mode = "level"
@@ -538,7 +565,7 @@ SlashCmdList.CRAFTRANK = ns.Safe(function(msg)
     ns.Print("/crank tooltip - toggle the CraftRank lines on item tooltips")
     ns.Print("/crank cooldown - toggle the login note for ready cooldown crafts")
     ns.Print("/crank announce - toggle the flip note when you open a vendor")
-    ns.Print("/crank level [skill] - the Leveling tab (a target skill is optional), /crank level print - the plan in chat")
+    ns.Print("/crank level [skill] - the Leveling tab (a target skill is optional), /crank level print - the plan in chat, /crank level budget <amount|auto>, /crank level reset")
     ns.Print("/crank cooldowns - the Cooldowns tab: Transmutes, Mooncloth and the Salt Shaker by profit per day")
     ns.Print("/crank options - open the options page")
     ns.Print("/crank minimap - show or hide the minimap button")
