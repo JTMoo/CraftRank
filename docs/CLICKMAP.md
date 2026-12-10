@@ -27,6 +27,8 @@ Every clickable thing highlights under the mouse and gives feedback when pressed
 | Shopping list: totals | the breakdown (buy, sell after the AH cut, profit) | | |
 | Leveling: row, or its Craft, Skill-up, Net/craft, Listed cells | the row summary, or that cell's details (chance and thresholds, net split, Listed), and for an unlearned recipe its price, where and the drops | select the row and open its shopping list (with the planned crafts); Shift links, Ctrl dresses | menu: Shopping list, Search the AH, Link in chat, Pin trainer / Pin quest giver / Pin drop, Link the recipe, Wowhead link (only when no source is known) |
 | Leveling: column header (Craft, Skill-up, Net/craft, Listed, Gray at) | what the column is | sort, again: reverse, a third time: the ranking | |
+| Cooldowns: row, or its Who, Profit/use, Profit/day, Ready cells | the row summary, or that cell (who and why, the profit split, the cooldown length, time left, the other transmutes of the group); unlearned: where to get the recipe | select the row and open its shopping list (one use); Shift links the item, Ctrl dresses | menu: Shopping list, Search the AH, Search the AH: <tool> (Salt Shaker), Link in chat, Pin trainer / Pin vendor / Pin quest giver / Pin drop, Wowhead link (unlearned) |
+| Cooldowns: column header (Cooldown, Who, Profit/use, Profit/day, Ready) | what the column is | sort, again: reverse | |
 | Leveling: plan step | crafts, chance falling over the step, net, step total | open that step's shopping list | |
 | Leveling: Train step (blue) | skill and level needed, cost, trainer / book seller / quest giver of your faction | pin that NPC on the map | |
 | Leveling: "and N more steps" | what it prints | Print to chat | |

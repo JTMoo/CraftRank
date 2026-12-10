@@ -1615,6 +1615,70 @@ def s_level_tip(L, ctx):
     return {"roots": ["CraftRankFrame"], "tip": True}
 
 
+COOLDOWN_LUA = """
+-- Jon: Alchemy 300 (knows Arcanite, ready) and Tailoring 260 (Mooncloth: used 30 hours ago, or not learned yet);
+-- Bob, an alt, has the Salt Shaker; Cat, an alt, Alchemy 240 with Iron to Gold
+local NMS = { [3575] = "Iron Bar", [3577] = "Gold Bar", [3860] = "Mithril Bar", [6037] = "Truesilver Bar", [12359] = "Thorium Bar", [12363] = "Arcane Crystal",
+  [12360] = "Arcanite Bar", [14256] = "Felcloth", [14342] = "Mooncloth Bolt", [8150] = "Deeprock Salt", [15409] = "Refined Deeprock Salt", [15846] = "Salt Shaker",
+  [14526] = "Pattern: Mooncloth", [9304] = "Recipe: Transmute Iron to Gold", [12958] = "Recipe: Transmute Arcanite" }
+for id, n in pairs(NMS) do NAMES[id] = n end
+local PR = { [3575] = 850, [3577] = 6200, [3860] = 1900, [6037] = 9800, [12359] = 3300, [12363] = 52000, [12360] = 88000, [14256] = 7600, [14342] = 36000,
+  [8150] = 450, [15409] = 29000, [14526] = 20000 }
+for id, v in pairs(PR) do AH[id] = v; SEEN[id] = 20 end
+PROFS = { { name = "Alchemy", line = 171, rank = 300, max = 300 }, { name = "Tailoring", line = 197, rank = 260, max = 300 } }
+GetProfessions = function() return 1, 2 end
+C_SpellBook = { IsSpellKnown = function(id) return id == 17187 or (MOON_KNOWN and id == 18560) end }
+TIME = 300000
+C_Spell = { GetSpellCooldown = function(id)
+  if id == 18560 then return { startTime = TIME - 30 * 3600, duration = 4 * 86400, isEnabled = true } end
+  return { startTime = 0, duration = 0, isEnabled = true }
+end }
+NS.db.chars["Bob-Realm"].professions = { { line = 164, name = "Blacksmithing", rank = 120, max = 150 }, { line = 165, name = "Leatherworking", rank = 255, max = 300 } }
+NS.db.chars["Bob-Realm"].cdTools = { [15846] = true }
+NS.db.chars["Bob-Realm"].cdReady = { saltshaker = SERVERTIME + 28 * 3600 }
+NS.db.chars["Cat-Realm"] = { recipes = {}, professions = { { line = 171, name = "Alchemy", rank = 240, max = 300 } }, cdKnown = { [11479] = true }, cdReady = { transmute = SERVERTIME + 5 * 3600 } }
+NS.db.vendorItems[14526] = { price = 20000, vendor = "Tharynn Bouden", zone = "Elwynn Forest", npcID = 1001, map = 37, x = 0.42, y = 0.66, limited = false }
+NS.RefreshProfessions(); RunTimers()
+NS.Prices.ClearCache()
+local function cdRows() return FindAll(function(f) return f.cells ~= nil and f.data ~= nil and f.data.kind == "cd" and f:IsShown() end, CraftRankCooldownPanel) end
+local function cdRow(group) for _, r in ipairs(cdRows()) do if r.data.group.id == group then return r end end end
+"""
+
+
+@state("cooldowns", "Cooldowns tab: Transmute, Mooncloth (used 30 hours ago) and an alt's Salt Shaker, best profit per day first")
+def s_cooldowns(L, ctx):
+    L.execute(COOLDOWN_LUA + """MOON_KNOWN = true; NS.RefreshProfessions(); SlashCmdList.CRAFTRANK("cooldowns"); RunTimers()""")
+    return {"roots": ["CraftRankFrame"]}
+
+
+@state("cooldowns_row_tooltip", "Hovering a Transmute row: profit, the shared cooldown and the other Transmutes")
+def s_cooldowns_tip(L, ctx):
+    L.execute(COOLDOWN_LUA + """MOON_KNOWN = true; NS.RefreshProfessions(); SlashCmdList.CRAFTRANK("cooldowns"); RunTimers()
+      local r = cdRow("transmute"); r._scripts.OnEnter(r)""")
+    return {"roots": ["CraftRankFrame"], "tip": True}
+
+
+@state("cooldowns_learn_tooltip", "Hovering a cooldown nobody has learned: where to get the recipe")
+def s_cooldowns_learn(L, ctx):
+    L.execute(COOLDOWN_LUA + """MOON_KNOWN = false; NS.RefreshProfessions(); SlashCmdList.CRAFTRANK("cooldowns"); RunTimers()
+      local r = cdRow("mooncloth"); r._scripts.OnEnter(r)""")
+    return {"roots": ["CraftRankFrame"], "tip": True}
+
+
+@state("cooldowns_menu", "Right-click menu of a cooldown nobody has learned (pin the recipe vendor)")
+def s_cooldowns_menu(L, ctx):
+    L.execute(COOLDOWN_LUA + """MOON_KNOWN = false; NS.RefreshProfessions(); SlashCmdList.CRAFTRANK("cooldowns"); RunTimers()
+      cdRow("mooncloth"):Click("RightButton")""")
+    return {"roots": ["CraftRankFrame"], "menu": True}
+
+
+@state("cooldowns_shopping_list", "Cooldowns tab with the shopping list of one use open")
+def s_cooldowns_list(L, ctx):
+    L.execute(COOLDOWN_LUA + """MOON_KNOWN = false; NS.RefreshProfessions(); SlashCmdList.CRAFTRANK("cooldowns"); RunTimers()
+      cdRow("mooncloth"):Click("LeftButton"); RunTimers()""")
+    return {"roots": ["CraftRankFrame"]}
+
+
 SHOP_HOVER_LUA = """local function hoverLine(pred)
   for _, l in ipairs(FindAll(function(f) return f.cells ~= nil and f.cells.item ~= nil and f:IsShown() and pred(f) end, CraftRankShopFrame)) do l._scripts.OnEnter(l); return l end
 end

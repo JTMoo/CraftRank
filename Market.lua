@@ -100,6 +100,7 @@ function M.Relevant(force)
       end
     end
     for _, id in ipairs(ns.VendorDB.AllItems()) do set[id] = true end
+    if ns.Cooldowns then for _, id in ipairs(ns.Cooldowns.Items()) do set[id] = true end end -- the Cooldowns tab's items
   end)
   if not ok then ns.Print("Market: could not read all recipes or vendor items, tracking what it could.") end
   relevant, relevantAt = set, now

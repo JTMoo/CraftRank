@@ -4,6 +4,9 @@ One section per version, newest first. The section of the version in `CraftRank.
 
 ## Unreleased
 
+- New **Cooldowns** tab (4th tab, `/crank cooldowns`): the Alchemy transmutes (one shared cooldown), Mooncloth and the Salt Shaker ranked by profit per day, with who can use each, profit per use and when it is ready. Click opens the shopping list for one use; the menu pins the trainer, vendor, quest giver or drop of an unlearned recipe.
+- Cooldown timers are saved per character (spell cooldowns and the Salt Shaker item), so alts show the right time left after logout. Cooldown lengths come from the new `Data/Cooldowns.lua` (`tools/make_cooldown_data.py`).
+- The login cooldown note also considers the Cooldowns tab; `/crank selftest` checks the cooldown APIs; the market scan tracks the cooldown items; the tour has a Cooldowns step.
 - Every push to `main` now publishes a GitHub release (tests, both zips, verified contents, notes from this file). Replaces the manual beta workflow.
 - `tools/build_release.py --verify` checks the zips (toc version, every file listed in the toc present, no developer files, installers only in the beta zip, executable `.command`).
 - The UI audit and preview tool stop with a clear message when Pillow or the DejaVu fonts are missing.

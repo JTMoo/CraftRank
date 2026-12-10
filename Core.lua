@@ -24,7 +24,7 @@ local defaults = {
     minListed = 100, -- Crafts mode: hide crafts with fewer than this many listed on the AH (0 = off; no data = shown)
     sortDesc = true,
     profFilter = "",    -- profession shown in Crafts mode, "" = all
-    mode = "crafts",   -- the selected tab: "crafts" | "flips" | "level"
+    mode = "crafts",   -- the selected tab: "crafts" | "flips" | "level" | "cooldowns"
     flipSortKey = "profit", -- Vendor flips tab: item, vendor, dist, cost, sell, profit, margin, listed, stock
     flipSortDesc = true,
     flipContinent = false, -- Vendor flips tab: only vendors on your continent
@@ -382,6 +382,10 @@ SlashCmdList.CRAFTRANK = ns.Safe(function(msg)
     ns.db.settings.mode = "level"
     local f = ns.EnsureUI()
     if f:IsShown() then ns.RefreshUI(true) else ns.ToggleUI() end
+  elseif msg == "cooldowns" then
+    ns.db.settings.mode = "cooldowns"
+    local f = ns.EnsureUI()
+    if f:IsShown() then ns.RefreshUI(true) else ns.ToggleUI() end
   elseif msg:match("^pin%s+%d+") then
     -- Pin the vendor of entry n from the last "/crank flips" list (profitable entries only).
     local n = tonumber(msg:match("pin%s+(%d+)"))
@@ -532,6 +536,7 @@ SlashCmdList.CRAFTRANK = ns.Safe(function(msg)
     ns.Print("/crank cooldown - toggle the login note for ready cooldown crafts")
     ns.Print("/crank announce - toggle the flip note when you open a vendor")
     ns.Print("/crank level [skill] - the Leveling tab (a target skill is optional), /crank level print - the plan in chat")
+    ns.Print("/crank cooldowns - the Cooldowns tab: Transmutes, Mooncloth and the Salt Shaker by profit per day")
     ns.Print("/crank options - open the options page")
     ns.Print("/crank minimap - show or hide the minimap button")
     ns.Print("/crank errors - show caught errors (errors clear wipes them)")
