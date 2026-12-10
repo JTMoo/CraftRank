@@ -38,7 +38,7 @@ local function bundled(itemID)
   if not e or not e[2] or e[2] <= 0 then return end -- unit price needs a stack size
   local npcs = {}
   for i = 6, #e do npcs[#npcs + 1] = e[i] end
-  return { unit = e[1] / e[2], limited = e[3] == 1, bound = e[5] == 1, npcs = npcs,
+  return { itemID = itemID, unit = e[1] / e[2], limited = e[3] == 1, bound = e[5] == 1, npcs = npcs,
            source = e[4] == 1 and "Forever" or "classic" }
 end
 
@@ -85,17 +85,43 @@ function ns.VendorDB.HasLive()
   return loadLive() ~= nil
 end
 
+-- Event vendors (Events.lua, Data/Events.lua): an NPC that only exists during a game event, or sells this item only
+-- during one, is there only while the event is on (or when you saw it this session). Same rule as the faction: dropped at
+-- the source, nothing falls back to it.
+local function npcOn(npcID, itemID)
+  if not (ns.Events and npcID) then return true end
+  return (ns.Events.NpcOn(npcID, itemID))
+end
+
+-- Old visits saved without an NPC id: the name of an event NPC finds it (names of the few event NPCs, built once).
+local eventNames
+local function eventNpcByName(name)
+  if not (ns.Events and ns.eventDB and name) then return end
+  if not eventNames then
+    eventNames = {}
+    for id in pairs(ns.eventDB.npc) do eventNames[npcInfo(id).name] = id end
+  end
+  return eventNames[name]
+end
+
+-- Is the vendor of one of your own visits (ns.db.vendorItems entry) there now?
+function ns.VendorDB.VisitOn(seen, itemID)
+  if type(seen) ~= "table" then return true end
+  return npcOn(seen.npcID or eventNpcByName(seen.vendor), itemID)
+end
+
 -- Best known vendor info for an item, or nil.
 -- { unit, limited, bound, source = "you"|"Forever"|"classic", npcs = {...} or vendor/zone }
 -- Vendor info from shared data only (TylesserData or the bundle), ignoring your own visits.
--- The vendors of your faction (and neutral ones) in `npcs`; `other` is the faction of the vendors that were dropped
--- when nothing is left ("Alliance" / "Horde"), so a caller can say why.
+-- The vendors of your faction (and neutral ones) that are there now in `npcs`; `other` is the faction of the vendors that
+-- were dropped when nothing is left ("Alliance" / "Horde"), so a caller can say why.
 local function usable(info)
   if not info or not info.npcs then return info end
   local keep, dropped = {}, nil
   for _, id in ipairs(info.npcs) do
     local f = npcInfo(id).faction
-    if ns.FactionAllows(f) then keep[#keep + 1] = id else dropped = dropped or f end
+    if not ns.FactionAllows(f) then dropped = dropped or f
+    elseif npcOn(id, info.itemID) then keep[#keep + 1] = id end
   end
   if #keep == #info.npcs then return info end
   if #keep == 0 then return nil, dropped end
@@ -107,7 +133,7 @@ local function sharedRaw(itemID)
   local b = bundled(itemID)
   local l = loadLive() and live[itemID]
   if l then
-    return { unit = l.unit, limited = l.limited, bound = b and b.bound, npcs = l.npcs, source = "Forever" }
+    return { itemID = itemID, unit = l.unit, limited = l.limited, bound = b and b.bound, npcs = l.npcs, source = "Forever" }
   end
   return b
 end
@@ -119,15 +145,30 @@ end
 -- "Alliance" / "Horde" when the item is sold only by vendors of that faction and none of yours, else nil.
 function ns.VendorDB.OtherFactionOnly(itemID)
   local seen = ns.db and ns.db.vendorItems[itemID]
-  if type(seen) == "table" and type(seen.price) == "number" and seen.price > 0 then return nil end
+  if type(seen) == "table" and type(seen.price) == "number" and seen.price > 0 and ns.VendorDB.VisitOn(seen, itemID) then return nil end
   local info, other = usable(sharedRaw(itemID))
   if info then return nil end
   return other
 end
 
+-- The event that keeps an item off the shelves right now ("Lunar Festival"): every vendor the data knows for it is an
+-- event vendor that is not there. nil for everything else (also when another faction's vendors are the reason).
+function ns.VendorDB.EventOnly(itemID)
+  local raw = sharedRaw(itemID)
+  if not (raw and raw.npcs and ns.Events) then return end
+  local mine = {}
+  for _, id in ipairs(raw.npcs) do
+    if ns.FactionAllows(npcInfo(id).faction) then mine[#mine + 1] = id end
+  end
+  if #mine == 0 or npcOn(mine[1], itemID) then return end
+  local seen = ns.db and ns.db.vendorItems[itemID]
+  if type(seen) == "table" and type(seen.price) == "number" and seen.price > 0 and ns.VendorDB.VisitOn(seen, itemID) then return end
+  return ns.Events.OffReason(mine, itemID)
+end
+
 function ns.VendorDB.Get(itemID)
   local seen = ns.db.vendorItems[itemID]
-  if type(seen) == "table" and type(seen.price) == "number" and seen.price > 0 then
+  if type(seen) == "table" and type(seen.price) == "number" and seen.price > 0 and ns.VendorDB.VisitOn(seen, itemID) then
     local shared = ns.VendorDB.GetShared(itemID)
     return { itemID = itemID, unit = seen.price, limited = seen.limited, stock = seen.stock, bound = shared and shared.bound,
              source = "you", vendor = seen.vendor, zone = seen.zone,
@@ -294,6 +335,11 @@ function ns.VendorDB.Place(w, sep)
   return w.zone or away
 end
 
+-- For spots that are no NPC (gathering nodes, Gathering.lua): the deepest map at a classic world position and the same
+-- nearest-first ordering the vendors use. Entries need map, x, y and i (their position in the list).
+function ns.VendorDB.WorldToMap(continent, wx, wy) return worldToMap(continent, wx, wy) end
+function ns.VendorDB.SortNear(list) sortByDistance(list, ns.PlayerFaction()) end
+
 -- Vendors for an item, best first: the same continent by distance (when your position is known; otherwise your own
 -- visit, same zone, same continent), then other continents. NPCs of the other faction are left out.
 -- { { npcID, name, faction, map, x, y, zone, dist or continentName }, ... }
@@ -306,8 +352,9 @@ function ns.VendorDB.Where(info)
     local vc = info.map and continentOf(info.map)
     local same
     if vc and hereCont then same = vc == hereCont end
-    list[1] = { npcID = info.npcID, name = info.vendor, zone = info.zone, map = info.map, x = info.x, y = info.y,
-                rank = -1, i = 0, sameContinent = same }
+    local tag = ns.Events and (ns.Events.Tag(info.npcID) or ns.Events.Tag(eventNpcByName(info.vendor)))
+    list[1] = { npcID = info.npcID, name = tag and ((info.vendor or "?") .. " (" .. tag .. ")") or info.vendor, zone = info.zone,
+                map = info.map, x = info.x, y = info.y, rank = -1, i = 0, sameContinent = same }
     if info.npcID then seenNpc[info.npcID] = true end
   end
   local npcs = info.npcs
@@ -318,7 +365,7 @@ function ns.VendorDB.Where(info)
   for _, npcID in ipairs(npcs or {}) do
     if not seenNpc[npcID] then
       local n = npcInfo(npcID)
-      if ns.FactionAllows(n.faction) then
+      if ns.FactionAllows(n.faction) and npcOn(npcID, info.itemID) then
         local rank = 0
         if n.map ~= here then rank = rank + 1 end
         local vc = n.map and continentOf(n.map)
@@ -327,6 +374,8 @@ function ns.VendorDB.Where(info)
         local same
         if vc and hereCont then same = vc == hereCont end
         local e = setmetatable({ rank = rank, i = #list + 1, sameContinent = same }, { __index = n })
+        local tag = ns.Events and ns.Events.Tag(npcID)
+        if tag then e.name = n.name .. " (" .. tag .. ")" end -- an event vendor is named with its event
         list[#list + 1] = e
       end
     end
@@ -377,14 +426,16 @@ function ns.VendorDB.Common(itemID, info)
   if info and info.limited then return end
   local hc = hereContinent()
   local fac = ns.PlayerFaction() or false
+  local evs = ns.Events and ns.Events.Stamp() or 0
   local e = commonCache[itemID]
-  if e and e.hc == hc and e.fac == fac then return e.c end
+  if e and e.hc == hc and e.fac == fac and e.evs == evs then return e.c end
   local mine = {}
   for _, n in ipairs(sellers) do
-    if ns.FactionAllows(npcInfo(n).faction) then mine[#mine + 1] = n end -- the other faction's vendors are not yours
+    -- the other faction's vendors are not yours, an event vendor is there only during its event
+    if ns.FactionAllows(npcInfo(n).faction) and npcOn(n, itemID) then mine[#mine + 1] = n end
   end
   sellers = mine
-  if #sellers == 0 then commonCache[itemID] = { hc = hc, fac = fac }; return end
+  if #sellers == 0 then commonCache[itemID] = { hc = hc, fac = fac, evs = evs }; return end
   local counts, top = {}, 0
   for _, n in ipairs(sellers) do
     local k = K.npcKind[n]
@@ -416,7 +467,7 @@ function ns.VendorDB.Common(itemID, info)
   local kind = best and K.kinds[best] or nil
   local c = { itemID = itemID, kind = kind, total = #sellers, sellers = sellers,
               label = kind and kindLabel(kind) or ("any of %d vendors"):format(#sellers) }
-  commonCache[itemID] = { hc = hc, fac = fac, c = c }
+  commonCache[itemID] = { hc = hc, fac = fac, evs = evs, c = c }
   return c
 end
 
@@ -426,9 +477,10 @@ function ns.VendorDB.CommonWhere(c)
   playerWorld()
   local e = commonWhereCache[c.itemID]
   local fac = ns.PlayerFaction() or false
-  if e and e.at == playerCache.at and e.fac == fac then return e.list end
+  local evs = ns.Events and ns.Events.Stamp() or 0
+  if e and e.at == playerCache.at and e.fac == fac and e.evs == evs then return e.list end
   local list = ns.VendorDB.Where({ itemID = c.itemID, source = "Forever", npcs = c.sellers })
-  commonWhereCache[c.itemID] = { at = playerCache.at, fac = fac, list = list }
+  commonWhereCache[c.itemID] = { at = playerCache.at, fac = fac, evs = evs, list = list }
   return list
 end
 
@@ -454,6 +506,10 @@ end
 function ns.VendorDB.Pin(w, label)
   if w and not ns.FactionAllows(w.faction) then
     ns.Print(("%s is %s: no pin for the other faction."):format(w.name or "This NPC", ns.FactionOnlyText(w.faction)))
+    return false
+  end
+  if w and w.npcID and not npcOn(w.npcID) then
+    ns.Print(("%s is only there during %s."):format(w.name or "This NPC", ns.Events.Tag(w.npcID) or "an event"))
     return false
   end
   if not w or not w.map then

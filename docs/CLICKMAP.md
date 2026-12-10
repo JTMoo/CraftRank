@@ -25,14 +25,17 @@ Every clickable thing highlights under the mouse and gives feedback when pressed
 | Shopping list: Learn first line | the recipe price and where (trainer, vendor, AH, quest, drops), then the click | pins the trainer, vendor, quest giver or the drop mob; an AH recipe is searched; a world drop or a recipe without a place explains itself in chat | |
 | Shopping list: "Already have" | the covered materials | lists them in chat | |
 | Shopping list: totals | the breakdown (buy, sell after the AH cut, profit) | | |
-| Leveling: row, or its Craft, Skill-up, Net/craft, Listed cells | the row summary, or that cell's details (chance and thresholds, net split, Listed), and for an unlearned recipe its price, where and the drops | select the row and open its shopping list (with the planned crafts); Shift links, Ctrl dresses | menu: Shopping list, Search the AH, Link in chat, Pin trainer / Pin quest giver / Pin drop, Link the recipe, Wowhead link (only when no source is known) |
+| Leveling: row, or its Craft, Skill-up, Net/craft, Listed cells | the row summary, or that cell's details (chance and thresholds, net split, Listed), and for an unlearned recipe its price, where and the drops | select the row and open its shopping list (with the planned crafts); Shift links, Ctrl dresses | menu: Shopping list, Search the AH, Link in chat, Never use / Use again, Pin trainer / Pin quest giver / Pin drop, Link the recipe, Wowhead link (only when no source is known) |
+| Leveling, Herbalism or Mining ore: row | skill needed, skill-up chance and thresholds, AH price, Listed, the best 3 zones | pin the nearest spot (search the AH when none is known); Shift links | menu: Pin the nearest spot, one Pin per top zone, Search the AH (AH open), Link in chat |
+| Leveling, Herbalism or Mining ore: plan step | herb, skill range, nodes, their value | pin the nearest spot of that herb (else search the AH) | |
 | Leveling: column header (Craft, Skill-up, Net/craft, Listed, Gray at) | what the column is | sort, again: reverse, a third time: the ranking | |
 | Cooldowns: row, or its Who, Profit/use, Profit/day, Ready cells | the row summary, or that cell (who and why, the profit split, the cooldown length, time left, the other transmutes of the group); unlearned: where to get the recipe | select the row and open its shopping list (one use); Shift links the item, Ctrl dresses | menu: Shopping list, Search the AH, Search the AH: <tool> (Salt Shaker), Link in chat, Pin trainer / Pin vendor / Pin quest giver / Pin drop, Wowhead link (unlearned) |
 | Cooldowns: column header (Cooldown, Who, Profit/use, Profit/day, Ready) | what the column is | sort, again: reverse | |
-| Leveling: plan step | crafts, chance falling over the step, net, step total | open that step's shopping list | |
+| Leveling: plan step | crafts, chance falling over the step, net, step total, materials, scarce reagents, pricey | open that step's shopping list | menu: the alternative recipes for the range (click one to use it; hover for reagents and sources), Back to the suggestion here, Never use <recipe>, Use <recipe> again, Reset to suggested path |
 | Leveling: Train step (blue) | skill and level needed, cost, trainer / book seller / quest giver of your faction | pin that NPC on the map | |
 | Leveling: "and N more steps" | what it prints | Print to chat | |
-| Leveling: Shopping list, Print to chat | what they do (or why they are off) | the whole plan as one list, or six lines in chat | |
+| Leveling: Shopping list, Print to chat, Reset path | what they do (or why they are off) | the whole plan as one list, six lines in chat, or forget your chosen and excluded recipes | |
+| Leveling: Budget box | the most one craft's materials may cost (auto: 4x the cheapest) | type money (5g, 50s) and press Enter | |
 | Leveling: profession dropdown, target box, Learned recipes only, Cheapest gold-wise | what each sets | pick the profession, apply the target with Enter, switch the filters | |
 | Leveling: status line (prices, without price, without skill data, estimated colours, market scan) | what it means | explains it (prints the first 10 crafts for the two counts) | |
 

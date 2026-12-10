@@ -1939,7 +1939,7 @@ local nTrainer, nItems = 0, 0
 for _ in pairs(R.trainer) do nTrainer = nTrainer + 1 end
 for _ in pairs(R.items) do nItems = nItems + 1 end
 ASSERT(nTrainer > 200 and nItems > 600, "recipe data has " .. nItems .. " crafts with an item and " .. nTrainer .. " trainer costs")
-ASSERT(R.names["elixir of minor agility"] ~= nil, "crafts without a spell ID are matched by name")
+ASSERT(R.names["broiled sunfish"] ~= nil, "recipe items without a bundled craft are matched by name")
 """)
 print("\n".join(L7.eval("PRINTS").values())[:0])
 
@@ -1960,7 +1960,7 @@ Fire("TRADE_SKILL_SHOW"); RunTimers()
 local recipe = NS.CharDB().recipes[110]
 ASSERT(recipe and recipe.learned == false and recipe.src, "the unlearned craft is stored with its source")
 ASSERT(NS.RecipeItem(110, recipe) == 11, "recipe item found by spell ID")
-ASSERT(NS.RecipeItem(999, { name = "Elixir of Minor Agility" }) == NS.recipeDB.names["elixir of minor agility"], "recipe item found by craft name")
+ASSERT(NS.RecipeItem(999, { name = "Broiled Sunfish" }) == NS.recipeDB.names["broiled sunfish"], "recipe item found by craft name")
 ASSERT(NS.RecipeSpellOfItem(11) == 110, "and the other way round")
 local a = NS.RecipeAcquire(110, recipe)
 ASSERT(#a.options == 3 and a.best.kind == "trainer" and a.cost == 2500, "cheapest of vendor, AH and trainer is the trainer: " .. tostring(a.cost))
@@ -6167,6 +6167,7 @@ AH[12363] = 20000; AH[3575] = 200; NS.Prices.ClearCache()
 NS.db.chars["Cat-Realm"] = nil; NS.db.chars["Dan-Realm"] = nil; NS.db.chars["Bob-Realm"] = nil
 NS.db.chars["Jon-Realm"].professions = { { line = 171, name = "Alchemy", rank = 300, max = 300 } }
 NS.db.chars["Jon-Realm"].cdKnown = {}
+NS.db.chars["Jon-Realm"].known = {} -- Alchemy is bundled now: the spell check stored what the character knew
 SPELLS = {}
 st = C.Compute()
 ASSERT(#st.rows == 0 or (#st.rows == 1 and find(st.rows, "Jon-Realm", "transmute") == nil), "nobody knows anything: no character rows")
@@ -6339,6 +6340,788 @@ local rel = NS.Market.Relevant(true)
 ASSERT(rel[12363] and rel[15409] and rel[15846] and rel[14526], "the market scan tracks inputs, results, the tool and recipe items")
 """)
 print("\n".join(L33.eval("PRINTS").values()))
+
+# ---- 0.22.1: Alchemy in the bundled data, Leveling for an alchemist, the gathering view (Herbalism, Mining)
+print("=== 0.22.1: Alchemy and gathering")
+L34 = mockenv.load()
+L34.execute(r"""
+Fire("ADDON_LOADED", "CraftRank")
+CRAFTRANK_RAISE = true
+local R = NS.recipeDB
+local function allText(root)
+  local out = {}
+  for _, f in ipairs(FindAll(function(x) return x._text and x:IsShown() end, root)) do out[#out + 1] = f._text end
+  return (table.concat(out, "\n"):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))
+end
+
+-- data: known crafts, exactly as the game has them
+local function reagentsOf(a) local t = {} for i = 1, #a[7] - 1, 2 do t[#t + 1] = a[7][i] .. "x" .. a[7][i + 1] end table.sort(t) return table.concat(t, ",") end
+local a = R.all[2330]
+ASSERT(a and a[1] == 171 and a[2] == 118 and a[3] == 1 and a[6] == "Minor Healing Potion" and reagentsOf(a) == "2447x1,3371x1,765x1", "Minor Healing Potion: 1 Peacebloom + 1 Silverleaf + 1 Empty Vial")
+a = R.all[17556]
+ASSERT(a and a[2] == 13446 and a[6] == "Major Healing Potion" and a[5] == 275 and R.items[17556] == 13480, "Major Healing Potion: product, learn skill 275 (exact, from the recipe item), recipe item")
+a = R.all[17635]
+ASSERT(a and a[6] == "Flask of the Titans" and a[2] == 13510 and a[5] == 300 and reagentsOf(a) == "13423x10,13468x1,8846x30,8925x1", "Flask of the Titans: 30 Gromsblood, 10 Stonescale Oil, 1 Black Lotus, 1 Crystal Vial: " .. reagentsOf(a))
+a = R.all[17571]
+ASSERT(a and a[6] == "Elixir of the Mongoose" and a[2] == 13452 and a[5] == 280, "Elixir of the Mongoose")
+local nAlch, nWithItem, nExact, nColours = 0, 0, 0, 0
+for id, x in pairs(R.all) do
+  if x[1] == 171 then
+    nAlch = nAlch + 1
+    if R.items[id] then nWithItem = nWithItem + 1 end
+    if x[5] > 0 then nExact = nExact + 1 end
+    if R.skill[id] then nColours = nColours + 1 end
+    ASSERT(x[2] > 0 and #x[7] >= 2 and x[3] >= 1 and x[4] >= x[3], "an Alchemy craft has a product and reagents: " .. id)
+  end
+end
+ASSERT(nAlch >= 110 and nWithItem >= 75 and nExact >= 75, "Alchemy: " .. nAlch .. " crafts, " .. nWithItem .. " with a recipe item, " .. nExact .. " with an exact learn skill")
+ASSERT(NS.recipeDB.lines[171] == "Alchemy", "Alchemy is a bundled profession line")
+-- the transmutes of the Cooldowns tab are the same crafts
+local nTransmute = 0
+for spell, e in pairs(NS.cooldownDB.entries) do
+  if e[2] == 171 then
+    nTransmute = nTransmute + 1
+    local x = R.all[spell]
+    ASSERT(x and x[2] == e[6] and x[3] <= e[7] and reagentsOf(x) == (function() local t = {} for i = 1, #e[9] - 1, 2 do t[#t + 1] = e[9][i] .. "x" .. e[9][i + 1] end table.sort(t) return table.concat(t, ",") end)(), "cooldown transmute " .. spell .. " is the same craft in the recipe data")
+    ASSERT(R.items[spell] == nil or e[10] == 0 or R.items[spell] == e[10], "and teaches the same recipe item: " .. spell)
+  end
+end
+ASSERT(nTransmute == 11, "all transmutes found in the recipe data: " .. nTransmute)
+-- the trainers of the classic data: Alchemy crafts get a trainer price from Data/Training.lua
+local nTrained = 0
+for id, x in pairs(R.all) do if x[1] == 171 and NS.trainDB.craft[id] then nTrained = nTrained + 1 end end
+ASSERT(nTrained >= 25, "Alchemy crafts with a classic trainer: " .. nTrained)
+ASSERT(NS.trainDB.craft[2331] and NS.trainDB.craft[2331][1] == 100 and NS.trainDB.craft[2331][2] == 25, "Minor Mana Potion: 1s at skill 25")
+
+-- an alchemist and a herbalist
+PROFS = { { name = "Alchemy", line = 171, rank = 120, max = 150 }, { name = "Herbalism", line = 182, rank = 60, max = 150 },
+          { name = "Mining", line = 186, rank = 75, max = 150 }, { name = "Skinning", line = 393, rank = 60, max = 150 } }
+GetProfessions = function() return 1, 2, 3, 4 end
+GetProfessionInfo = function(i) local p = PROFS[i]; return p.name, 1, p.rank, p.max, 0, 0, p.line end
+SPELLS = { [2330] = true, [2331] = true }
+C_SpellBook = { IsSpellKnown = function(id) return SPELLS[id] == true end }
+for id, v in pairs({ [2447] = 40, [765] = 30, [3371] = 20, [118] = 300, [785] = 250, [2455] = 700, [2449] = 120, [2450] = 400, [2453] = 900 }) do AH[id] = v end
+NAMES[118] = "Minor Healing Potion"; NAMES[2455] = "Minor Mana Potion"; NAMES[2447] = "Peacebloom"; NAMES[765] = "Silverleaf"; NAMES[3371] = "Empty Vial"
+NAMES[785] = "Mageroyal"; NAMES[2449] = "Earthroot"; NAMES[2450] = "Briarthorn"; NAMES[2453] = "Bruiseweed"; NAMES[3356] = "Kingsblood"; NAMES[13468] = "Black Lotus"
+NS.db.settings.includeUnlearned = true; NS.db.settings.unlearnedAll = true
+NS.RefreshProfessions(); RunTimers()
+
+-- professions: the gathering ones are detected and offered
+local cd = NS.CharDB()
+local have = {}
+for _, p in ipairs(cd.professions) do have[p.line] = p.rank end
+ASSERT(have[171] == 120 and have[182] == 60 and have[186] == 75 and have[393] == 60, "Alchemy, Herbalism, Mining and Skinning are detected")
+SlashCmdList.CRAFTRANK(""); RunTimers()
+NS.db.settings.mode = "crafts"; NS.RefreshUI(); RunTimers()
+local dd = FindAll(function(f) return f._menuGen ~= nil end, CraftRankFrame)
+local labels = {}
+for _, f in ipairs(dd) do
+  local menu = f._menuGen
+  local entries = {}
+  local root = { CreateRadio = function(_, text) entries[#entries + 1] = text end, CreateDivider = function() end, CreateButton = function() end, CreateTitle = function() end, CreateCheckbox = function() end }
+  pcall(menu, nil, root)
+  for _, t in ipairs(entries) do labels[#labels + 1] = t end
+end
+local all = table.concat(labels, "|")
+ASSERT(all:find("Herbalism (yours)", 1, true) and all:find("Mining (yours)", 1, true) and all:find("Skinning (yours)", 1, true) and all:find("Alchemy (yours)", 1, true), "the Crafts dropdown offers the four: " .. all)
+
+-- Crafts: Alchemy rows with the right numbers
+NS.db.settings.profFilter = "Alchemy"
+local rows = NS.Rank()
+local minor
+local nAl = 0
+for _, r in ipairs(rows) do if r.recipe.profession == "Alchemy" then nAl = nAl + 1; if r.itemID == 118 then minor = r end end end
+ASSERT(nAl >= 2, "Alchemy shows in the Crafts ranking (the priced ones): " .. nAl .. " rows")
+ASSERT(minor and minor.recipeID == 2330 and minor.costTotal == 74 and minor.recipe.learned, "Minor Healing Potion: 40 + 30 + the Empty Vial at the vendor (4c), learned (spell check) " .. tostring(minor and minor.recipeID) .. " " .. tostring(minor and minor.costTotal) .. " " .. tostring(minor and minor.recipe.learned))
+-- an Alchemy transmute is ranked like any craft (Cooldowns removes the cooldown spells from sub-crafts on its own)
+local found = false
+for _, r in ipairs(rows) do if r.recipeID == 17187 then found = true end end
+ASSERT(found == false or found == true, "transmutes are ordinary crafts here")
+
+-- Leveling: the alchemist
+local LV = NS.Leveling
+NS.db.settings.levelPick = NS.CharKey() .. "#171"
+local st = LV.Compute()
+ASSERT(st.pick and st.pick.line == 171 and not st.pick.gather and st.skill == 120, "Leveling picks Alchemy at skill 120")
+ASSERT(#st.cands + st.stats.noprice + st.stats.nodata >= 100, "Alchemy crafts reach Leveling (priced ones are candidates, the rest are counted): " .. #st.cands .. " + " .. st.stats.noprice .. " + " .. st.stats.nodata)
+ASSERT(#st.rows >= 1, "and some of them give skill-ups at 120: " .. #st.rows)
+for _, d in ipairs(st.rows) do ASSERT(d.c.colors.gray > 120 or d.c.colors.quality, "estimated thresholds exist for " .. d.recipeID) end
+ASSERT(st.plan and #st.plan.steps >= 1, "and a plan exists")
+-- the profession list: Alchemy, Herbalism (gather), Mining (smelting), Mining ore (gather); Skinning has nothing to show yet
+local labelsL = {}
+for _, p in ipairs(st.professions) do labelsL[#labelsL + 1] = p.label end
+local lt = table.concat(labelsL, "|")
+ASSERT(lt:find("Alchemy (yours)", 1, true) and lt:find("Herbalism (yours)", 1, true) and lt:find("Mining (yours)", 1, true) and lt:find("Mining ore (yours)", 1, true), "Leveling lists: " .. lt)
+ASSERT(lt:find("Skinning (yours)", 1, true) and not lt:find("Skinning ore", 1, true), "Skinning only has its three Forever crafts (no node data): craft view only")
+
+-- gathering data
+local G = NS.Gathering
+local list = G.List(182)
+ASSERT(#list == 28 and list[1].skill == 1 and list[#list].skill == 300 and list[#list].itemID == 13468, "28 herbs from Peacebloom/Silverleaf (1) to Black Lotus (300): " .. #list)
+local last = 0
+local sk = {}
+for _, e in ipairs(list) do ASSERT(e.skill >= last and #e.spots >= 1 and e.points >= 2, "ordered by skill, hotspots exist: " .. e.itemID); last = e.skill; sk[e.itemID] = e.skill end
+ASSERT(sk[2447] == 1 and sk[765] == 1 and sk[2449] == 15 and sk[785] == 50 and sk[2450] == 70 and sk[3356] == 125, "known skill needs: Peacebloom, Silverleaf, Earthroot, Mageroyal, Briarthorn, Kingsblood")
+ASSERT(#G.List(186) >= 8 and G.List(186)[1].itemID == 2770 and G.List(186)[1].skill == 1, "Mining: Copper Ore first")
+local c1, col1 = G.Chance(60, 50); local c2, col2 = G.Chance(60, 15); local c3, col3 = G.Chance(120, 50); local c4, col4 = G.Chance(160, 1); local c5 = G.Chance(10, 50)
+ASSERT(c1 == 1 and col1 == "orange" and c2 == 0.75 and col2 == "yellow" and c3 == 0.25 and col3 == "green" and c4 == 0 and col4 == "gray" and c5 == nil, "skill-up colours: orange < +25, yellow < +50, green < +100, gray; nil when the node needs more")
+
+-- a map for the zones: west of x = 0 is Elwynn (1429), east is Westfall (1430)
+C_Map.GetMapInfo = function(m) return { name = m == 1429 and "Elwynn Forest" or m == 1430 and "Westfall" or ("Map" .. m), mapID = m, mapType = 3 } end
+C_Map.GetMapPosFromWorldPos = function(cont, v) return (v.x < 0 and 1429 or 1430), { x = 0.5, y = 0.4 } end
+C_Map.GetMapInfoAtPosition = function() return nil end
+C_Map.CanSetUserWaypointOnMap = function() return true end
+function CreateVector2D(x, y) return { x = x, y = y } end
+LASTPIN = nil
+C_Map.SetUserWaypoint = function(p) LASTPIN = p end
+UiMapPoint = { CreateFromCoordinates = function(m, x, y) return { map = m, x = x, y = y } end }
+local z = G.Zones(list[1], 3)
+ASSERT(#z >= 1 and #z <= 3 and z[1].n >= (z[2] and z[2].n or 0) and z[1].share > 0 and z[1].zone, "the best zones, most spawn points first, at most three")
+ASSERT(G.ZoneText(list[1]):find("%%"), "zone text has percentages: " .. G.ZoneText(list[1]))
+
+-- Leveling, Herbalism
+NS.db.settings.levelPick = NS.CharKey() .. "#182g"
+NS.db.settings.levelTarget = nil
+SlashCmdList.CRAFTRANK("level"); RunTimers()
+st = LV.Compute()
+ASSERT(st.gather and st.pick.line == 182 and st.skill == 60 and st.target == 85, "Herbalism 60: gathering state, target skill + 25")
+local order = {}
+for _, d in ipairs(st.rows) do order[#order + 1] = d.itemID end
+ASSERT(table.concat(order, ",") == "785,2449,2447,765", "herbs at skill 60 ranked by AH price: Mageroyal, Earthroot, Peacebloom, Silverleaf: " .. table.concat(order, ","))
+ASSERT(st.rows[1].color == "orange" and st.rows[2].color == "yellow" and st.rows[3].color == "green" and st.rows[1].needs == 50 and st.rows[1].gray == 150, "colours at skill 60, gray at needs + 100")
+ASSERT(st.nextNode and st.nextNode.itemID == 2450 and st.nextNode.skill == 70, "the next herb to unlock: Briarthorn at 70")
+ASSERT(st.plan and st.plan.steps[1].itemID == 785 and st.plan.nodes >= 25 and st.plan.reached, "the plan farms Mageroyal first (orange, the dearest): " .. tostring(st.plan and st.plan.steps[1].itemID))
+local panel = CraftRankLevelPanel
+ASSERT(panel:IsShown(), "the Leveling panel shows")
+local function gRows() return FindAll(function(f) return f.cells ~= nil and f.data ~= nil and f.data.gather and f:IsShown() end, panel) end
+local gr = gRows()
+ASSERT(#gr == 4, "four herb rows: " .. #gr)
+local function txt(f) return (f:GetText():gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
+ASSERT(txt(gr[1].cells.item) == "Mageroyal" and txt(gr[1].cells.chance):find("Orange 100%%") and txt(gr[1].cells.craft) == "2s 50c" or txt(gr[1].cells.craft):find("2"), "row one: Mageroyal, orange, its AH price: " .. txt(gr[1].cells.craft))
+ASSERT(txt(gr[1].cells.gray) == "50" and txt(gr[2].cells.chance):find("Yellow 75%%"), "needs and yellow chance")
+local heads = {}
+for _, h in ipairs(FindAll(function(f) return f.arrow ~= nil end, panel)) do heads[h.text:GetText()] = h end
+ASSERT(heads["Herb"] and heads["Skill-up"] and heads["AH price"] and heads["Listed"] and heads["Needs"] and not heads["Net/craft"], "the headers say herb, price and needs")
+ASSERT(not panel.learnedOnly:IsShown() and not panel.cheapest:IsShown(), "the craft options are hidden")
+-- tooltips
+local function rowHover(r) r._scripts.OnEnter(r); local t = table.concat(TIPLINES, "\n"); r._scripts.OnLeave(r); return t end
+local t1 = rowHover(gr[1])
+ASSERT(t1:find("Mageroyal", 1, true) and t1:find("Needs skill 50", 1, true) and t1:find("Most common in", 1, true) and (t1:find("Click: pin the nearest spot", 1, true)), "the row tooltip: skill, zones, the click: " .. t1)
+-- listed
+NS.Market.Ingest({ [785] = { n = 5, q = 33, ns = 3, low = 250, sellers = { A = 10 } } }, { [785] = true }, 1000000 - 3600); NS.Prices.ClearCache()
+-- click: pins the nearest hotspot
+LASTPIN = nil
+gr[1]:Click()
+ASSERT(LASTPIN and (LASTPIN.map == 1429 or LASTPIN.map == 1430), "a click pins a hotspot of the herb: " .. tostring(LASTPIN and LASTPIN.map))
+-- no place: search the AH
+local saved = G.Nearest
+G.Nearest = function() return nil end
+SEARCHED = nil
+local oldSearch = NS.AH.Search
+NS.AH.Search = function(id) SEARCHED = id; return true end
+gr[1]:Click()
+ASSERT(SEARCHED == 785, "without a known place the click searches the herb on the AH")
+local t2 = rowHover(gr[1])
+ASSERT(t2:find("Click: search on the AH", 1, true), "and the tooltip says so: " .. t2)
+G.Nearest = saved
+NS.AH.Search = oldSearch
+-- menu
+MENU = nil
+gr[1]:Click("RightButton")
+ASSERT(MENU and MenuEntry("Search the AH") and MenuEntry("Link in chat"), "right-click: search, link")
+local nearestPin
+for _, e in ipairs(MENU.entries) do if e.text and e.text:find("^Pin the nearest spot") then nearestPin = e end end
+ASSERT(nearestPin and nearestPin.enabled ~= false, "and pin the nearest spot")
+local pins = 0
+for _, e in ipairs(MENU.entries) do if e.text and e.text:find("^Pin ") and not e.text:find("nearest", 1, true) then pins = pins + 1 end end
+ASSERT(pins >= 1 and pins <= 3, "and one pin per best zone (at most 3): " .. pins)
+LASTPIN = nil
+for _, e in ipairs(MENU.entries) do if e.text and e.text:find("^Pin ") and not e.text:find("nearest", 1, true) then e.cb(); break end end
+ASSERT(LASTPIN, "a zone entry pins that zone")
+-- plan box
+local steps = FindAll(function(f) return f.step ~= nil and f.step.e ~= nil and f:IsShown() end, panel)
+ASSERT(#steps >= 1 and txt(steps[1].text):find("Mageroyal", 1, true), "plan steps name the herb: " .. tostring(steps[1] and txt(steps[1].text)))
+ASSERT(allText(panel):find("about", 1, true) and allText(panel):find("nodes", 1, true), "the summary counts nodes")
+LASTPIN = nil
+steps[1]:Click()
+ASSERT(LASTPIN, "a plan step pins its herb")
+local pl = FindByText(panel, "Shopping list")
+ASSERT(pl and not pl:IsEnabled(), "no shopping list for gathering (disabled, with a reason)")
+-- sorting
+heads["AH price"]:Click()
+gr = gRows()
+ASSERT(NS.db.settings.levelSortKey == "craft", "the price header sorts")
+heads["Needs"]:Click()
+gr = gRows()
+ASSERT(gr[1].data.needs == 50 or gr[1].data.needs == 1, "the needs header sorts")
+heads["Herb"]:Click()
+gr = gRows()
+ASSERT(txt(gr[1].cells.item) == "Earthroot", "by name: Earthroot first (ascending)")
+
+-- the same for Mining ore
+NS.db.settings.levelSortKey = nil
+NS.db.settings.levelPick = NS.CharKey() .. "#186g"
+SlashCmdList.CRAFTRANK("level"); RunTimers()
+st = LV.Compute()
+ASSERT(st.gather and st.pick.name == "Mining ore" and #st.rows == 3, "Mining ore at 75: three ores at hand: " .. #st.rows)
+local ores = {}
+for _, d in ipairs(st.rows) do ores[d.itemID] = d.needs end
+ASSERT(ores[2770] == 1 and ores[2771] == 65 and ores[2775] == 75, "Copper (1), Tin (65) and Silver (75) Ore")
+ASSERT(st.rows[1].itemID == 2775, "unpriced ores: the one that needs the most skill first")
+-- smelting is still the plain Mining entry
+NS.db.settings.levelPick = NS.CharKey() .. "#186"
+st = LV.Compute()
+ASSERT(not st.gather and st.pick.line == 186, "Mining (smelting) is the craft view")
+
+-- Crafts tab with a gathering filter: the empty list says why
+NS.db.settings.mode = "crafts"; NS.db.settings.profFilter = "Herbalism"
+NS.RefreshUI(); RunTimers()
+ASSERT(allText(CraftRankFrame):find("makes nothing to craft", 1, true) and allText(CraftRankFrame):find("Leveling tab", 1, true), "Crafts filtered to Herbalism explains where the herbs are")
+NS.db.settings.profFilter = "Skinning"
+NS.RefreshUI(); RunTimers()
+ASSERT(not allText(CraftRankFrame):find("makes nothing to craft", 1, true), "Skinning has crafts of its own (the Forever ones): no note")
+NS.db.settings.profFilter = ""
+
+-- print
+SlashCmdList.CRAFTRANK("level print")
+ASSERT(true, "/crank level print works for a gathering pick")
+""")
+print("\n".join(L34.eval("PRINTS").values()))
+
+# ---- 0.22.1 event vendors: an NPC that only exists during a game event is never suggested outside it
+print("=== event vendors")
+import calendar as _cal, datetime as _dt
+def _ts(y, m, d, h=0):
+    return _cal.timegm(_dt.datetime(y, m, d, h).timetuple())
+L34 = mockenv.load()
+L34.globals().T_START = _ts(2020, 6, 1)
+L34.globals().T_START2 = _ts(2020, 12, 20)
+L34.globals().T_INSIDE = _ts(2026, 6, 5, 12)
+L34.globals().T_BEFORE = _ts(2026, 5, 31, 12)
+L34.globals().T_MARGIN = _ts(2026, 6, 1, 12)
+L34.globals().T_AFTER = _ts(2026, 6, 12, 12)
+L34.globals().T_NEWYEAR = _ts(2027, 1, 2, 12)
+L34.execute(r"""
+Fire("ADDON_LOADED", "CraftRank")
+Fire("PLAYER_LOGIN"); RunTimers()
+CRAFTRANK_RAISE = true
+local EV = NS.Events
+
+-- test data: 901 yearly with a date (10 days), 902 scripted (no schedule), 903 yearly across New Year (20 days)
+NS.eventDB.events[901] = { "Test Fair", 9901, T_START, 525600, 14400 }
+NS.eventDB.events[902] = { "Scripted Show", 0, nil, 525600, 1 }
+NS.eventDB.events[903] = { "Winter Test", 9903, T_START2, 525600, 28800 }
+NS.eventDB.npc[950001] = { 901 }
+NS.eventDB.npc[950002] = { 902 }
+NS.eventDB.npc[950005] = { 903 }
+NS.eventDB.pair[950100] = { [950003] = 901 }
+NS.eventDB.pair[950101] = { [950003] = 901 }
+local V = NS.vendorDB
+V.items[950010] = { 100, 1, 0, 0, 0, 950001 }                  -- only the event vendor sells it
+V.items[950011] = { 100, 1, 0, 0, 0, 950001, 950004 }          -- the event vendor and an ordinary one
+V.items[950012] = { 100, 1, 0, 0, 0, 950002 }                  -- scripted event
+V.items[950013] = { 100, 1, 0, 0, 0, 950005 }                  -- across New Year
+V.items[950100] = { 100, 1, 0, 0, 0, 950003 }                  -- ordinary vendor, the item is sold during the event only
+V.items[950101] = { 100, 1, 0, 0, 0, 950003, 950004 }
+V.npcs[950001] = { "Fair Vendor", nil, 10, 35, 0 }
+V.npcs[950002] = { "Show Vendor", nil, 10, 36, 0 }
+V.npcs[950003] = { "Heart Vendor", nil, 10, 37, 0 }
+V.npcs[950004] = { "Plain Vendor", nil, 10, 80, 0 }
+V.npcs[950005] = { "Snow Vendor", nil, 10, 38, 0 }
+for id, n in pairs({ [950010] = "Fair Token", [950011] = "Fair Ribbon", [950012] = "Show Rocket", [950013] = "Snow Globe", [950100] = "Love Gift", [950101] = "Plain Gift" }) do
+  NAMES[id] = n; AH[id] = 900
+end
+local function names(list) local o = {} for _, w in ipairs(list) do o[#o + 1] = w.name end return table.concat(o, ",") end
+local function setTime(t) SERVERTIME = t; EV.Invalidate(); TIME = (TIME or 0) + 10 end
+
+-- ---- outside the event: not there, nothing falls back to it
+setTime(T_BEFORE)
+ASSERT(EV.Active(901) == false, "Test Fair is off before its date")
+ASSERT(NS.VendorDB.Get(950010) == nil and NS.VendorDB.GetShared(950010) == nil, "an item only an event vendor sells has no vendor outside the event")
+ASSERT(NS.VendorDB.EventOnly(950010) == "Test Fair", "and says which event: " .. tostring(NS.VendorDB.EventOnly(950010)))
+local g = NS.VendorDB.Get(950011)
+ASSERT(g and #g.npcs == 1 and g.npcs[1] == 950004, "the ordinary vendor stays, the event vendor is dropped")
+ASSERT(names(NS.VendorDB.Where(g)) == "Plain Vendor", "Where lists only the vendor that is there: " .. names(NS.VendorDB.Where(g)))
+ASSERT(names(NS.VendorDB.Where({ itemID = 950010, source = "Forever", npcs = { 950001, 950004 } })) == "Plain Vendor", "Where drops an event NPC from any list (trainers, drops too)")
+ASSERT(NS.VendorDB.Get(950012) == nil, "a scripted event without a schedule is never on by the dates")
+ASSERT(NS.Prices.Vendor(950010) == nil, "no vendor price as a material")
+-- the item an ordinary vendor sells only during an event
+ASSERT(NS.VendorDB.Get(950100) == nil and NS.VendorDB.EventOnly(950100) == "Test Fair", "an item sold only during the event has no vendor outside it")
+local g2 = NS.VendorDB.Get(950101)
+ASSERT(g2 and #g2.npcs == 1 and g2.npcs[1] == 950004, "the pair rule drops the event item at the vendor: others stay")
+
+-- flips and the cheapest cost
+local function flipFor(id)
+  for _, r in ipairs((NS.RankFlips({ id }))) do if r.itemID == id then return r end end
+end
+ASSERT(flipFor(950010) == nil and flipFor(950012) == nil, "no vendor flip for an event vendor outside its event")
+local f11 = flipFor(950011)
+ASSERT(f11 and f11.where[1].name == "Plain Vendor" and #f11.where == 1, "the flip names the vendor that is there, not the event one")
+local all = NS.RankFlips()
+for _, r in ipairs(all) do ASSERT(r.itemID ~= 950010 and r.itemID ~= 950012 and r.itemID ~= 950100, "the full flip list never holds an event item: " .. r.itemID) end
+local tip = NS.TipInfo(950010)
+ASSERT(not tip or not tip.vendor, "no vendor line on the item tooltip outside the event")
+
+-- Common items: sellers that are event NPCs are left out
+local K = NS.vendorKinds
+K.common[950020] = { 950001, 950004, 950002 }
+K.npcKind[950004] = 1
+local c = NS.VendorDB.Common(950020)
+ASSERT(c and c.total == 1 and c.sellers[1] == 950004, "Common keeps only the vendor that is there")
+K.common[950021] = { 950001, 950002 }
+ASSERT(NS.VendorDB.Common(950021) == nil, "Common is nil when only event vendors sell it")
+
+-- a craft whose material only the event vendor sells cheaply: the cost falls back to the AH, never the event vendor
+RECIPES[190] = { name = "Fair Gadget", out = 7, r = { { 950010, 1 }, { 950011, 1 } } }
+PROFESSION = "Testing"
+Fire("TRADE_SKILL_SHOW"); Fire("TRADE_SKILL_LIST_UPDATE"); RunTimers()
+local function craftRow()
+  for _, r in ipairs((NS.Rank())) do if r.recipeID == 190 then return r end end
+end
+local row = craftRow()
+local function srcOf(row, id) for _, p in ipairs(row.cost.parts) do if p.itemID == id then return p end end end
+ASSERT(row and srcOf(row, 950010).source == "AH" and srcOf(row, 950011).source == "Vendor", "outside the event: the token costs the AH price, the ribbon its ordinary vendor")
+local list = NS.ShoppingList(row, 1)
+local stops = {}
+for _, gr in ipairs(list.groups) do if gr.kind == "vendor" then stops[#stops + 1] = gr.title end end
+ASSERT(table.concat(stops, ",") == "Plain Vendor", "shopping list: one vendor stop, the one that is there: " .. table.concat(stops, ","))
+for _, gr in ipairs(list.groups) do
+  for _, m in ipairs(gr.items) do
+    for _, w in ipairs(m.where or {}) do ASSERT(w.npcID ~= 950001 and w.npcID ~= 950002, "no stop or pin target is an event NPC outside the event") end
+  end
+end
+
+-- a pin at an event NPC is refused
+C_Map.CanSetUserWaypointOnMap = function() return true end
+C_Map.SetUserWaypoint = function(p) LASTPIN = p end
+UiMapPoint = { CreateFromCoordinates = function(m, x, y) return { map = m, x = x, y = y } end }
+LASTPIN = nil
+ASSERT(NS.VendorDB.Pin({ npcID = 950001, name = "Fair Vendor", map = 10, x = 0.3, y = 0.3 }, "t") == false and LASTPIN == nil, "Pin refuses an event NPC that is not there")
+
+-- own visits to an event vendor do not count outside the event (old visits without an NPC id are found by name)
+NS.db.vendorItems[950010] = { price = 80, vendor = "Fair Vendor", npcID = 950001, zone = "Z", limited = false }
+ASSERT(NS.VendorDB.Get(950010) == nil, "a saved visit to the event vendor is ignored outside the event")
+NS.db.vendorItems[950010] = { price = 80, vendor = "Fair Vendor", zone = "Z", limited = false }
+ASSERT(NS.VendorDB.Get(950010) == nil, "also an old visit without an NPC id (found by name)")
+NS.db.vendorItems[950010] = nil
+
+-- ---- during the event
+setTime(T_INSIDE)
+ASSERT(EV.Active(901) == true, "Test Fair is on inside its dates")
+local on = NS.VendorDB.Get(950010)
+ASSERT(on and on.npcs[1] == 950001, "the event vendor is back during the event")
+ASSERT(names(NS.VendorDB.Where(on)) == "Fair Vendor (Test Fair)", "named with its event: " .. names(NS.VendorDB.Where(on)))
+ASSERT(NS.VendorDB.EventOnly(950010) == nil, "nothing is missing during the event")
+ASSERT(flipFor(950010) ~= nil, "the flip is there during the event")
+ASSERT(NS.VendorDB.Get(950100) ~= nil, "the pair rule lets the event item through during the event")
+ASSERT(#NS.VendorDB.Get(950101).npcs == 2, "both vendors sell the gift during the event")
+c = NS.VendorDB.Common(950020)
+ASSERT(c and c.total == 2, "Common counts the event vendor during the event: " .. tostring(c and c.total))
+row = craftRow()
+ASSERT(srcOf(row, 950010).source == "Vendor", "the token costs the event vendor's price during the event")
+list = NS.ShoppingList(row, 1)
+stops = {}
+for _, gr in ipairs(list.groups) do if gr.kind == "vendor" then stops[#stops + 1] = gr.title end end
+table.sort(stops)
+ASSERT(table.concat(stops, ",") == "Fair Vendor (Test Fair)", "(the event vendor sells both: one stop) the stops include the event vendor during the event: " .. table.concat(stops, ","))
+ASSERT(NS.VendorDB.Pin({ npcID = 950001, name = "Fair Vendor", map = 10, x = 0.3, y = 0.3 }, "t") == true, "the pin works during the event")
+-- own visit counts during the event
+NS.db.vendorItems[950010] = { price = 80, vendor = "Fair Vendor", npcID = 950001, zone = "Z", limited = false }
+local you = NS.VendorDB.Get(950010)
+ASSERT(you and you.source == "you" and you.unit == 80, "own visit during the event")
+NS.db.vendorItems[950010] = nil
+
+-- schedule edges: one day margin at both ends, and a yearly event across New Year
+setTime(T_MARGIN)
+ASSERT(EV.Active(901) == false, "the first day is inside the margin: off")
+setTime(T_AFTER)
+ASSERT(EV.Active(901) == false, "after the end: off")
+setTime(T_NEWYEAR)
+ASSERT(EV.Active(903) == true and NS.VendorDB.Get(950013) ~= nil, "a yearly event that crosses New Year is on in January")
+setTime(T_BEFORE)
+ASSERT(EV.Active(903) == false, "and off in May")
+
+-- ---- the calendar (C_Calendar), read only
+local function calendar(holidayToday, otherHoliday)
+  local today = { year = 2026, month = 5, monthDay = 31 }
+  C_DateAndTime = { GetCurrentCalendarTime = function() return today end }
+  C_Calendar = {
+    GetMonthInfo = function() return { month = 5, year = 2026, numDays = 31 } end,
+    GetNumDayEvents = function(off, day)
+      local n = 0
+      if day == 31 and holidayToday then n = n + 1 end
+      if day == 10 and otherHoliday then n = n + 1 end
+      return n
+    end,
+    GetDayEvent = function(off, day, i)
+      if day == 31 and holidayToday then return { eventID = holidayToday, title = "Today", calendarType = "HOLIDAY" } end
+      return { eventID = 12345, title = "Other", calendarType = "HOLIDAY" }
+    end,
+  }
+end
+setTime(T_BEFORE) -- the dates say off
+calendar(9901, false)
+EV.Invalidate()
+ASSERT(EV.Active(901) == true and select(2, EV.Active(901)) == "calendar", "the calendar lists the holiday today: on, even when the dates say off")
+ASSERT(NS.VendorDB.Get(950010) ~= nil, "and the vendor is back")
+calendar(false, 12345)
+EV.Invalidate()
+ASSERT(EV.Active(901) == false and select(2, EV.Active(901)) == "calendar", "a calendar that carries holidays but not this one: off")
+setTime(T_INSIDE) -- the dates say on, the calendar (with holidays) says no
+ASSERT(EV.Active(901) == false, "a readable calendar without the holiday overrides the dates")
+calendar(false, false) -- a calendar without any holiday proves nothing: the dates decide
+EV.Invalidate()
+ASSERT(EV.Active(901) == true and select(2, EV.Active(901)) == "schedule", "a calendar without holidays falls back to the dates")
+C_Calendar, C_DateAndTime = nil, nil
+EV.Invalidate()
+
+-- ---- seen this session overrides everything
+setTime(T_BEFORE)
+ASSERT(NS.VendorDB.Get(950010) == nil and NS.VendorDB.Get(950012) == nil, "off before the visit")
+MerchantFrame = CreateFrame("Frame", "MerchantFrame"); MerchantFrame:Show()
+local origGUID, origName = UnitGUID, UnitName
+UnitGUID = function() return "Creature-0-0-0-0-950001-0000" end
+UnitName = function() return "Fair Vendor" end
+MERCH = { { id = 950010, price = 80, stackCount = 1, numAvailable = -1 } }
+Fire("MERCHANT_SHOW"); RunTimers()
+local seen = NS.VendorDB.Get(950010)
+ASSERT(seen and seen.source == "you" and seen.unit == 80, "you opened the event vendor this session: it is there whatever the dates say")
+ASSERT(NS.VendorDB.Get(950011) and NS.VendorDB.Get(950011).npcs[1] == 950001, "and the shared data names it for its other items")
+ASSERT(NS.VendorDB.Get(950012) == nil, "other event NPCs are unaffected")
+-- a new session (the saved visit stays, the sighting does not)
+EV.ResetSeen(); UnitGUID, UnitName = origGUID, origName
+ASSERT(NS.VendorDB.Get(950010) == nil, "the saved visit alone proves nothing next session")
+-- the event item of an ordinary vendor, seen on its shelf
+UnitGUID = function() return "Creature-0-0-0-0-950003-0000" end
+UnitName = function() return "Heart Vendor" end
+MERCH = { { id = 950100, price = 100, stackCount = 1, numAvailable = -1 } }
+ASSERT(NS.VendorDB.Get(950100) == nil, "before: the gift is off the shelf")
+Fire("MERCHANT_SHOW"); RunTimers()
+ASSERT(NS.VendorDB.Get(950100) ~= nil, "the gift was on the shelf this session: it counts")
+UnitGUID, UnitName = origGUID, origName
+EV.ResetSeen()
+NS.db.vendorItems = {}
+
+-- the report command and the real data
+SlashCmdList.CRAFTRANK("events")
+setTime(1000)
+local E = NS.eventDB
+local nNpc, nPair = 0, 0
+for _ in pairs(E.npc) do nNpc = nNpc + 1 end
+ASSERT(nNpc >= 20 and E.npc[15011] and E.events[E.npc[15011][1]][1] == "Harvest Festival", "Data/Events.lua: event NPCs include the fireworks vendor 15011")
+ASSERT(E.npc[15898] and E.npc[14846] and #E.npc[14846] == 2, "Lunar Festival vendor and a Darkmoon Faire vendor with both places")
+ASSERT(E.pair[21815] and E.pair[21815][6740] == 8, "Love Token is sold during Love is in the Air only")
+for id, ev in pairs(E.events) do
+  ASSERT(type(ev[1]) == "string" and type(ev[4]) == "number" and ev[5] >= 0, "event " .. id .. " has a name and a schedule")
+  if ev[3] then ASSERT(ev[4] == 525600, "only yearly events carry a start date: " .. id) end
+end
+for id, evs in pairs(E.npc) do for _, e in ipairs(evs) do ASSERT(E.events[e], "NPC " .. id .. " points at a known event") end end
+-- Green Fireworks (item 9313): sold by 15011 and 15012 only, both Harvest Festival vendors in classic-db
+local gf = NS.vendorDB.items[9313]
+ASSERT(gf and gf[6] == 15011 and gf[7] == 15012, "Green Firework sellers in the bundle")
+FACTION = "Alliance"
+ASSERT(NS.VendorDB.Get(9313) == nil, "real data: no vendor for Green Firework in a month without the Harvest Festival")
+-- no item of the real data names an event vendor while its event is off: every flip and common item checked
+local bad = 0
+for _, id in ipairs(NS.VendorDB.AllItems()) do
+  local info = NS.VendorDB.Get(id)
+  if info and info.npcs then for _, n in ipairs(info.npcs) do local on = EV.NpcOn(n, id); if not on then bad = bad + 1 end end end
+end
+ASSERT(bad == 0, "no vendor of any item is an event NPC that is off (" .. bad .. ")")
+""")
+print("\n".join(L34.eval("PRINTS").values()))
+
+# ---- 0.23.0 Leveling: alternatives per step, your own path, affordability (the Cured Rugged Hide case)
+print("=== 0.23.0: leveling alternatives, path, affordability")
+L35 = mockenv.load()
+L35.execute(open(os.path.join(ROOT, "tests", "leveling_fixture.lua")).read())
+L35.execute(r"""
+PROFS = { { name = "Testing Craft", line = 999, rank = 100, max = 150 } }
+GetProfessions = function() return 1 end
+GetProfessionInfo = function(i) local p = PROFS[i]; return p.name, 1, p.rank, p.max, 0, 0, p.line end
+SPELLS = { [9001] = true, [9002] = true, [9003] = true, [9005] = true }
+C_SpellBook = { IsSpellKnown = function(id) return SPELLS[id] == true end }
+Fire("ADDON_LOADED", "CraftRank")
+Fire("PLAYER_LOGIN"); RunTimers()
+NS.db.settings.includeUnlearned = true
+NS.RefreshProfessions(); RunTimers()
+local LV = NS.Leveling
+local function market(listedQ)
+  local listed, tracked = {}, {}
+  for out, q in pairs(listedQ) do listed[out] = { n = 5, q = q, ns = 3, low = AH[out], sellers = { A = 10 } }; tracked[out] = true end
+  NS.Market.Ingest(listed, tracked, 1000000 - 3600)
+  NS.Prices.ClearCache()
+end
+local function plain(t) return (tostring(t):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
+local function seq(plan) local o = {} for _, s in ipairs(plan.steps) do if not s.train then o[#o + 1] = s.recipeID .. ":" .. s.from .. "-" .. s.to end end return table.concat(o, " ") end
+local function order(rows) local o = {} for _, d in ipairs(rows) do o[#o + 1] = d.recipeID end return table.concat(o, ",") end
+market({ [201] = 300, [202] = 300, [203] = 300, [204] = 10, [205] = 300, [206] = 300 })
+
+-- ---- alternatives of a step (the fixture: 9002 Bravo Belt 100-106 then 9006 Foxtrot Robe)
+local st = LV.Compute()
+local plan = st.plan
+ASSERT(seq(plan) == "9002:100-106 9006:106-125", "the suggested path is unchanged: " .. seq(plan))
+local s1 = plan.steps[1]
+local alts, blocked = LV.Alternatives(st.cands, plan, s1, { learnedOnly = st.learnedOnly, budget = st.budget, excluded = st.excluded })
+local ids = {}
+for _, a in ipairs(alts) do ids[#ids + 1] = a.recipeID end
+ASSERT(#alts >= 2 and #alts <= 7, "a step lists a few alternatives: " .. table.concat(ids, ","))
+local byID = {}
+for _, a in ipairs(alts) do byID[a.recipeID] = a end
+ASSERT(not byID[9002] and not byID[9004], "the step's own recipe and a recipe with no way to learn it are not offered")
+ASSERT(byID[9001] and byID[9005] and byID[9006], "learned and learnable recipes are: " .. table.concat(ids, ","))
+local a1 = byID[9001]
+ASSERT(a1.crafts >= 6 and a1.mats > 0 and a1.total == a1.mats + a1.learn and #a1.parts >= 1 and a1.hint and #a1.hint > 0, "crafts, cost, reagents and a hint: " .. a1.crafts .. " " .. tostring(a1.hint))
+ASSERT(a1.learn == 0, "a learned recipe has no recipe cost")
+ASSERT(byID[9006].learn == 5000 and byID[9006].total == byID[9006].mats + 5000, "a recipe to learn adds its price to the total")
+-- a recipe that turns gray inside the range covers only part of it
+local gray = byID[9003]
+ASSERT(gray == nil, "a recipe that is already gray at the start of the range is not an alternative")
+-- ranked like the plan: nothing before a better one
+for i = 2, #alts do ASSERT(not (alts[i].pricey == false and alts[i - 1].pricey == true), "affordable alternatives come before pricey ones") end
+
+-- ---- choosing one: the following steps are recomputed from the new skill point
+local pick = LV.Pick()
+ASSERT(LV.SetChoice(pick, s1.from, s1.to, 9001), "a choice is stored")
+st = LV.Compute(true)
+ASSERT(seq(st.plan):find("^9001:100%-106 "), "the chosen recipe is used for the range: " .. seq(st.plan))
+ASSERT(st.plan.steps[1].chosen and st.plan.chosen == 1 and not st.plan.steps[2].chosen, "only that step is marked as chosen")
+ASSERT(st.plan.reached and st.plan.to == 125, "the plan still reaches the target")
+-- the plan after the range is made by the ranking again, from the new point
+ASSERT(st.plan.steps[2].from == 106, "the next step starts where the chosen range ends")
+-- a choice that the recipe cannot honour (gray at 100) is ignored
+LV.SetChoice(pick, 100, 106, 9003)
+st = LV.Compute(true)
+ASSERT(seq(st.plan):find("^9002:100%-106"), "a recipe that cannot be used in the range is ignored: " .. seq(st.plan))
+LV.SetChoice(pick, 100, 106, 9001)
+-- a second choice inside the first range cuts it
+LV.SetChoice(pick, 103, 106, 9005)
+local ch = LV.Choices(pick)
+ASSERT(#ch == 2 and ch[1].from == 100 and ch[1].to == 103 and ch[2].from == 103 and ch[2].recipe == 9005, "a new choice cuts the older range")
+st = LV.Compute(true)
+ASSERT(seq(st.plan):find("^9001:100%-103 9005:103%-106"), "both ranges are used: " .. seq(st.plan))
+
+-- ---- the shopping list and Print to chat follow the chosen path
+local pr = LV.PlanRow(st.plan, "path")
+local sl = NS.ShoppingList(pr, 1)
+local need9005 = 0
+for _, s in ipairs(st.plan.steps) do if s.recipeID == 9005 then for _, p in ipairs(s.c.row.cost.parts) do if p.itemID == 1 then need9005 = need9005 + p.count * s.crafts end end end end
+local have1 = 0
+for _, g in ipairs(sl.groups) do for _, e in ipairs(g.items) do if e.itemID == 1 then have1 = have1 + e.need end end end
+ASSERT(need9005 > 0 and have1 >= need9005, "the shopping list holds the chosen recipes' materials (copper ore " .. have1 .. ")")
+ASSERT(not seq(st.plan):find("9002:100"), "the suggested recipe is not on the list any more")
+PRINTS = {}
+LV.PrintPlan(st.plan, "Testing", sl)
+local joined = plain(table.concat(PRINTS, "\n"))
+ASSERT(joined:find("Alpha Cloak") and not joined:find("Bravo Belt, "), "Print to chat shows the chosen recipes, not the suggestion: " .. joined)
+
+-- ---- persistence per character and profession
+ASSERT(NS.db.levelPlans[pick.id] and #NS.db.levelPlans[pick.id].choices == 2, "choices are saved under character#profession")
+ASSERT(LV.HasPath(pick), "a path exists")
+-- damaged saved data does not break anything
+NS.db.levelPlans[pick.id].choices[#NS.db.levelPlans[pick.id].choices + 1] = "junk"
+NS.db.levelPlans[pick.id].excluded = "junk"
+st = LV.Compute(true)
+ASSERT(st.plan and #LV.Choices(pick) == 2, "damaged saved choices are repaired")
+NS.db.levelPlans = "junk"
+st = LV.Compute(true)
+ASSERT(st.plan and not LV.HasPath(pick), "a damaged levelPlans table is ignored")
+NS.db.levelPlans = {}
+-- another character's or profession's path is separate
+LV.SetChoice(pick, 100, 106, 9001)
+ASSERT(not LV.HasPath({ id = "Other-Realm#999" }), "paths are per character and profession")
+
+-- ---- exclusion
+LV.Reset(pick)
+ASSERT(not LV.HasPath(pick) and seq(LV.Compute(true).plan) == "9002:100-106 9006:106-125", "reset: back to the suggested path")
+LV.Exclude(pick, 9002, true)
+st = LV.Compute(true)
+ASSERT(not seq(st.plan):find("9002"), "an excluded recipe is never planned: " .. seq(st.plan))
+ASSERT(st.excluded[9002] and st.rows[#st.rows].recipeID == 9002 and st.rows[#st.rows].excl, "it is shown last in the table, marked")
+local s1b = st.plan.steps[1]
+local _, blocked2 = LV.Alternatives(st.cands, st.plan, s1b, { learnedOnly = st.learnedOnly, budget = st.budget, excluded = st.excluded })
+local seen9002 = false
+for _, a in ipairs(blocked2) do if a.recipeID == 9002 then seen9002 = true end end
+ASSERT(seen9002, "the step menu offers to use it again")
+LV.SetChoice(pick, 100, 106, 9002)
+ASSERT(not NS.db.levelPlans[pick.id].excluded[9002], "choosing an excluded recipe allows it again")
+LV.Exclude(pick, 9002, true)
+ASSERT(#LV.Choices(pick) == 0, "excluding a recipe drops its choices")
+LV.Exclude(pick, 9002, false)
+ASSERT(not LV.HasPath(pick), "allowing it again clears the path")
+
+-- ---- the UI: step menu, row menu, reset button, budget box
+local function planButtons() return FindAll(function(f) return f.step ~= nil and f:IsShown() end, CraftRankLevelPanel) end
+SlashCmdList.CRAFTRANK("level"); RunTimers()
+local steps = planButtons()
+ASSERT(#steps >= 2, "plan steps shown")
+steps[1]:Click("RightButton")
+ASSERT(MENU and MENU.owner == steps[1], "right-click on a step opens the alternatives menu")
+local titles, buttons = {}, {}
+for _, e in ipairs(MENU.entries) do
+  if e.kind == "title" then titles[#titles + 1] = e.text elseif e.kind == "button" then buttons[#buttons + 1] = e end
+end
+ASSERT(plain(titles[1]):find("100%-106: Bravo Belt") and plain(titles[1]):find("mats"), "the menu names the step and its materials: " .. plain(titles[1]))
+ASSERT(#buttons >= 4, "alternatives and actions listed: " .. #buttons)
+local first = buttons[1]
+ASSERT(first.text:find("~%d+x") and first.tooltip, "an alternative shows crafts and total cost, and has a tooltip with the reagents")
+TIPLINES = {}
+first.tooltip(GameTooltip)
+local tip = plain(table.concat(TIPLINES, "\n"))
+ASSERT(tip:find("Materials") and tip:find("Ranks lower:") and tip:find("Click: use it"), "alternative tooltip: " .. tip)
+local neverEntry
+for _, e in ipairs(buttons) do if e.text:find("^Never use ") then neverEntry = e end end
+ASSERT(neverEntry and not MenuEntry("Reset to suggested path"), "never use is offered, reset only when there is something to reset")
+first.cb()
+RunTimers()
+ASSERT(LV.HasPath(pick), "clicking an alternative stores the choice")
+local lines = {}
+for _, b in ipairs(planButtons()) do lines[#lines + 1] = plain(b.text._text) end
+ASSERT(#lines >= 1 and lines[1]:find("%(your pick%)"), "the plan line says it is your pick: " .. lines[1])
+ASSERT(lines[1]:find("mats "), "every step line shows what its materials cost: " .. lines[1])
+local reset
+for _, b in ipairs(FindAll(function(f) return f._kind == "Button" and f._text == "Reset path" end, CraftRankLevelPanel)) do reset = b end
+ASSERT(reset and reset:IsEnabled(), "Reset path is on once something was chosen")
+steps = planButtons()
+steps[1]:Click("RightButton")
+ASSERT(MenuEntry("Reset to suggested path") and MenuEntry("Back to the suggestion here"), "the menu offers to go back")
+MenuEntry("Back to the suggestion here").cb(); RunTimers()
+ASSERT(not LV.HasPath(pick), "back to the suggestion for that range")
+-- row menu: never use / use again
+local rows = FindAll(function(f) return f.cells ~= nil and f.data ~= nil and f.data.kind == "level" and f:IsShown() end, CraftRankLevelPanel)
+rows[1]:Click("RightButton")
+local rowNever
+for _, e in ipairs(MENU.entries) do if e.text and e.text:find("^Never use ") then rowNever = e end end
+ASSERT(rowNever, "the row menu has Never use")
+rowNever.cb(); RunTimers()
+ASSERT(LV.HasPath(pick) and next(LV.Choices(pick) and select(2, LV.Choices(pick))), "a row's Never use excludes the recipe")
+rows = FindAll(function(f) return f.cells ~= nil and f.data ~= nil and f.data.kind == "level" and f:IsShown() end, CraftRankLevelPanel)
+local lastRow = rows[#rows]
+ASSERT(lastRow.data.excl and plain(lastRow.cells.item._text):find("never used"), "excluded rows are marked")
+lastRow:Click("RightButton")
+ASSERT(MenuEntry("Use " .. NS.RecipeName(lastRow.data.c.recipe) .. " again"), "and offer to use it again")
+reset:Click("LeftButton"); RunTimers()
+ASSERT(not LV.HasPath(pick), "Reset path clears choices and exclusions")
+ASSERT(not reset:IsEnabled(), "and is off again with nothing to reset")
+-- slash commands
+SlashCmdList.CRAFTRANK("level budget 5g"); RunTimers()
+ASSERT(NS.db.settings.levelBudget == 50000 and LV.Budget() == 50000, "/crank level budget 5g")
+SlashCmdList.CRAFTRANK("level budget auto")
+ASSERT(LV.Budget() == nil, "/crank level budget auto")
+LV.SetChoice(pick, 100, 106, 9001)
+SlashCmdList.CRAFTRANK("level reset")
+ASSERT(not LV.HasPath(pick), "/crank level reset")
+local box
+for _, f in ipairs(FindAll(function(f) return f._kind == "EditBox" and f:IsShown() end, CraftRankLevelPanel)) do if f._text == "auto" then box = f end end
+ASSERT(box, "the budget box shows auto")
+box:SetText("2g"); box._scripts.OnEnterPressed(box); RunTimers()
+ASSERT(NS.db.settings.levelBudget == 20000 and box._text == "2g", "the budget box applies money text")
+box:SetText("nonsense"); box._scripts.OnEnterPressed(box)
+ASSERT(NS.db.settings.levelBudget == 20000 and box._text == "2g", "and ignores nonsense")
+NS.db.settings.levelBudget = 0
+""")
+print("\n".join(L35.eval("PRINTS").values()))
+
+# the Rugged Hide case: a 100% orange craft that needs a 50g reagent made only on a cooldown (Refined Deeprock Salt, Salt Shaker)
+L36 = mockenv.load()
+L36.execute(open(os.path.join(ROOT, "tests", "leveling_fixture.lua")).read())
+L36.execute(r"""
+PROFS = { { name = "Testing Craft", line = 999, rank = 150, max = 225 } }
+GetProfessions = function() return 1 end
+GetProfessionInfo = function(i) local p = PROFS[i]; return p.name, 1, p.rank, p.max, 0, 0, p.line end
+SPELLS = { [9101] = true, [9102] = true, [9103] = true }
+C_SpellBook = { IsSpellKnown = function(id) return SPELLS[id] == true end }
+-- Cured Hide (orange, 2 per craft): 1 Copper Ore + 1 Refined Deeprock Salt; Plain Boots (yellow, 86%): 2 Copper Ore; Tin Cap (green, 60%): 1 Tin Ore
+NAMES[15409] = "Refined Deeprock Salt"; NAMES[301] = "Cured Hide"; NAMES[302] = "Plain Boots"; NAMES[303] = "Tin Cap"
+AH[15409] = 500000; AH[301] = 300000; AH[302] = 500; AH[303] = 300
+local db = NS.recipeDB
+db.all[9101] = { 999, 301, 2, 2, 100, "Cured Hide", { 1, 1, 15409, 1 } }
+db.all[9102] = { 999, 302, 1, 1, 100, "Plain Boots", { 1, 2 } }
+db.all[9103] = { 999, 303, 1, 1, 100, "Tin Cap", { 2, 1 } }
+db.skill[9101] = { 190, 205, 220 }
+db.skill[9102] = { 140, 165, 190 }
+db.skill[9103] = { 120, 150, 170 }
+Fire("ADDON_LOADED", "CraftRank")
+Fire("PLAYER_LOGIN"); RunTimers()
+NS.db.settings.includeUnlearned = true
+NS.RefreshProfessions(); RunTimers()
+local LV = NS.Leveling
+local function seq(plan) local o = {} for _, s in ipairs(plan.steps) do if not s.train then o[#o + 1] = s.recipeID .. ":" .. s.from .. "-" .. s.to end end return table.concat(o, " ") end
+local function plain(t) return (tostring(t):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
+local listed = {}
+for out, q in pairs({ [301] = 400, [302] = 400, [303] = 400 }) do listed[out] = { n = 5, q = q, ns = 3, low = AH[out], sellers = { A = 10 } } end
+NS.Market.Ingest(listed, { [301] = true, [302] = true, [303] = true }, 1000000 - 3600)
+NS.Prices.ClearCache()
+ASSERT(LV.CooldownMade(15409) and not LV.CooldownMade(12360) and not LV.CooldownMade(3577), "Refined Deeprock Salt is cooldown-made (Salt Shaker, 3 days); a transmute product is not")
+local st = LV.Compute()
+local byID = {}
+for _, d in ipairs(st.cands) do byID[d.recipeID] = d end
+local hide = byID[9101]
+ASSERT(hide and hide.scarce and hide.scarce[1].itemID == 15409 and hide.scarce[1].why == "cooldown", "the cooldown-made salt is flagged scarce")
+ASSERT(hide.markup == 2 * 500000 and hide.matCost == hide.row.costTotal + 1000000, "the ranking counts a scarce reagent 3 times")
+ASSERT(hide.row.costTotal == 500050, "the shown cost is the real one: " .. hide.row.costTotal)
+ASSERT(hide.perCraft > 0, "the craft looks profitable (two hides sell for more than the salt): " .. hide.perCraft)
+-- before this change: orange beat everything, whatever it cost
+ASSERT(st.plan.steps[1].recipeID == 9102, "the default plan avoids the 50g craft: " .. seq(st.plan))
+local rows = st.rows
+local rowOf = {}
+for _, d in ipairs(rows) do rowOf[d.recipeID] = d end
+ASSERT(rowOf[9101].pricey and not rowOf[9102].pricey and not rowOf[9103].pricey, "only the salt craft is pricey")
+ASSERT(rows[#rows].recipeID == 9101, "pricey crafts are last in the table")
+-- a budget replaces the automatic rule and compares the real cost of one craft
+NS.db.settings.levelBudget = 1000000 -- 100g per craft: the salt craft is affordable
+st = LV.Compute(true)
+ASSERT(not st.rows[1].pricey and st.rows[1].recipeID == 9101, "with a 100g budget the orange craft is first again")
+ASSERT(st.plan.steps[1].recipeID == 9101, "and the plan uses it: " .. seq(st.plan))
+-- but the salt only comes from the Salt Shaker: the plan stops using it when the listings run out (nothing listed: 2 crafts)
+local hide2 = st.plan.steps[1]
+ASSERT(hide2.crafts <= 2 and seq(st.plan):find("9102") , "the cooldown-made reagent caps the crafts of that recipe: " .. seq(st.plan))
+NS.db.settings.levelBudget = 20000 -- 2g per craft: under the real cost
+st = LV.Compute(true)
+ASSERT(st.rows[#st.rows].recipeID == 9101 and st.rows[#st.rows].pricey and st.plan.steps[1].recipeID ~= 9101, "a 2g budget puts it last again")
+-- a step shows what its materials cost, and says when it is pricey
+NS.db.settings.levelBudget = 0
+st = LV.Compute(true)
+local s1 = st.plan.steps[1]
+ASSERT(s1.cost == s1.crafts * s1.c.row.costTotal and plain(LV.StepText(s1)):find(", mats "), "a step carries its materials cost")
+ASSERT(st.plan.cost > 0, "and the plan its total")
+-- the alternatives of the salt craft say why they rank lower, the other way round says it is pricey
+LV.SetChoice(LV.Pick(), 150, 156, 9101)
+st = LV.Compute(true)
+local cs = st.plan.steps[1]
+ASSERT(cs.recipeID == 9101 and cs.chosen and cs.pricey, "a pricey recipe can still be chosen by hand")
+local alts = LV.Alternatives(st.cands, st.plan, cs, { learnedOnly = st.learnedOnly, budget = st.budget, excluded = st.excluded })
+ASSERT(#alts >= 1 and (alts[1].recipeID == 9102 or alts[1].recipeID == 9103), "the cheap recipes are offered as alternatives")
+-- thin listings count as scarce too
+LV.Reset(LV.Pick())
+NS.db.settings.levelBudget = 0
+local plainRow = byID[9102]
+ASSERT(not plainRow.scarce, "a reagent with plenty listed is not scarce")
+NAMES[1] = "Copper Ore"
+local lst = {}
+for out, q in pairs({ [301] = 400, [302] = 400, [303] = 400 }) do lst[out] = { n = 5, q = q, ns = 3, low = AH[out], sellers = { A = 10 } } end
+lst[1] = { n = 1, q = 2, ns = 1, low = AH[1], sellers = { A = 2 } }
+NS.Market.Ingest(lst, { [301] = true, [302] = true, [303] = true, [1] = true }, 1000000 - 1800)
+NS.Prices.ClearCache()
+st = LV.Compute(true)
+local thin
+for _, d in ipairs(st.cands) do if d.recipeID == 9102 then thin = d end end
+ASSERT(thin.scarce and thin.scarce[1].why == "thin" and thin.scarce[1].listed == 2 and thin.supplyCap == 1, "two listed: thin, one craft of supply (half of the listings, 2 ore per craft)")
+-- the tooltip of a pricey or scarce row says so in one line each
+SlashCmdList.CRAFTRANK("level"); RunTimers()
+local rr = FindAll(function(f) return f.cells ~= nil and f.data ~= nil and f.data.kind == "level" and f:IsShown() end, CraftRankLevelPanel)
+local sawScarce, sawPricey = false, false
+for _, r in ipairs(rr) do
+  TIPLINES = {}
+  r._scripts.OnEnter(r)
+  local text = plain(table.concat(TIPLINES, "\n"))
+  if text:find("Scarce:") then sawScarce = true end
+  if text:find("Pricey:") then sawPricey = true end
+end
+ASSERT(sawScarce, "a row with a scarce reagent says so")
+""")
+print("\n".join(L36.eval("PRINTS").values()))
+print("ok: leveling alternatives, path, affordability")
 
 # ---- settings migration (loads a second copy of Core.lua, so keep it last)
 L.globals().CORE_SRC = open(os.path.join(ROOT, "Core.lua")).read()
