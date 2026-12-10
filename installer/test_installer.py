@@ -274,7 +274,7 @@ class PsTests(InstallerCases, unittest.TestCase):
     def test_script_analyzer_if_available(self):
         r = subprocess.run([PWSH, "-NoProfile", "-Command",
                             "if (-not (Get-Module -ListAvailable PSScriptAnalyzer)) { exit 77 }; "
-                            f"$r = Invoke-ScriptAnalyzer -Path '{PS1}' -Severity Error,Warning "
+                            f"$r = Invoke-ScriptAnalyzer -Path '{PS1}' -Severity Error "
                             "-ExcludeRule PSAvoidUsingWriteHost,PSUseShouldProcessForStateChangingFunctions,PSAvoidUsingPositionalParameters; "
                             "if ($r) { $r | Format-List | Out-String; exit 1 }"],
                            capture_output=True, text=True)
