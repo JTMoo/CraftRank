@@ -197,6 +197,14 @@ local function pricesText()
   return lines[1] .. " " .. lines[2] .. "\n\n" .. state
 end
 
+-- Before any price source exists the list is held back (UI.lua craftsHeld): the area holds the next steps, not rows.
+local function craftsText()
+  if ns.UI.CraftsHeld() then
+    return "Once there are prices, each row here is a craft: Cost is the materials, Sells for the AH price, Profit what is left. Until then this area lists the next steps: scan the auction house (or use a price addon) and open your profession windows once."
+  end
+  return "Each row is a craft: Cost is the materials, Sells for the AH price, Profit what is left. Click a header to sort. Left-click a row for its shopping list, right-click for more."
+end
+
 local function filtersText()
   local text = "Include unlearned also ranks recipes you could still learn. Pick a profession in the dropdown, tick Only profitable, or type in the search box."
   if ns.db and ns.db.settings and not ns.db.settings.includeUnlearned then
@@ -224,7 +232,7 @@ local function tabTargets()
 end
 
 local function settingsText()
-  local text = "Filters and options live in Settings: Only profitable, Include unlearned (also ranks recipes you could still learn), Use sub-crafts, Mats in bags, vendor flip limits and the Leveling options."
+  local text = "Filters and options live in Settings: Only profitable, Include unlearned (also ranks recipes you could still learn), Unlearned: all professions (off: only yours), Use sub-crafts, Mats in bags, vendor flip limits and the Leveling options."
   if ns.db and ns.db.settings and not ns.db.settings.includeUnlearned then
     text = text .. "\n\n|cffffd100Include unlearned is off right now.|r"
   end
@@ -247,8 +255,7 @@ local STEPS = {
   { id = "welcome", title = "Welcome to CraftRank",
     text = "CraftRank ranks the crafts you can make by profit, using auction house prices. This short tour shows where everything is." },
   { id = "prices", title = "Prices", text = pricesText, targets = pricesTarget, side = "right" },
-  { id = "crafts", title = "The crafts list",
-    text = "Each row is a craft: Cost is the materials, Sells for the AH price, Profit what is left. Click a header to sort. Left-click a row for its shopping list, right-click for more.",
+  { id = "crafts", title = "The crafts list", text = craftsText,
     targets = function() local r = region("list"); return r and { r } end, side = "below" },
   { id = "listed", title = "Listed and Min listed", text = ns.MIN_LISTED_HELP,
     targets = minListedTargets, side = "below" },

@@ -638,13 +638,13 @@ end
 
 local function actPrices()
   local src = ns.Prices.SourceName()
-  if not src then return openScanTab(" Then press Refresh.") end
+  if not src then return openScanTab() end
   local age = ns.Prices.Age()
   ns.Print(("Prices come from %s%s."):format(src, age and (", read " .. ns.FormatAge(age)) or ""))
   if age and age > STALE then
-    ns.Print("They are over 2 days old: scan the auction house again (CraftRank tab), then press Refresh.")
+    ns.Print("They are over 2 days old: scan the auction house again (CraftRank tab).")
   else
-    ns.Print("A new scan (auction house, CraftRank tab) updates them. Press Refresh to read them again.")
+    ns.Print("A new scan (auction house, CraftRank tab) updates them; the list follows by itself.")
   end
 end
 
@@ -735,9 +735,9 @@ local function checklist(flips)
       or "AH prices available",
       function() ns.Print(("%d of %d items have an AH price."):format(priced, #items)); ns.RefreshUI() end,
       "Click: read the prices again.")
-  else
-    step(false, "No AH prices yet. Scan the auction house with CraftRank (its tab at the auction house), then press Refresh.",
-      function() openScanTab(" Then press Refresh.") end, "Click: open CraftRank's tab at the auction house.")
+  elseif src then
+    step(false, "No AH prices yet. Scan the auction house with CraftRank (its tab at the auction house); this list updates by itself.",
+      function() openScanTab() end, "Click: open CraftRank's tab at the auction house.")
   end
 
   if flips then
@@ -830,14 +830,24 @@ local function emptyReason(flips, raw, skipped, hidden, missing, quiet, cut)
   elseif ns.IgnoredCount() > 0 and raw == 0 and not ns.tempShow.ignored then
     why = ("%d hidden with Hide this item. /crank unhide shows them again."):format(ns.IgnoredCount())
   elseif ns.db.settings.onlyProfitable then why = "Nothing profitable right now. Untick Only profitable (Settings) to see everything."
+  elseif not flips and ns.db.settings.includeUnlearned and not ns.db.settings.unlearnedAll then
+    why = "Only the professions your characters have are listed, and none was found yet. Open a profession window once, or tick Unlearned: all professions (Settings) to list every profession."
   else why = "Nothing to show yet." end
   return why
 end
 
 -- Onboarding in the list area while there is nothing to list: the checklist (clickable steps) and why.
 -- `flips`, `raw`, ... as for emptyReason.
-local function showOnboarding(flips, raw, skipped, hidden, missing, quiet, cut)
+local function showOnboarding(flips, raw, skipped, hidden, missing, quiet, cut, held)
   local steps, allDone = checklist(flips)
+  if held then
+    -- no price source yet: the crafts wait; one grey line lists them anyway
+    steps[#steps + 1] = { line = "|cff9d9d9dShow crafts anyway|r", done = true, click = function()
+      ns.tempShow.prices = true
+      ns.Refilter()
+      return "select"
+    end, tip = "Click: list the crafts now. Without prices every craft shows as a loss. The list waits again when you change tab or close the window." }
+  end
   local o = frame.onboard
   o.title:SetShown(not allDone)
   local y0 = allDone and -112 or -134
@@ -849,8 +859,10 @@ local function showOnboarding(flips, raw, skipped, hidden, missing, quiet, cut)
   fillStepLines(o.lines, steps)
   o.why:ClearAllPoints()
   o.why:SetPoint("TOPLEFT", frame, "TOPLEFT", 40, y0 - #steps * 34 - 12)
-  o.why:SetText(allDone and emptyReason(flips, raw, skipped, hidden, missing, quiet, cut) or "")
-  o.why:SetShown(allDone)
+  local why = held and "The crafts appear here once there are prices. Until then every craft would show as a loss."
+    or ((allDone or (not flips and ns.tempShow.prices)) and emptyReason(flips, raw, skipped, hidden, missing, quiet, cut)) or ""
+  o.why:SetText(why)
+  o.why:SetShown(why ~= "")
   o:Show()
 end
 
@@ -909,6 +921,12 @@ function syncTabs(selected)
   end
 end
 
+-- The Crafts list waits for a price source: with none, every row is a loss, so the tab says what to do instead. "Show crafts
+-- anyway" (ns.tempShow.prices) lifts it until the tab changes or the window closes. The Vendor flips tab is never held.
+local function craftsHeld(flips)
+  return not flips and not ns.tempShow.prices and ns.Prices.SourceName() == nil
+end
+
 -- What a new user should do now, or nil once there are prices (CraftRank's scan or an addon's).
 function ns.NextStepText()
   if ns.Prices.SourceName() then return nil end
@@ -920,7 +938,7 @@ end
 local function syncHint()
   local hint = frame and frame.nextHint
   if not hint then return end
-  local text = not levelOn and ns.NextStepText() or nil
+  local text = not levelOn and not craftsHeld(ns.db.settings.mode == "flips") and ns.NextStepText() or nil
   hint:SetText(text or "")
   hint:SetShown(text ~= nil)
 end
@@ -1135,10 +1153,6 @@ local function statusParts(flips, skipped, hidden, missing, quiet, cut, ignored)
   if not flips then
     hiddenPart("missing", missing, ("%d need more materials"):format(missing), ("%d needing more materials shown"):format(missing),
       "Crafts you cannot make from your bags and bank (Mats in bags).")
-    if ns.lastScan then
-      add("last scan " .. ns.lastScan, "Last profession scan", "The last time CraftRank read a profession window.",
-        "Click: which characters are stored", actRecipes)
-    end
   else
     add("vendor data " .. (ns.VendorDB.HasLive() and "TylesserData (live)" or (ns.vendorDB.built or "bundled")), "Vendor data",
       "Where vendor prices and positions come from.", "Click: the data layers", actVendorData)
@@ -1163,6 +1177,8 @@ function refilter()
   updateProfessionButton()
   local ignored
   data, ignored = applyFilters(cache.rows, flips)
+  local held = craftsHeld(flips)
+  if held then data, ignored = {}, 0 end
 
   -- the box follows the setting, but never overwrites what is being typed
   if frame.minListedBox and not frame.minListedBox:HasFocus() then frame.minListedBox:SetText(tostring(s.minListed or 0)) end
@@ -1180,8 +1196,14 @@ function refilter()
   render()
   if not flips then ns.UpdateShoppingList(data) end
   if #data == 0 then
-    showOnboarding(flips, raw, skipped, hidden, missing, quiet, cut)
-    setStatus({ { text = flips and "No vendor flips to show." or "No crafts to show." } })
+    showOnboarding(flips, raw, skipped, hidden, missing, quiet, cut, held)
+    if held then
+      setStatus({ { text = "prices: |cffff4040no prices yet|r", title = "Prices",
+        body = "No price source found: scan the auction house with CraftRank, or use Auctioneer or Auctionator. The crafts list appears with the first prices.",
+        hint = "Click: where the prices come from", click = actPrices } })
+    else
+      setStatus({ { text = flips and "No vendor flips to show." or "No crafts to show." } })
+    end
     return
   end
   frame.onboard:Hide()
@@ -1479,16 +1501,6 @@ function build()
     frame.minListedHint = hint
   end
 
-  local refresh = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
-  refresh:SetSize(80, 22)
-  refresh:SetPoint("TOPRIGHT", -14, -29)
-  refresh:SetText("Refresh")
-  ns.OnClick(refresh, function() ns.RefreshUI() end)
-  ns.OnHover(refresh, function(tt)
-    tt:AddLine("Refresh", 1, 1, 1)
-    tt:AddLine("Reads the prices and your recipes again and ranks them anew.", 0.8, 0.8, 0.8, true)
-  end, "ANCHOR_TOP")
-
   -- Tabs below the window: Crafts and Vendor flips (Blizzard's PanelTabButtonTemplate, as the merchant frame).
   for i, label in ipairs(TAB_TITLES) do
     local ok, t = pcall(CreateFrame, "Button", "CraftRankFrameTab" .. i, frame, "PanelTabButtonTemplate")
@@ -1590,7 +1602,7 @@ function build()
   onboard.title = onboard:CreateFontString(nil, "OVERLAY", "GameFontNormal")
   onboard.title:SetPoint("TOPLEFT", frame, "TOPLEFT", 40, -112)
   onboard.title:SetText("Getting started")
-  onboard.lines = makeStepLines(onboard, 3, "GameFontHighlight", 34, 36, -134, 36)
+  onboard.lines = makeStepLines(onboard, 4, "GameFontHighlight", 34, 36, -134, 36)
   onboard.why = onboard:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
   onboard.why:SetPoint("TOPLEFT", frame, "TOPLEFT", 40, -250)
   onboard.why:SetWidth(width - 48)
@@ -1711,6 +1723,7 @@ ns.UI = {
     end
     return false
   end,
+  CraftsHeld = function() return craftsHeld(false) end,
   HasCraftRows = function()
     if ns.db.settings.mode ~= "crafts" then return cache ~= nil and not cache.flips and #cache.rows > 0 end
     for _, row in ipairs(rowFrames) do

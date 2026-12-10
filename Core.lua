@@ -19,7 +19,7 @@ local defaults = {
     tooltipLines = true, -- CraftRank block on item tooltips
     useAlts = true,    -- also use recipes of other characters on this realm
     includeUnlearned = true, -- also list recipes nobody has learned (the bundled ones; see Bundled.lua)
-    unlearnedAll = true, -- with includeUnlearned: recipes of every profession, not only those of your characters
+    unlearnedAll = false, -- with includeUnlearned: recipes of every profession, not only those of your characters (new installs: off)
     sortKey = "profit", -- column to sort by: item, prof, cost, sell, seen, listed, profit, margin
     minListed = 100, -- Crafts mode: hide crafts with fewer than this many listed on the AH (0 = off; no data = shown)
     sortDesc = true,
@@ -44,7 +44,7 @@ local defaults = {
   shopQty = {},      -- [recipeID] = number of crafts last used in the shopping list
   levelPlans = {},   -- [charKey#line] = { choices = { { from, to, recipe } }, excluded = { [recipeID] = true } }: the Leveling path the user picked
   ignored = {},      -- [itemID] = true: items hidden with "Hide this item" in the row menu (/crank unhide, options page)
-  settingsVersion = 3, -- one-time settings migrations done (see ADDON_LOADED)
+  settingsVersion = 4, -- one-time settings migrations done (see ADDON_LOADED)
   errors = {},       -- last 20 caught errors, see /crank errors
   introSeen = false, -- true once the window was opened (stops the login hint)
   tourDone = false, -- the guided tour was finished or skipped once (the ? button and /crank tour replay it)
@@ -201,6 +201,8 @@ ns.OnScript(f, "OnEvent", function(self, event, name)
     return
   end
   if name ~= ADDON then return end
+  -- A new install has no saved variables at all: it gets today's defaults and none of the one-time migrations below.
+  local fresh = type(CraftRankDB) ~= "table" or (CraftRankDB.settings == nil and CraftRankDB.settingsVersion == nil)
   CraftRankDB = CraftRankDB or {}
   -- Someone who already used the window does not get the tour started for them, only one line about it.
   if CraftRankDB.tourDone == nil and CraftRankDB.introSeen == true then
@@ -208,7 +210,14 @@ ns.OnScript(f, "OnEvent", function(self, event, name)
     CraftRankDB.tourHint = true
   end
   CraftRankDB.helpDismissed = nil -- the quick-start strip was replaced by the tour
-  local priorVersion = CraftRankDB.settingsVersion or 0
+  local priorVersion = fresh and defaults.settingsVersion or (CraftRankDB.settingsVersion or 0)
+  -- 0.24.0: unlearnedAll is off for new installs. A profile that never stored the two choices had both on, and keeps it.
+  if not fresh then
+    if type(CraftRankDB.settings) ~= "table" then CraftRankDB.settings = {} end
+    local kept = CraftRankDB.settings
+    if kept.includeUnlearned == nil then kept.includeUnlearned = true end
+    if kept.unlearnedAll == nil then kept.unlearnedAll = true end
+  end
   applyDefaults(CraftRankDB, defaults)
   for _, e in ipairs(pendingErrors) do CraftRankDB.errors[#CraftRankDB.errors + 1] = e end
   wipe(pendingErrors)
@@ -236,6 +245,9 @@ ns.OnScript(f, "OnEvent", function(self, event, name)
     end
     CraftRankDB.settingsVersion = 3
   end
+  -- 0.24.0: new installs list your own professions only; nothing changes for an existing profile (its two choices were
+  -- stored above if it had none).
+  if priorVersion < 4 then CraftRankDB.settingsVersion = 4 end
   ns.db = CraftRankDB
   self:UnregisterEvent("ADDON_LOADED")
   -- Each part starts on its own, so one failing part does not stop the others.
@@ -276,6 +288,16 @@ local function debug()
     for _, line in ipairs(lines) do ns.Print("professions: " .. line) end
   end
   ns.Print(("%d recipes stored for %s"):format(n, ns.CharKey()))
+  ns.Print("Last profession scan: " .. (ns.lastScan or "none this session") .. " (/crank chars has the time per profession)")
+  local ls = ns.LevelStats and ns.LevelStats()
+  if ls and ls.nodata > 0 then
+    table.sort(ls.nodataIDs)
+    ns.Print(("Leveling: %d crafts have no skill data and are left out of the table and the plan. First %d:"):format(ls.nodata, math.min(10, #ls.nodataIDs)))
+    for i = 1, math.min(10, #ls.nodataIDs) do
+      local a = ns.recipeDB and ns.recipeDB.all[ls.nodataIDs[i]]
+      ns.Print("  " .. (a and a[6] or tostring(ls.nodataIDs[i])))
+    end
+  end
   for p, c in pairs(profs) do ns.Print(("  %s: %d"):format(p, c)) end
   -- Raw Auctioneer answer for one priced item, so you can confirm what the second value (Seen) is.
   local sample
@@ -539,6 +561,10 @@ SlashCmdList.CRAFTRANK = ns.Safe(function(msg)
       ns.Print(("Forgot %s."):format(found))
       if ns.RefreshUI then ns.RefreshUI() end
     end
+  elseif msg == "refresh" then
+    -- The window follows scans and profession windows by itself; this reads prices and recipes again on request.
+    ns.RefreshUI()
+    ns.Print("Prices and recipes read again.")
   elseif msg == "unhide" then
     local n = ns.UnhideAll()
     ns.Print(n > 0 and ("%d hidden item%s shown again."):format(n, n == 1 and "" or "s") or "No items are hidden. Right-click a row, Hide this item, hides one.")
@@ -581,6 +607,7 @@ SlashCmdList.CRAFTRANK = ns.Safe(function(msg)
     ns.Print("/crank events - which holiday events are on, and so which event vendors CraftRank may suggest")
     ns.Print("/crank chars - characters whose recipes are stored, with the professions read and when")
     ns.Print("/crank forget <name> - drop a stored character")
+    ns.Print("/crank refresh - read prices and recipes again (the window does this by itself after a scan)")
     ns.Print("/crank unhide - show every item hidden with Hide this item (row right-click menu)")
     ns.Print("/crank reset - forget this character's recipes")
   else
