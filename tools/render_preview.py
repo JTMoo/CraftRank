@@ -1458,7 +1458,7 @@ def s_ah_scanning(L, ctx):
 def s_ah_done(L, ctx):
     L.execute(AH_API + "NS.db.settings.autoScan = false" + AH_FRAME + '''
       NS.Market.Ingest({ [2320] = { n = 3, q = 40, ns = 2, low = 30, sellers = { A = 30, B = 10 } } }, { [2320] = true, [159] = true }, NS.Now() - 7200)
-      NS.Market.SetNotice("No answer from the auction house within 30 seconds. The game may limit how often a full scan is allowed. Try again in a few minutes.")
+      NS.Market.SetNotice("No answer from the AH. Try again in a few minutes.")
       NS.AHTabUpdate()''')
     return {"roots": ["AuctionHouseFrame"]}
 

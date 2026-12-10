@@ -8,7 +8,7 @@ Every clickable thing highlights under the mouse and gives feedback when pressed
 | Shift or Ctrl held | | Shift links the item in chat, Ctrl opens the dressing room | |
 | Vendor name or "<kind> vendor" (flips) | the three nearest sellers with distance | pin the nearest (again: the next) | menu |
 | Seen, Listed cells | what the number means and this item's scan data | as the row | menu |
-| AH tab: Scan automatically when the AH opens | what it does, the current gap and why the last auto-scan did or did not run | toggles it (the options page follows) | |
+| AH tab: Auto-scan when the AH opens | what it does, the current gap and why the last auto-scan did or did not run | toggles it (the options page follows) | |
 | Row menu (craft) | | Shopping list, Search the AH (greyed out with the reason when the AH is closed), Link in chat, Hide this item | |
 | Row menu (flip) | | Pin vendor, Search the AH, Link in chat, Hide this item | |
 | Column header | what the column is, and how a click sorts | sort, again: reverse | |

@@ -3613,7 +3613,6 @@ tab._scripts.OnClick(tab)
 ASSERT(page:IsShown(), "click on the tab shows the page")
 local function pageText(needle) return FindByText(page, needle) end
 ASSERT(pageText("Scan auction house") ~= nil and pageText("Open CraftRank") ~= nil and pageText("No scan yet") ~= nil, "big scan button, open button, no scan yet text")
-ASSERT(pageText("Auctioneer's page-by-page scan is not read") ~= nil, "the page explains that CraftRank needs its own scan")
 AuctionHouseFrame:SetDisplayMode("Buy")
 ASSERT(not page:IsShown(), "a Blizzard tab (SetDisplayMode) hides the page again")
 tab._scripts.OnClick(tab)
@@ -3636,9 +3635,9 @@ REFUSE = false
 scanBtn._scripts.OnClick(scanBtn)
 ASSERT(M.Waiting() and not scanBtn:IsEnabled() and scanBtn._text:find("Waiting", 1, true), "waiting: button disabled and says so: " .. scanBtn._text)
 Advance(5)
-ASSERT(pageText("Waiting for the auction house... ") ~= nil, "waiting seconds on the page")
+ASSERT(pageText("Waiting for the AH... ") ~= nil, "waiting seconds on the page")
 Advance(M.TIMEOUT)
-ASSERT(not M.Waiting() and M.Notice():find("No answer", 1, true) and M.Notice():find("30 seconds", 1, true) and not M.Notice():find("15", 1, true), "timeout notice, neutral wording: " .. M.Notice())
+ASSERT(not M.Waiting() and M.Notice():find("No answer", 1, true) and not M.Notice():find("15", 1, true), "timeout notice, neutral wording: " .. M.Notice())
 ASSERT(scanBtn:IsEnabled() and scanBtn._text == "Scan auction house", "button usable again")
 
 -- the scan: Coarse Thread listed (with an outlier and a bid-only listing), Weak Flux, an item nobody tracks
@@ -3671,7 +3670,7 @@ local snap = M.Data().snaps[1]
 ASSERT(snap.items[159] == nil and snap.items[99999] == nil and snap.items[2320] ~= nil, "snapshots only hold items that were listed")
 local st = M.Stats()
 ASSERT(st.items == 2 and st.tracked > 2000 and st.priced == 2, "stats: " .. st.items .. " listed, " .. st.tracked .. " tracked, " .. st.priced .. " priced")
-ASSERT(pageText("Last scan: ") ~= nil and pageText("2 of") ~= nil, "the page shows the last scan and the counts")
+ASSERT(pageText("Last scan ") ~= nil and pageText("2 items listed") ~= nil, "the page shows the last scan and the counts")
 
 -- ---- history and smoothing
 local function scanAt(t, listing) REPL = listing; SERVERTIME = t; scanBtn._scripts.OnClick(scanBtn); Fire("REPLICATE_ITEM_LIST_UPDATE"); Advance(3); Advance(5) end
@@ -3779,8 +3778,8 @@ local page, tab = CraftRankAHPage, CraftRankAHTab
 local cb = CraftRankAHAutoScan
 ASSERT(page and tab and cb, "AH tab with the auto-scan checkbox")
 tab._scripts.OnClick(tab)
-ASSERT(FindByText(page, "Scan automatically when the AH opens") ~= nil and cb:GetChecked(), "the checkbox is there and on by default")
-local optBox = FindByText(CraftRankOptionsFrame, "Scan automatically when the AH opens")
+ASSERT(FindByText(page, "Auto-scan when the AH opens") ~= nil and cb:GetChecked(), "the checkbox is there and on by default")
+local optBox = FindByText(CraftRankOptionsFrame, "Auto-scan when the AH opens")
 ASSERT(optBox ~= nil, "the options page mirrors it")
 
 -- ---- 1: first opening: nothing happens at once, the scan starts about a second later
@@ -3805,13 +3804,13 @@ closeAH()
 SERVERTIME = T0 + 360
 openAH(); Advance(1.2)
 ASSERT(REPLCALLS == 1, "gap under 15 minutes: no scan")
-ASSERT(M.AutoStatus() == "Last scan 6 min ago, next auto-scan in 9 min.", "reason: " .. tostring(M.AutoStatus()))
+ASSERT(M.AutoStatus() == "Next auto-scan in 9 min.", "reason: " .. tostring(M.AutoStatus()))
 tab._scripts.OnClick(tab)
-ASSERT(FindByText(page, "Last scan 6 min ago, next auto-scan in 9 min.") ~= nil, "the AH tab page shows the reason")
+ASSERT(FindByText(page, "Next auto-scan in 9 min.") ~= nil, "the AH tab page shows the reason")
 TIPLINES = {}; cb._scripts.OnEnter(cb)
-ASSERT(table.concat(TIPLINES, "\n"):find("next auto-scan in 9 min", 1, true), "and so does the checkbox tooltip")
+ASSERT(table.concat(TIPLINES, "\n"):find("Next auto-scan in 9 min", 1, true), "and so does the checkbox tooltip")
 SERVERTIME = T0 + 600
-ASSERT(M.AutoStatus() == "Last scan 10 min ago, next auto-scan in 5 min.", "the countdown follows the clock: " .. M.AutoStatus())
+ASSERT(M.AutoStatus() == "Next auto-scan in 5 min.", "the countdown follows the clock: " .. M.AutoStatus())
 
 -- ---- 3: the gap is over
 closeAH()
@@ -3829,7 +3828,7 @@ openAH(); Advance(0.1)
 ASSERT(M.RequestScan() == true and M.Waiting(), "a scan is waiting for the list")
 Advance(1.2)
 ASSERT(REPLCALLS == 3, "no second request while a scan runs")
-ASSERT(M.AutoStatus():find("already running", 1, true), "reason: running: " .. tostring(M.AutoStatus()))
+ASSERT(M.AutoStatus():find("a scan is running", 1, true), "reason: running: " .. tostring(M.AutoStatus()))
 finishScan()
 closeAH()
 
@@ -3870,7 +3869,7 @@ openAH(); AuctionHouseFrame:Show(); tab._scripts.OnClick(tab)
 cb:SetChecked(false); cb:Click("LeftButton") -- the client flips the box before OnClick
 ASSERT(s.autoScan == false, "the checkbox turns it off")
 ASSERT(optBox:GetParent() ~= nil and (FindAll(function(f) return f.key == "autoScan" end, CraftRankOptionsFrame)[1]:GetChecked() == false), "options page follows")
-ASSERT(FindByText(page, "Auto-scan is off.") ~= nil, "page says it is off")
+ASSERT(FindByText(page, "Auto-scan off.") ~= nil, "page says it is off")
 Advance(2)
 ASSERT(REPLCALLS == calls + 1, "off: no scan when opening")
 closeAH()
@@ -3890,7 +3889,7 @@ local keepAPI = C_AuctionHouse.ReplicateItems
 C_AuctionHouse.ReplicateItems = nil
 SERVERTIME = T0 + 40 * 3600
 openAH(); Advance(1.2)
-ASSERT(M.AutoStatus():find("no full auction scan", 1, true), "no API: says so: " .. tostring(M.AutoStatus()))
+ASSERT(M.AutoStatus():find("not possible", 1, true), "no API: says so: " .. tostring(M.AutoStatus()))
 closeAH()
 C_AuctionHouse.ReplicateItems = keepAPI
 print("ok: auto-scan gating")

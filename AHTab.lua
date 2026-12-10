@@ -64,11 +64,8 @@ local function fmt(n) return ns.FormatCount and ns.FormatCount(n) or tostring(n)
 -- Text of the "last scan" line.
 local function lastScanText()
   local st = ns.Market.Stats()
-  if not st.last then return "No scan yet. CraftRank needs its own scan: Auctioneer's page-by-page scan is not read." end
-  local text = ("Last scan: %s. %s of %s tracked items were on the auction house"):format(
-    ns.FormatAge(ns.Now() - st.last), fmt(st.items), fmt(st.tracked))
-  if st.priced > 0 then text = text .. (", prices stored for %s items"):format(fmt(st.priced)) end
-  return text .. "."
+  if not st.last then return "No scan yet." end
+  return ("Last scan %s: %s items listed."):format(ns.FormatAge(ns.Now() - st.last), fmt(st.items))
 end
 
 -- Redraws the page (called while a scan runs and whenever the market data changes).
@@ -77,16 +74,16 @@ function ns.AHTabUpdate()
   local M = ns.Market
   local p = M.Progress()
   local busy = p ~= nil
-  local text, fraction = "Ready.", 0
+  local text, fraction = "", 0
   if p then
     if p.state == "waiting" then
-      text = ("Waiting for the auction house... %d s"):format(p.waited or 0)
+      text = ("Waiting for the AH... %d s"):format(p.waited or 0)
     elseif p.state == "reading" then
       fraction = p.total > 0 and p.read / p.total or 0
-      text = ("Reading %s of %s entries (%d%%), %d frames"):format(fmt(p.read), fmt(p.total), math.floor(fraction * 100), p.frames or 0)
+      text = ("Reading %d%%"):format(math.floor(fraction * 100))
     else
       fraction = p.total > 0 and p.read / p.total or 1
-      text = ("Storing prices: %s of %s items, %d frames"):format(fmt(p.read), fmt(p.total), p.frames or 0)
+      text = ("Saving prices %d%%"):format(math.floor(fraction * 100))
     end
   end
   widgets.status:SetText(text)
@@ -141,13 +138,10 @@ local function buildPage(parent)
   local title = page:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
   title:SetPoint("TOP", 0, -28)
   title:SetText("CraftRank")
-  local sub = page:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-  sub:SetPoint("TOP", title, "BOTTOM", 0, -8)
-  sub:SetText("Scan the auction house to see what is listed and to get CraftRank's own prices.")
 
   local scan = CreateFrame("Button", "CraftRankAHScanButton", page, "UIPanelButtonTemplate")
   scan:SetSize(260, 48)
-  scan:SetPoint("TOP", sub, "BOTTOM", 0, -26)
+  scan:SetPoint("TOP", title, "BOTTOM", 0, -24)
   scan:SetText("Scan auction house")
   ns.OnClick(scan, function() ns.Market.RequestScan() end)
   ns.OnHover(scan, function(tt)
@@ -156,7 +150,8 @@ local function buildPage(parent)
     elseif ns.Market.Scanning() or ns.Market.Waiting() then
       tt:AddLine("A scan is running.", 1, 0.5, 0.25, true)
     else
-      tt:AddLine("Asks the game for the whole auction list once and reads it. Nothing is bought or bid.", 1, 1, 1, true)
+      tt:AddLine("Click: read every auction once (prices and listings). Never buys or bids.", 1, 1, 1, true)
+      tt:AddLine("Auctioneer's page-by-page scan does not count: CraftRank needs its own.", 0.7, 0.7, 0.7, true)
     end
   end, "ANCHOR_TOP")
   widgets.scan = scan
@@ -168,7 +163,7 @@ local function buildPage(parent)
     auto:SetPoint("TOPLEFT", scan, "BOTTOMLEFT", 0, -8)
     local autoLabel = auto:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     autoLabel:SetPoint("LEFT", auto, "RIGHT", 4, 0)
-    autoLabel:SetText("Scan automatically when the AH opens")
+    autoLabel:SetText("Auto-scan when the AH opens")
     auto.label = autoLabel
     ns.OnClick(auto, function(self)
       ns.db.settings.autoScan = self:GetChecked() and true or false
@@ -176,8 +171,7 @@ local function buildPage(parent)
       return self:GetChecked() and "select" or "off"
     end)
     ns.OnHover(auto, function(tt)
-      tt:AddLine("Scan automatically when the AH opens", 1, 0.82, 0)
-      tt:AddLine(("Starts a scan about a second after the window opens when the last scan is older than %d minutes (/crank autoscan <minutes>), no scan is running, no other addon is reading the list and you are not in combat. The window stays usable while it reads."):format(ns.Market.AutoGapMinutes()), 1, 1, 1, true)
+      tt:AddLine(("At most every %d min, never in combat."):format(ns.Market.AutoGapMinutes()), 1, 1, 1, true)
       local why = ns.Market.AutoStatus()
       if why then tt:AddLine(why, 1, 0.82, 0, true) end
     end, "ANCHOR_RIGHT")
@@ -220,11 +214,6 @@ local function buildPage(parent)
   notice:SetTextColor(1, 0.6, 0.2)
   widgets.notice = notice
 
-  local info = page:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-  info:SetPoint("BOTTOM", 0, 64)
-  info:SetWidth(600)
-  info:SetJustifyH("CENTER")
-  info:SetText("CraftRank scans when you click, and by itself when the window opens if the box is ticked. It never buys, bids or posts. Auctioneer or Auctionator keep working next to it.")
 
   local open = CreateFrame("Button", "CraftRankAHOpenButton", page, "UIPanelButtonTemplate")
   open:SetSize(150, 24)
@@ -235,7 +224,7 @@ local function buildPage(parent)
     ns.AHTabUpdate()
     return (CraftRankFrame and CraftRankFrame:IsShown()) and "select" or "off"
   end)
-  ns.OnHover(open, function(tt) tt:AddLine("Opens or closes the CraftRank window.", 1, 1, 1, true) end, "ANCHOR_TOP")
+  ns.OnHover(open, function(tt) tt:AddLine("Click: open or close the CraftRank window.", 1, 1, 1, true) end, "ANCHOR_TOP")
   widgets.open = open
 end
 

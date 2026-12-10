@@ -610,7 +610,7 @@ function M.RequestScan()
   ns.After(M.TIMEOUT, function()
     if waiting == mine then
       waiting = nil
-      setNotice(("No answer from the auction house within %d seconds. The game may limit how often a full scan is allowed. Try again in a few minutes."):format(M.TIMEOUT))
+      setNotice("No answer from the AH. Try again in a few minutes.")
       changed()
       ns.Print("The auction house did not answer. The game may allow a full scan only once in a while, try again later.")
     end
@@ -985,21 +985,21 @@ end
 -- One sentence for the AH tab (and the checkbox tooltip): why the automatic scan did or did not run. nil
 -- before the first check of an opening.
 function M.AutoStatus()
-  if not (ns.db and ns.db.settings.autoScan) then return "Auto-scan is off." end
+  if not (ns.db and ns.db.settings.autoScan) then return "Auto-scan off." end
   local a = autoState
   if not a then return nil end
-  if a.kind == "started" then return "Auto-scan started when the auction house opened." end
-  if a.kind == "failed" then return "Auto-scan could not start, see the notice below." end
+  if a.kind == "started" then return "Auto-scan started." end
+  if a.kind == "failed" then return "Auto-scan could not start." end
   if a.kind == "gap" then
     local age = M.ScanAge() or 0
     local left = M.AutoGapMinutes() * 60 - age
-    if left <= 0 then return "Auto-scan runs the next time the auction house opens." end
-    return ("Last scan %s ago, next auto-scan in %s."):format(minutesText(age), minutesText(left))
+    if left <= 0 then return "Auto-scan runs next time the AH opens." end
+    return ("Next auto-scan in %s."):format(minutesText(left))
   end
-  if a.kind == "busy" then return "Auto-scan skipped: a scan is already running." end
-  if a.kind == "other" then return "Auto-scan skipped: another addon is reading the auction list." end
-  if a.kind == "combat" then return "Auto-scan waits: you are in combat. It starts when combat ends." end
-  if a.kind == "unavailable" then return "Auto-scan is not possible: this client has no full auction scan." end
+  if a.kind == "busy" then return "Auto-scan skipped: a scan is running." end
+  if a.kind == "other" then return "Auto-scan skipped: another addon is scanning." end
+  if a.kind == "combat" then return "Auto-scan waits for combat to end." end
+  if a.kind == "unavailable" then return "Auto-scan not possible on this client." end
 end
 
 local function onAHShow()
