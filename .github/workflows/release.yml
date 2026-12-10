@@ -150,7 +150,20 @@ jobs:
           fi
           # gh creates the tag on the pushed commit, then uploads the zips. If the upload fails, the next
           # run finds the release without files and fills it in (step 4 above).
-          gh release create "$TAG" "dist/CraftRank-$VERSION.zip" "dist/CraftRank-$VERSION-beta.zip" "${args[@]}"
+          # GitHub's API sometimes answers 500 for a moment: try three times. A release that was
+          # created before the error only needs its files.
+          for attempt in 1 2 3; do
+            if gh release create "$TAG" "dist/CraftRank-$VERSION.zip" "dist/CraftRank-$VERSION-beta.zip" "${args[@]}"; then
+              exit 0
+            fi
+            if gh release view "$TAG" > /dev/null 2>&1; then
+              gh release upload "$TAG" "dist/CraftRank-$VERSION.zip" "dist/CraftRank-$VERSION-beta.zip" --clobber
+              exit 0
+            fi
+            echo "::warning::gh release create failed (attempt $attempt), retrying."
+            sleep $((attempt * 20))
+          done
+          exit 1
 
       - name: Fill in the empty release
         if: steps.decide.outputs.action == 'fill' && steps.decide.outputs.publish == 'true'
