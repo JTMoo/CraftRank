@@ -69,6 +69,25 @@ local function checkMapPin(out)
   else out("SKIP", "world position API missing: no vendor distances") end
 end
 
+-- The Cooldowns tab (0.22.0): the data, the cooldown reads of this character.
+local function checkCooldowns(out)
+  local C = ns.Cooldowns
+  if not C then out("FAIL", "cooldown module missing"); return end
+  local n = #C.List()
+  if n == 0 then out("FAIL", "cooldown data is empty (Data/Cooldowns.lua)"); return end
+  out("PASS", ("cooldown data: %d crafts in %d groups"):format(n, #C.Groups()))
+  local api = {}
+  api[#api + 1] = "C_Spell.GetSpellCooldown " .. ((C_Spell and C_Spell.GetSpellCooldown) and "yes" or "no")
+  api[#api + 1] = "C_Container.GetItemCooldown " .. ((C_Container and C_Container.GetItemCooldown) and "yes" or "no")
+  out("SKIP", "optional: " .. table.concat(api, ", "))
+  local cd = ns.CharDB()
+  local known, tools = 0, 0
+  C.ReadSelf()
+  for _ in pairs(type(cd.cdKnown) == "table" and cd.cdKnown or {}) do known = known + 1 end
+  for _ in pairs(type(cd.cdTools) == "table" and cd.cdTools or {}) do tools = tools + 1 end
+  out("SKIP", ("this character: %d cooldown recipes known, %d tool items owned"):format(known, tools))
+end
+
 local function checkTradeSkill(out)
   local T = C_TradeSkillUI
   if not T then out("FAIL", "C_TradeSkillUI missing"); return end
@@ -240,7 +259,10 @@ local function checkMarket(out)
       out("SKIP", "AH tab: the auction house window is not loaded yet (open the auction house once, then run this again)")
     elseif ns.AHTab.Tab() and ns.AHTab.Page() then
       local t = ns.AHTab.Tab()
-      out("PASS", ("AH tab: CraftRank %s exists (%s)"):format(t.panelTab and "tab" or "button", t.panelTab and "PanelTabButtonTemplate" or "plain button, the template was not available"))
+      out("PASS", ("AH tab: CraftRank %s exists (%s)"):format(t.panelTab and "tab" or "button",
+        t.panelTab and tostring(ns.AHTab.Template() or "tab template") or "plain button, no tab template worked"))
+      -- the properties that decide whether it can be seen: name, parent, shown, alpha, size, level, position, Tabs entry
+      for _, l in ipairs(ns.AHTab.Describe()) do out("PASS", "AH tab: " .. l) end
       -- where it sits next to other addons' tabs (Auctionator, Auctioneer, TSM): measured, /crank ahtab lists every tab
       local lines, status, text = ns.AHTab.Diagnose()
       out(status, "AH tab position: " .. text .. (status == "FAIL" and " (run /crank ahtab and send the lines)" or ""))
@@ -321,6 +343,7 @@ function ns.SelfTest()
     function() checkHooks(out) end,
     function() checkMapPin(out) end,
     function() checkTradeSkill(out) end,
+    function() checkCooldowns(out) end,
     function() checkUnlearned(out) end,
     function() checkProfessions(out) end,
     function() checkMarket(out) end,

@@ -389,6 +389,8 @@ function ns.RecipeItem(recipeID, recipe)
   local R = ns.recipeDB
   if not R then return end
   if R.items[recipeID] then return R.items[recipeID] end
+  local cd = ns.cooldownDB and ns.cooldownDB.entries[recipeID] -- Transmutes: Alchemy is not in the bundled recipes
+  if cd and (cd[10] or 0) ~= 0 then return cd[10] end
   local name = type(recipe) == "table" and recipe.name
   if type(name) == "string" then return R.names[name:lower()] end
 end
@@ -1218,7 +1220,12 @@ function ns.AnnounceCooldowns()
   local best
   for _, row in ipairs(rows) do
     if row.mine and row.profit > 0 and ns.CooldownState(row.cd) == "ready"
+      and not (ns.cooldownDB and ns.cooldownDB.entries[row.recipeID]) -- those are read by the Cooldowns tab below
       and (not best or row.profit > best.profit) then best = row end
+  end
+  local cdBest = ns.Cooldowns and ns.Cooldowns.BestReady()
+  if cdBest and (not best or cdBest.profit > best.profit) then
+    best = { itemID = cdBest.entry.out, profit = cdBest.profit, recipe = { name = cdBest.entry.name } }
   end
   if not best then return end
   local link = select(2, C_Item.GetItemInfo(best.itemID)) or ns.ItemName(best.itemID)

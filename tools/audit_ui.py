@@ -30,7 +30,7 @@ sys.path.insert(0, HERE)
 import render_preview as rp  # noqa: E402
 
 # Templates whose own art reacts to the mouse (Blizzard's buttons, tabs, check buttons, boxes, dropdowns).
-BUILTIN_HOVER = ("UIPanelButtonTemplate", "PanelTabButtonTemplate", "UICheckButtonTemplate", "WowStyle1DropdownTemplate",
+BUILTIN_HOVER = ("UIPanelButtonTemplate", "PanelTabButtonTemplate", "AuctionHouseFrameTabTemplate", "AuctionHouseFrameDisplayModeTabTemplate", "UICheckButtonTemplate", "WowStyle1DropdownTemplate",
                  "SearchBoxTemplate", "InputBoxTemplate", "FauxScrollFrameTemplate", "BasicFrameTemplateWithInset")
 
 AUDIT_LUA = r'''
@@ -40,7 +40,7 @@ function AuditDynamic()
   for i, f in ipairs(ALL) do ids[f] = i end
   for i, f in ipairs(ALL) do
     if f:IsVisible() and f._kind ~= "FontString" and f._kind ~= "Texture" then
-      if (f._kind == "Button") and f._enabled == false and not (f._template or ""):find("PanelTabButtonTemplate", 1, true) then
+      if (f._kind == "Button") and f._enabled == false and not (f._template or ""):find("TabTemplate", 1, true) and not (f._template or ""):find("PanelTabButtonTemplate", 1, true) then
         local fn = f._scripts.OnEnter
         local ok = false
         if fn then

@@ -18,7 +18,7 @@ local OPTIONS = {
   { type = "check", key = "unlearnedAll", label = "Unlearned: all professions (off: only your characters' professions)" },
   { type = "check", key = "preferScan", label = "Prices: CraftRank's own scan first (off: Auctioneer or Auctionator first)",
     apply = function() if ns.Prices then ns.Prices.ClearCache() end end },
-  { type = "check", key = "autoScan", label = "Scan automatically when the AH opens" },
+  { type = "check", key = "autoScan", label = "Auto-scan when the AH opens" },
   { type = "check", key = "hideRare", label = "Hide rarely seen items" },
   { type = "check", key = "flipContinent", label = "Vendor flips: only vendors on my continent" },
   { type = "check", key = "matsInBags", label = "Only crafts I can make from my bags and bank" },

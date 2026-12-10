@@ -12,7 +12,7 @@ The first time you open the window a short **guided tour** starts: a gold box wi
 
 ## Use
 
-Three tabs below the window switch between **Crafts**, **Vendor flips** and **Leveling**; the selected tab is remembered. If the list is empty, the window shows a checklist (prices found, AH prices available, recipes stored, or vendor data on the flips tab) with what is done and what to do next.
+Four tabs below the window switch between **Crafts**, **Vendor flips**, **Leveling** and **Cooldowns**; the selected tab is remembered. If the list is empty, the window shows a checklist (prices found, AH prices available, recipes stored, or vendor data on the flips tab) with what is done and what to do next.
 Vendor data is bundled, so flips and vendor material costs work without visiting anyone.
 When you open a vendor that sells something worth flipping, a short note appears in chat.
 
@@ -29,7 +29,7 @@ In the window:
 
 ## Item tooltips
 
-Hover any item (bags, AH, merchants, chat links) and CraftRank adds **at most two lines**, gold on the left, white on the right, no blank line and no prose. The two most important that apply are shown, always in this order: **Craft** (or **Craft (Alt)**) with "cost 1g 20s, profit +45s" (red when negative); **Vendor flip** with "buy 50s, profit +1g 10s"; **Teaches <craft>** on recipe items with "+45s/craft, known by Bob" or "not known"; **Best use** for a material you own (the profitable craft that gains the most from it compared with selling it; it uses the last ranking only and is skipped when that is over an hour old); **Listed 240** with "you sold 3/8" (red when under 30% sold), or "~4/day" without own sales; and, only when nothing else applies, **Vendor** with the price and place. Hold **Shift** to see every line that applies. Turn the lines off in the options or with `/crank tooltip`. The numbers are cached for two minutes, and dropped when you scan a profession, visit a vendor or change a setting.
+Hover any item (bags, AH, merchants, chat links) and CraftRank adds **at most two lines** (no "CraftRank" label), gold on the left, white on the right, no blank line and no prose. The two most important that apply are shown, always in this order: **Craft** (or **Craft (Alt)**) with "cost 1g 20s, profit +45s" (red when negative); **Vendor flip** with "buy 50s, profit +1g 10s"; **Teaches <craft>** on recipe items with "+45s/craft, known by Bob" or "not known"; **Best use** for a material you own (the profitable craft that gains the most from it compared with selling it; it uses the last ranking only and is skipped when that is over an hour old); **Listed 240** with "you sold 3/8" (red when under 30% sold), or "~4/day" without own sales; and, only when nothing else applies, **Vendor** with the price and place. Hold **Shift** to see every line that applies. Turn the lines off in the options or with `/crank tooltip`. The numbers are cached for two minutes, and dropped when you scan a profession, visit a vendor or change a setting.
 
 ## Recipes you have not learned
 
@@ -54,11 +54,11 @@ The recipe item for each craft comes from `Data/Recipes.lua` (about 880 crafts; 
 
 CraftRank needs its own scan. If you used Auctioneer's page-by-page scan, CraftRank does not read it: its Listed column and its own prices come from the scan below.
 
-Open the auction house: a **CraftRank** tab appears after the right-most tab of the window: after Blizzard's tabs (Buy, Sell, Auctions) and, when another auction addon such as Auctionator adds its own tabs, behind those (CraftRank measures where the tabs end and checks again when the window opens). If the row is full or would run off the screen, a plain **CraftRank** button under the window opens the same page. `/crank ahtab` prints what it measured (every tab with its position, and where ours went) if the tab is ever missing. **A scan starts by itself** about a second after the window opens (see "Scanning by itself" below). The tab is the scan page: a big **Scan auction house** button (CraftRank never buys, bids or posts), the checkbox **Scan automatically when the AH opens** (the same switch as on the options page), a progress bar (entries read out of the total, then "Storing prices"), when the last scan was and how many of the items you use were on the auction house, a line saying why the automatic scan did or did not run ("Last scan 6 min ago, next auto-scan in 9 min."), and an **Open CraftRank** button. Any Blizzard tab brings the normal auction house back. The old **Scan market** button in the main window and `/crank scanmarket` do the same thing as the big button.
+Open the auction house: a **CraftRank** tab appears after the right-most tab of the window: after Blizzard's tabs (Buy, Sell, Auctions) and, when another auction addon such as Auctionator adds its own tabs, behind those (CraftRank measures where the tabs end, including Auctionator's, which it builds under a frame of its own, and checks again when the window opens and a few seconds later). If the row is full, the tab would run off the screen, or it cannot be seen for any other reason (no size, transparent, hidden), a plain **CraftRank** button under the tab row opens the same page, and a chat line names the reason once (it is also in `/crank errors`). `/crank ahtab` prints what it measured if the tab is ever missing: every tab with its position, then the CraftRank tab or button with its parent, shown or hidden, alpha, size, frame level, position, what it is anchored to and whether `AuctionHouseFrame.Tabs` lists it, and which tab templates the client knows. `/crank selftest` prints the same properties. **A scan starts by itself** about a second after the window opens (see "Scanning by itself" below). The tab is the scan page: a big **Scan auction house** button (CraftRank never buys, bids or posts), the checkbox **Auto-scan when the AH opens** (the same switch as on the options page), a progress bar (entries read out of the total, then "Storing prices"), when the last scan was and how many of the items you use were on the auction house, a line saying why the automatic scan did or did not run ("Last scan 6 min ago, next auto-scan in 9 min."), and an **Open CraftRank** button. Any Blizzard tab brings the normal auction house back. The old **Scan market** button in the main window and `/crank scanmarket` do the same thing as the big button.
 
 ### Scanning by itself
 
-With **Scan automatically when the AH opens** on (default; the AH tab, the options page, or `/crank autoscan on|off`), CraftRank waits about a second after the auction house opened and then asks for the list, the same chunked read as a click (the Blizzard window stays usable meanwhile). It only does so when all of this is true:
+With **Auto-scan when the AH opens** on (default; the AH tab, the options page, or `/crank autoscan on|off`), CraftRank waits about a second after the auction house opened and then asks for the list, the same chunked read as a click (the Blizzard window stays usable meanwhile). It only does so when all of this is true:
 
 - the last scan is older than the minimum gap (default **15 minutes**, `/crank autoscan <minutes>` changes it, 1 to 1440; the game limits how often the full list can be asked for);
 - no scan of ours is running;
@@ -69,7 +69,7 @@ When it skips, the AH tab (and the checkbox tooltip) says why. Closing the windo
 
 The game decides how often it hands over the full list. The docs do not say how often, so CraftRank only reports what it sees: if the game refuses the request or sends nothing within 30 seconds, the page says so ("No answer from the auction house within 30 seconds. The game may limit how often a full scan is allowed") and you can try again later.
 
-**How the tab is attached** (for the curious, and to see why taint is unlikely): the tab is a separate button placed after the last Blizzard tab, and its page is a plain frame over the window's content. CraftRank does not add anything to Blizzard's `AuctionHouseFrame.Tabs` or its display modes. A Blizzard tab hides our page again through a post-hook (`hooksecurefunc` on `SetDisplayMode`), which runs after Blizzard's own code. If the tab template is missing, a plain button under the window opens the same page.
+**How the tab is attached** (for the curious, and to see why taint is unlikely): the tab is a separate button made from Blizzard's own tab template (`AuctionHouseFrameTabTemplate`) under a small frame of CraftRank's, placed after the last tab in the row, and its page is a plain frame over the window's content. CraftRank does not add anything to Blizzard's `AuctionHouseFrame.Tabs` or its display modes (Auctionator's library for auction house tabs, LibAHTab, works the same way and documents that adding a tab through the window's own tables taints the bags). A Blizzard tab hides our page again through a post-hook (`hooksecurefunc` on `SetDisplayMode`), which runs after Blizzard's own code. If no tab template works, a plain button under the window opens the same page.
 
 ## Alts
 
@@ -102,9 +102,21 @@ Table columns, best first (0.21.0 keeps only what the choice needs; the rest is 
 
 Limits: the colours come from data players recorded, not from the client, so check the colour in the profession window before a big batch; prices and Listed are only as fresh as your last scan.
 
+## Cooldowns tab: what to use each day
+
+The **Cooldowns** tab (or `/crank cooldowns`) lists the profession cooldowns that make gold: the Alchemy **Transmutes**, Tailoring **Mooncloth** and the Leatherworking **Salt Shaker** (Refined Deeprock Salt). It ranks them by **profit per day** (profit per use divided by the cooldown length; profit per use is the output at the AH price minus the materials).
+
+- One row per cooldown your characters can use, same-realm alts included (setting "Use alts' recipes"). All Transmutes share one cooldown, so each character gets one row with its best transmute; the row tooltip lists the others.
+- **Who** is the character that can use it. When nobody can, it says "learn" (recipe not learned), "get <tool>" (the Salt Shaker) or "needs skill N"; the tooltip then shows where to get the recipe.
+- **Ready** is "Ready" or the time left. The end time is saved per character, so an alt's timer stays right. A "?" means that character has not been read yet: log in as it once.
+- Click: shopping list for one use. Right-click: menu (shopping list, search the AH, link in chat, and for an unlearned recipe pin the trainer, vendor, quest giver or drop).
+- Mooncloth needs a Moonwell nearby; its tooltip says so.
+- Cooldown lengths are bundled (`Data/Cooldowns.lua`, classic values) and not read from the client.
+- The login note (`/crank cooldown`) also names the best ready cooldown from this tab.
+
 ## Options
 
-Esc > Options > AddOns > CraftRank, or `/crank options`: minimap button, an **Unhide all** button for items hidden from the lists, vendor chat note, login cooldown note, tooltip lines, **Scan automatically when the AH opens**, alts, hide rarely seen with its count, Min listed, Mats in bags, sub-craft depth. The checkboxes in the main window stay in sync. The window remembers its position.
+Esc > Options > AddOns > CraftRank, or `/crank options`: minimap button, an **Unhide all** button for items hidden from the lists, vendor chat note, login cooldown note, tooltip lines, **Auto-scan when the AH opens**, alts, hide rarely seen with its count, Min listed, Mats in bags, sub-craft depth. The checkboxes in the main window stay in sync. The window remembers its position.
 
 ## Shopping list
 
@@ -130,6 +142,7 @@ While the auction house is open (Buy tab), the Auction house header says "click 
 - `/crank top 10` print the top 10 crafts to chat
 - `/crank flips 10` print the top 10 vendor flips to chat
 - `/crank level` open the Leveling tab, `/crank level 150` with a target skill, `/crank level print` print the plan to chat
+- `/crank cooldowns` open the Cooldowns tab
 - `/crank pin 3` map pin on the vendor of flip 3 from that list
 - `/crank minimap` show or hide the minimap button (drag it to move it)
 - `/crank options` open the options page

@@ -515,7 +515,7 @@ local function hover(id, tip, owner)
 end
 -- crafted item
 local txt = hover(7)
-ASSERT(txt:find("CraftRank Craft | cost ", 1, true) and txt:find(", profit +", 1, true), "craftable item: cost and profit on one line: " .. txt)
+ASSERT(txt:find("Craft | cost ", 1, true) and txt:find(", profit +", 1, true), "craftable item: cost and profit on one line: " .. txt)
 -- vendor item with a vendor price and nearest vendor
 txt = hover(6)
 ASSERT(txt:find("Vendor | ", 1, true) and txt:find("Jon, Ironforge", 1, true), "vendor line names the nearest vendor and zone: " .. txt)
@@ -1717,7 +1717,7 @@ SlashCmdList.CRAFTRANK("")
 ASSERT(CraftRankFrame:IsShown() and not NS.Tour.active, "the window opens first")
 RunTimers()
 ASSERT(NS.Tour.active and CraftRankTour:IsShown(), "the first window open starts the tour")
-ASSERT(titleOf() == "Welcome to CraftRank" and CraftRankTour.counter._text == "Step 1 of 10", "starts at step 1 of 10: " .. CraftRankTour.counter._text)
+ASSERT(titleOf() == "Welcome to CraftRank" and CraftRankTour.counter._text == "Step 1 of 11", "starts at step 1 of 11: " .. CraftRankTour.counter._text)
 ASSERT(glowCount() == 0 and not CraftRankTour.back:IsShown(), "the welcome step is text only and has no Back")
 RunTimers()
 ASSERT(specials() == "CraftRankTour", "only the tour is on the Escape list while it runs: " .. specials())
@@ -1725,7 +1725,7 @@ ASSERT(NS.db.tourDone == false, "not marked done before it ended")
 
 -- every step in order, each with its own title, counter and a target (or text only where there is none)
 local expect = { "Welcome to CraftRank", "Prices", "The crafts list", "Listed and Min listed", "Filters", "Rows", "Shopping list",
-  "Vendor flips", "Leveling", "That is it" }
+  "Vendor flips", "Leveling", "Cooldowns", "That is it" }
 local seen, glows = {}, {}
 local guard = 0
 while NS.Tour.active and guard < 20 do
@@ -1739,7 +1739,7 @@ while NS.Tour.active and guard < 20 do
 end
 ASSERT(table.concat(seen, "|") == table.concat(expect, "|"), "step order: " .. table.concat(seen, "|"))
 ASSERT(glows[1] == 0 and glows[2] == 0, "welcome and prices (auction house closed) are text only at the window")
-ASSERT(glows[3] == 1 and glows[4] == 2 and glows[5] == 1 and glows[6] == 1 and glows[7] == 1 and glows[8] == 1 and glows[9] == 1, "steps with a target highlight it: " .. table.concat(glows, ","))
+ASSERT(glows[3] == 1 and glows[4] == 2 and glows[5] == 1 and glows[6] == 1 and glows[7] == 1 and glows[8] == 1 and glows[9] == 1 and glows[10] == 1, "steps with a target highlight it: " .. table.concat(glows, ","))
 ASSERT(not NS.Tour.active and not CraftRankTour:IsShown() and glowCount() == 0, "Done hides everything")
 ASSERT(NS.db.tourDone == true, "completion is saved")
 RunTimers()
@@ -1772,7 +1772,7 @@ ASSERT(glowCount() >= 1, "the last step points at the ? button")
 
 -- Back
 CraftRankTour.back:Click("LeftButton")
-ASSERT(titleOf() == "Leveling", "Back goes to the previous step")
+ASSERT(titleOf() == "Cooldowns", "Back goes to the previous step")
 for _ = 1, 20 do if CraftRankTour.back:IsShown() then CraftRankTour.back:Click("LeftButton") end end
 ASSERT(titleOf() == "Welcome to CraftRank" and not CraftRankTour.back:IsShown(), "all the way back to step 1")
 
@@ -1843,8 +1843,8 @@ while NS.Tour.active and guard < 20 do
 end
 ASSERT(not table.concat(seen, "|"):find("Shopping list", 1, true), "no craft rows: the shopping list step is not shown")
 ASSERT(not table.concat(seen, "|"):find("Leveling", 1, true), "no Leveling tab to point at: its step is dropped")
-ASSERT(n2 == 9, "the count follows the steps that exist: " .. n2)
-ASSERT(#seen == 8 and seen[#seen] == "That is it", "the tour runs on to the end without them: " .. table.concat(seen, "|"))
+ASSERT(n2 == 10, "the count follows the steps that exist: " .. n2)
+ASSERT(#seen == 9 and seen[#seen] == "That is it", "the tour runs on to the end without them: " .. table.concat(seen, "|"))
 CraftRankFrameTab3:Show()
 NS.db.settings.onlyProfitable = false
 """)
@@ -2803,7 +2803,7 @@ do
   local joined = function(t) local o = {}; for i, l in ipairs(t) do o[i] = plainOf(l) end return table.concat(o, " / ") end
   local two = hoverRaw(3)
   ASSERT(#two == 2, "craft and market: two lines, " .. #two)
-  ASSERT(plainOf(two[1]):find("^CraftRank Craft | cost ") and plainOf(two[2]):find("^Listed 30 | ~7/day$"), "fixed order: craft then market: " .. joined(two))
+  ASSERT(plainOf(two[1]):find("^Craft | cost ") and plainOf(two[2]):find("^Listed 30 | ~7/day$"), "fixed order: craft then market: " .. joined(two))
   for _, l in ipairs(two) do ASSERT(plainOf(l):find("%S"), "no spacer or empty lines") end
   -- a vendor flip outranks the market line; the vendor price line only shows with Shift
   NS.db.vendorItems[3] = { price = 20, vendor = "Jon", zone = "Ironforge", limited = false }
@@ -3073,7 +3073,8 @@ local frame = CraftRankFrame
 ASSERT(FindByText(frame, "Show: Crafts") == nil and FindByText(frame, "Show: Vendor flips") == nil, "the Show button is gone")
 ASSERT(CraftRankFrameTab1 and CraftRankFrameTab2 and CraftRankFrameTab1._text == "Crafts" and CraftRankFrameTab2._text == "Vendor flips", "two tabs")
 ASSERT(CraftRankFrameTab3 and CraftRankFrameTab3._text == "Leveling", "the third tab")
-ASSERT(frame.numTabs == 3 and frame.selectedTab == 1 and not CraftRankFrameTab1:IsEnabled() and CraftRankFrameTab2:IsEnabled(), "Crafts is selected")
+ASSERT(CraftRankFrameTab4 and CraftRankFrameTab4._text == "Cooldowns", "the fourth tab")
+ASSERT(frame.numTabs == 4 and frame.selectedTab == 1 and not CraftRankFrameTab1:IsEnabled() and CraftRankFrameTab2:IsEnabled(), "Crafts is selected")
 local function shownHeaders()
   local o = {}
   for _, b in ipairs(FindAll(function(f) return f.text ~= nil and f.arrow ~= nil and f:IsShown() end, frame)) do o[#o + 1] = b.text:GetText() end
@@ -3604,7 +3605,7 @@ Fire("AUCTION_HOUSE_SHOW"); AuctionHouseFrame:Show(); Advance(1)
 -- the AH tab and its page
 local page, tab = CraftRankAHPage, CraftRankAHTab
 ASSERT(page and tab and not page:IsShown(), "tab and page exist, page hidden")
-ASSERT(tab._text == "CraftRank" and tab:GetParent() == AuctionHouseFrame, "tab says CraftRank and belongs to the AH frame")
+ASSERT(tab._text == "CraftRank" and tab:GetParent() == CraftRankAHTabHolder and CraftRankAHTabHolder:GetParent() == AuctionHouseFrame, "tab says CraftRank and sits under CraftRank's own holder, a child of the AH frame")
 ASSERT(page:GetParent() == AuctionHouseFrame, "page belongs to the AH frame")
 ASSERT(type(AuctionHouseFrame.Tabs) ~= "table", "Blizzard's Tabs table is left alone (no tab added to it)")
 ASSERT(NS.AHTab.Ensure() == true, "Ensure is idempotent")
@@ -3613,7 +3614,6 @@ tab._scripts.OnClick(tab)
 ASSERT(page:IsShown(), "click on the tab shows the page")
 local function pageText(needle) return FindByText(page, needle) end
 ASSERT(pageText("Scan auction house") ~= nil and pageText("Open CraftRank") ~= nil and pageText("No scan yet") ~= nil, "big scan button, open button, no scan yet text")
-ASSERT(pageText("Auctioneer's page-by-page scan is not read") ~= nil, "the page explains that CraftRank needs its own scan")
 AuctionHouseFrame:SetDisplayMode("Buy")
 ASSERT(not page:IsShown(), "a Blizzard tab (SetDisplayMode) hides the page again")
 tab._scripts.OnClick(tab)
@@ -3636,9 +3636,9 @@ REFUSE = false
 scanBtn._scripts.OnClick(scanBtn)
 ASSERT(M.Waiting() and not scanBtn:IsEnabled() and scanBtn._text:find("Waiting", 1, true), "waiting: button disabled and says so: " .. scanBtn._text)
 Advance(5)
-ASSERT(pageText("Waiting for the auction house... ") ~= nil, "waiting seconds on the page")
+ASSERT(pageText("Waiting for the AH... ") ~= nil, "waiting seconds on the page")
 Advance(M.TIMEOUT)
-ASSERT(not M.Waiting() and M.Notice():find("No answer", 1, true) and M.Notice():find("30 seconds", 1, true) and not M.Notice():find("15", 1, true), "timeout notice, neutral wording: " .. M.Notice())
+ASSERT(not M.Waiting() and M.Notice():find("No answer", 1, true) and not M.Notice():find("15", 1, true), "timeout notice, neutral wording: " .. M.Notice())
 ASSERT(scanBtn:IsEnabled() and scanBtn._text == "Scan auction house", "button usable again")
 
 -- the scan: Coarse Thread listed (with an outlier and a bid-only listing), Weak Flux, an item nobody tracks
@@ -3671,7 +3671,7 @@ local snap = M.Data().snaps[1]
 ASSERT(snap.items[159] == nil and snap.items[99999] == nil and snap.items[2320] ~= nil, "snapshots only hold items that were listed")
 local st = M.Stats()
 ASSERT(st.items == 2 and st.tracked > 2000 and st.priced == 2, "stats: " .. st.items .. " listed, " .. st.tracked .. " tracked, " .. st.priced .. " priced")
-ASSERT(pageText("Last scan: ") ~= nil and pageText("2 of") ~= nil, "the page shows the last scan and the counts")
+ASSERT(pageText("Last scan ") ~= nil and pageText("2 items listed") ~= nil, "the page shows the last scan and the counts")
 
 -- ---- history and smoothing
 local function scanAt(t, listing) REPL = listing; SERVERTIME = t; scanBtn._scripts.OnClick(scanBtn); Fire("REPLICATE_ITEM_LIST_UPDATE"); Advance(3); Advance(5) end
@@ -3779,8 +3779,8 @@ local page, tab = CraftRankAHPage, CraftRankAHTab
 local cb = CraftRankAHAutoScan
 ASSERT(page and tab and cb, "AH tab with the auto-scan checkbox")
 tab._scripts.OnClick(tab)
-ASSERT(FindByText(page, "Scan automatically when the AH opens") ~= nil and cb:GetChecked(), "the checkbox is there and on by default")
-local optBox = FindByText(CraftRankOptionsFrame, "Scan automatically when the AH opens")
+ASSERT(FindByText(page, "Auto-scan when the AH opens") ~= nil and cb:GetChecked(), "the checkbox is there and on by default")
+local optBox = FindByText(CraftRankOptionsFrame, "Auto-scan when the AH opens")
 ASSERT(optBox ~= nil, "the options page mirrors it")
 
 -- ---- 1: first opening: nothing happens at once, the scan starts about a second later
@@ -3805,13 +3805,13 @@ closeAH()
 SERVERTIME = T0 + 360
 openAH(); Advance(1.2)
 ASSERT(REPLCALLS == 1, "gap under 15 minutes: no scan")
-ASSERT(M.AutoStatus() == "Last scan 6 min ago, next auto-scan in 9 min.", "reason: " .. tostring(M.AutoStatus()))
+ASSERT(M.AutoStatus() == "Next auto-scan in 9 min.", "reason: " .. tostring(M.AutoStatus()))
 tab._scripts.OnClick(tab)
-ASSERT(FindByText(page, "Last scan 6 min ago, next auto-scan in 9 min.") ~= nil, "the AH tab page shows the reason")
+ASSERT(FindByText(page, "Next auto-scan in 9 min.") ~= nil, "the AH tab page shows the reason")
 TIPLINES = {}; cb._scripts.OnEnter(cb)
-ASSERT(table.concat(TIPLINES, "\n"):find("next auto-scan in 9 min", 1, true), "and so does the checkbox tooltip")
+ASSERT(table.concat(TIPLINES, "\n"):find("Next auto-scan in 9 min", 1, true), "and so does the checkbox tooltip")
 SERVERTIME = T0 + 600
-ASSERT(M.AutoStatus() == "Last scan 10 min ago, next auto-scan in 5 min.", "the countdown follows the clock: " .. M.AutoStatus())
+ASSERT(M.AutoStatus() == "Next auto-scan in 5 min.", "the countdown follows the clock: " .. M.AutoStatus())
 
 -- ---- 3: the gap is over
 closeAH()
@@ -3829,7 +3829,7 @@ openAH(); Advance(0.1)
 ASSERT(M.RequestScan() == true and M.Waiting(), "a scan is waiting for the list")
 Advance(1.2)
 ASSERT(REPLCALLS == 3, "no second request while a scan runs")
-ASSERT(M.AutoStatus():find("already running", 1, true), "reason: running: " .. tostring(M.AutoStatus()))
+ASSERT(M.AutoStatus():find("a scan is running", 1, true), "reason: running: " .. tostring(M.AutoStatus()))
 finishScan()
 closeAH()
 
@@ -3870,7 +3870,7 @@ openAH(); AuctionHouseFrame:Show(); tab._scripts.OnClick(tab)
 cb:SetChecked(false); cb:Click("LeftButton") -- the client flips the box before OnClick
 ASSERT(s.autoScan == false, "the checkbox turns it off")
 ASSERT(optBox:GetParent() ~= nil and (FindAll(function(f) return f.key == "autoScan" end, CraftRankOptionsFrame)[1]:GetChecked() == false), "options page follows")
-ASSERT(FindByText(page, "Auto-scan is off.") ~= nil, "page says it is off")
+ASSERT(FindByText(page, "Auto-scan off.") ~= nil, "page says it is off")
 Advance(2)
 ASSERT(REPLCALLS == calls + 1, "off: no scan when opening")
 closeAH()
@@ -3890,7 +3890,7 @@ local keepAPI = C_AuctionHouse.ReplicateItems
 C_AuctionHouse.ReplicateItems = nil
 SERVERTIME = T0 + 40 * 3600
 openAH(); Advance(1.2)
-ASSERT(M.AutoStatus():find("no full auction scan", 1, true), "no API: says so: " .. tostring(M.AutoStatus()))
+ASSERT(M.AutoStatus():find("not possible", 1, true), "no API: says so: " .. tostring(M.AutoStatus()))
 closeAH()
 C_AuctionHouse.ReplicateItems = keepAPI
 print("ok: auto-scan gating")
@@ -4042,22 +4042,23 @@ function Advance(sec)
   end
   NOW = target
 end
-Fire("ADDON_LOADED", "CraftRank")
--- the window as Blizzard builds it: three tabs in a row under the frame, each 15 px into the one before
+if not AHT_LATE then Fire("ADDON_LOADED", "CraftRank") end -- (AHT_LATE: the window was there before CraftRank loaded)
+-- the window as Forever (Camelot, Mainline family) builds it: AuctionHouseFrameDisplayModeTabTemplate buttons with
+-- parentArray="Tabs", three tabs in a row under the frame, each 15 px into the one before; OnLoad: PanelTemplates_SetNumTabs
 AuctionHouseFrame = CreateFrame("Frame", "AuctionHouseFrame", UIParent)
 AuctionHouseFrame:SetRect(300, 300, 800, 538)
 function AuctionHouseFrame:SetDisplayMode(mode) self.displayMode = mode end
-local function tabButton(name, w, after, parent)
-  local b = CreateFrame("Button", name, parent or AuctionHouseFrame, "CharacterFrameTabButtonTemplate")
-  b:SetSize(w, 32)
-  b:SetText(name)
+local function tabButton(name, w, after, parent, text)
+  local b = CreateFrame("Button", name, parent or AuctionHouseFrame, "AuctionHouseFrameDisplayModeTabTemplate")
+  b:SetText(text or name:gsub("^AuctionHouseFrame", ""):gsub("Tab$", ""))
+  if w then b:SetSize(w, 32) end
   if after then b:SetPoint("LEFT", after, "RIGHT", -15, 0) else b:SetPoint("BOTTOMLEFT", AuctionHouseFrame, "BOTTOMLEFT", 20, -28) end
   return b
 end
-AuctionHouseFrame.BuyTab = tabButton("AuctionHouseFrameBuyTab", 90)
-AuctionHouseFrame.SellTab = tabButton("AuctionHouseFrameSellTab", 90, AuctionHouseFrame.BuyTab)
-AuctionHouseFrame.AuctionsTab = tabButton("AuctionHouseFrameAuctionsTab", 110, AuctionHouseFrame.SellTab)
-AuctionHouseFrame.Tabs = { AuctionHouseFrame.BuyTab, AuctionHouseFrame.SellTab, AuctionHouseFrame.AuctionsTab }
+AuctionHouseFrame.BuyTab = tabButton("AuctionHouseFrameBuyTab", nil)
+AuctionHouseFrame.SellTab = tabButton("AuctionHouseFrameSellTab", nil, AuctionHouseFrame.BuyTab)
+AuctionHouseFrame.AuctionsTab = tabButton("AuctionHouseFrameAuctionsTab", nil, AuctionHouseFrame.SellTab)
+PanelTemplates_SetNumTabs(AuctionHouseFrame, #AuctionHouseFrame.Tabs)
 -- an addon's own controls inside the window are no tabs
 local filter = CreateFrame("Button", "SomeFilterButton", AuctionHouseFrame)
 filter:SetSize(120, 22); filter:SetPoint("TOPLEFT", AuctionHouseFrame, "TOPLEFT", 40, -40)
@@ -4066,11 +4067,28 @@ local sub = CreateFrame("Frame", "AuctionHouseFrameAuctionsFrame", AuctionHouseF
 local subTab = CreateFrame("Button", "AuctionHouseFrameAuctionsFrameAuctionsTab", sub); subTab:SetSize(100, 32)
 subTab:SetPoint("TOPLEFT", AuctionHouseFrame, "TOPLEFT", 60, -60)
 function openAH() Fire("AUCTION_HOUSE_SHOW"); AuctionHouseFrame:Show() end
+-- an Auctionator of the old kind: tabs are direct children of the window, each anchored to the one before
 function addAuctionator(first)
   local a = tabButton("AuctionatorTabs_Shopping", 100, first or AuctionHouseFrame.AuctionsTab)
   local b = tabButton("AuctionatorTabs_Selling", 90, a)
   local c = tabButton("AuctionatorTabs_Cancelling", 110, b)
   return a, b, c
+end
+-- LibAHTab (github.com/Auctionator/LibAHTab, the library Auctionator's authors wrote for the AH tabs of 10.0 and newer, with a
+-- Camelot branch): an own root frame, a child of the window, anchored TOPLEFT to TOPRIGHT of the last Blizzard tab; the tabs are
+-- children of that root (so GetChildren of the window does not list them), 3 px apart.
+function addLibAHTab(...)
+  local root = CreateFrame("Frame", nil, AuctionHouseFrame)
+  root:SetSize(10, 10)
+  root:SetPoint("TOPLEFT", AuctionHouseFrame.Tabs[#AuctionHouseFrame.Tabs], "TOPRIGHT")
+  local tabs = {}
+  for i, id in ipairs({ ... }) do
+    local t = CreateFrame("Button", "LibAHFrame-1.0-" .. id, root, "AuctionHouseFrameDisplayModeTabTemplate")
+    t:SetText(id)
+    if i == 1 then t:SetPoint("TOPLEFT", root, "TOPLEFT", 3, 0) else t:SetPoint("TOPLEFT", tabs[i - 1], "TOPRIGHT", 3, 0) end
+    tabs[i] = t
+  end
+  return root, tabs
 end
 """
 
@@ -4153,6 +4171,218 @@ local all = table.concat(PRINTS, "\n", before + 1)
 ASSERT(all:find("AH tab position", 1, true), "selftest has the AH tab position line: " .. all:sub(1, 300))
 """)
 print("ok: AH tab next to other addons' tabs")
+
+# ---- the AH tab can always be seen: the cause of 0.18 to 0.21 (LibAHTab's tabs under their own root frame were never
+# measured, ours sat in the same slot as Auctionator's first tab), the template check, the fallback and the diagnosis
+L28 = mockenv.load()
+L28.execute(AHT_SETUP + r"""
+print("=== AH tab: visible, with and without Auctionator (LibAHTab) tabs")
+local function printed(fn) local b = #PRINTS; fn(); return table.concat(PRINTS, "\n", b + 1) end
+local ahf = AuctionHouseFrame
+-- every property that decides visibility
+local function visible(mine, label)
+  ASSERT(mine and mine:IsShown() and mine:IsVisible(), label .. ": shown and visible")
+  ASSERT(mine:GetWidth() >= 20 and mine:GetHeight() >= 10, label .. ": nonzero size " .. tostring(mine:GetWidth()) .. "x" .. tostring(mine:GetHeight()))
+  ASSERT(mine:GetEffectiveAlpha() > 0.5, label .. ": opaque")
+  local l, r, t, b = mine:GetLeft(), mine:GetRight(), mine:GetTop(), mine:GetBottom()
+  ASSERT(l >= ahf:GetLeft() and r <= ahf:GetRight(), label .. ": inside the window's width " .. l .. ".." .. r)
+  ASSERT(t <= ahf:GetBottom() + 16 and b >= ahf:GetBottom() - 40, label .. ": in the tab row under the window, y " .. b .. ".." .. t)
+  ASSERT(mine:GetFrameLevel() >= ahf:GetFrameLevel() + 1, label .. ": above the window's own level")
+  ASSERT(mine:GetFrameStrata() == ahf:GetFrameStrata(), label .. ": the window's strata")
+end
+local function noOverlap(mine, list, label)
+  for _, o in ipairs(list) do
+    local across = math.min(mine:GetRight(), o:GetRight()) - math.max(mine:GetLeft(), o:GetLeft())
+    ASSERT(across <= 20, label .. ": no overlap with " .. o:GetName() .. " (" .. across .. " px)")
+  end
+end
+local blizz = { ahf.BuyTab, ahf.SellTab, ahf.AuctionsTab }
+-- (1) without any other addon
+openAH(); Advance(0)
+local mine = NS.AHTab.Tab()
+ASSERT(mine == CraftRankAHTab and NS.AHTab.Status() == "tab", "alone: a tab, not the fallback")
+visible(mine, "alone")
+noOverlap(mine, blizz, "alone")
+ASSERT(mine:GetParent() == CraftRankAHTabHolder and CraftRankAHTabHolder:GetParent() == ahf, "alone: under CraftRank's own holder, a child of the window")
+local inTabs = false
+for _, t in ipairs(ahf.Tabs) do if t == mine then inTabs = true end end
+ASSERT(not inTabs and #ahf.Tabs == 3 and ahf.numTabs == 3, "alone: Blizzard's Tabs and numTabs are untouched (taint)")
+ASSERT(NS.AHTab.Template() == "AuctionHouseFrameTabTemplate", "alone: made from Blizzard's own AH tab template: " .. tostring(NS.AHTab.Template()))
+-- (2) LibAHTab (Auctionator) builds its tabs after ours: its root frame sits behind Blizzard's last tab, our tab is in that slot
+local root, lib = addLibAHTab("Shopping", "Selling", "Cancelling")
+ASSERT(mine:GetLeft() < lib[1]:GetRight() - 20, "setup: our tab and LibAHTab's first tab collide before we look again")
+Advance(0.6)
+local rel = select(2, mine:GetPoint(1))
+ASSERT(rel == lib[3], "after a moment our tab sits behind LibAHTab's last tab: " .. tostring(rel and rel:GetName()))
+ASSERT(NS.AHTab.Status() == "tab" and NS.AHTab.Tab() == mine, "still the tab")
+visible(mine, "with LibAHTab")
+noOverlap(mine, lib, "with LibAHTab")
+noOverlap(mine, blizz, "with LibAHTab")
+ASSERT(mine:GetLeft() - lib[3]:GetRight() >= 0 and mine:GetLeft() - lib[3]:GetRight() <= 10, "3 px behind it, like LibAHTab's own tabs")
+local lines, status, text = NS.AHTab.Diagnose()
+local joined = table.concat(lines, "\n")
+ASSERT(status == "PASS" and text:find("LibAHFrame-1.0-Cancelling", 1, true), "diagnosis names the tab we sit behind: " .. text)
+ASSERT(joined:find("other addon tab LibAHFrame-1.0-Shopping", 1, true), "diagnosis lists LibAHTab's tabs: " .. joined)
+-- the old look (tabs as direct children of the window) still works next to it
+-- (3) the page opens and closes from the tab like before
+mine._scripts.OnClick(mine)
+ASSERT(CraftRankAHPage:IsShown(), "the click opens the page")
+ahf:SetDisplayMode("Buy")
+ASSERT(not CraftRankAHPage:IsShown(), "a Blizzard tab closes it")
+-- (4) the diagnosis prints the properties of the tab
+local out = printed(function() SlashCmdList.CRAFTRANK("ahtab") end)
+ASSERT(out:find("CraftRank tab CraftRankAHTab: parent CraftRankAHTabHolder, shown and visible, alpha 1.00, size 94x32, level ", 1, true), "/crank ahtab: name, parent, shown, alpha, size, level: " .. out)
+ASSERT(out:find("listed in AuctionHouseFrame.Tabs: no", 1, true), "/crank ahtab: Tabs entry: " .. out)
+ASSERT(out:find("anchored to LibAHFrame-1.0-Cancelling", 1, true) and out:find("x %d+..%d+, y %d+..%d+") , "/crank ahtab: position and anchor")
+ASSERT(out:find("tab made from: AuctionHouseFrameTabTemplate", 1, true), "/crank ahtab: the template")
+-- selftest line
+local before = #PRINTS
+SlashCmdList.CRAFTRANK("selftest")
+local all = table.concat(PRINTS, "\n", before + 1)
+ASSERT(all:find("AH tab: CraftRank tab CraftRankAHTab: parent CraftRankAHTabHolder", 1, true) and all:find("size 94x32", 1, true), "selftest has the tab line: " .. all:sub(1, 200))
+-- (5) a tab that is there but cannot be seen is not accepted: the plain button takes over
+ahf:Hide(); ahf:Show(); Advance(0)
+mine:SetAlpha(0)
+NS.AHTab.Place("test")
+ASSERT(NS.AHTab.Status() == "button" and CraftRankAHButton:IsShown() and not mine:IsShown(), "a transparent tab gives the button")
+ASSERT(select(2, NS.AHTab.Status()):find("transparent", 1, true), "the reason says transparent")
+mine:SetAlpha(1); NS.AHTab.Place("test")
+ASSERT(NS.AHTab.Status() == "tab" and mine:IsShown() and not CraftRankAHButton:IsShown(), "visible again: back to the tab")
+mine:SetWidth(4)
+NS.AHTab.Place("test")
+ASSERT(NS.AHTab.Status() == "button" and select(2, NS.AHTab.Status()):find("4x32", 1, true), "a zero-size tab gives the button: " .. tostring(select(2, NS.AHTab.Status())))
+-- the plain button is under the tab row, never under another tab
+local fb = CraftRankAHButton
+ASSERT(fb:GetTop() <= ahf:GetBottom() - 28 and fb:GetLeft() >= ahf:GetLeft() and fb:GetRight() <= ahf:GetRight(), "the button sits below the tab row, inside the window's width")
+""")
+print("\n".join(L28.eval("PRINTS").values()))
+
+# the window was loaded before CraftRank (another addon asked for Blizzard_AuctionHouseUI): no ADDON_LOADED reaches us, no AUCTION_HOUSE_SHOW yet
+L29 = mockenv.load()
+L29.execute("AHT_LATE = true\n" + AHT_SETUP + r"""
+print("=== AH tab: the window existed before CraftRank loaded")
+ASSERT(CraftRankAHTab == nil, "setup: nothing yet")
+Fire("ADDON_LOADED", "CraftRank"); Fire("PLAYER_LOGIN"); Advance(1)
+local mine = NS.AHTab.Tab()
+ASSERT(mine == CraftRankAHTab and CraftRankAHPage, "created at login although Blizzard_AuctionHouseUI was loaded before us")
+ASSERT(NS.AHTab.Status() == "tab" and mine:GetParent() == CraftRankAHTabHolder, "placed as a tab")
+openAH(); Advance(3)
+ASSERT(NS.AHTab.Tab() == mine and mine:IsVisible(), "and still there when the window opens")
+local root, lib = addLibAHTab("Shopping")
+AuctionHouseFrame:Hide(); AuctionHouseFrame:Show(); Advance(0.1)
+ASSERT(select(2, mine:GetPoint(1)) == lib[1], "next to LibAHTab after the window is shown again")
+""")
+print("ok: AH tab created when the AH UI was loaded before CraftRank")
+
+# AUCTION_HOUSE_SHOW arrives before AuctionHouseFrame exists: tried again, and said once when it never appears
+L30 = mockenv.load()
+L30.execute(r"""
+CRAFTRANK_RAISE = true
+local TQ, NOW = {}, 0
+C_Timer.After = function(d, fn) TQ[#TQ + 1] = { t = NOW + d, fn = fn } end
+function Advance(sec)
+  local target = NOW + sec
+  while true do
+    local bi
+    for i, e in ipairs(TQ) do if e.t <= target and (not bi or e.t < TQ[bi].t) then bi = i end end
+    if not bi then break end
+    local e = table.remove(TQ, bi); NOW = math.max(NOW, e.t); e.fn()
+  end
+  NOW = target
+end
+Fire("ADDON_LOADED", "CraftRank")
+print("=== AH tab: window missing at AUCTION_HOUSE_SHOW")
+Fire("AUCTION_HOUSE_SHOW"); Advance(1)
+ASSERT(CraftRankAHTab == nil, "no window yet, nothing built")
+AuctionHouseFrame = CreateFrame("Frame", "AuctionHouseFrame", UIParent)
+AuctionHouseFrame:SetRect(300, 300, 800, 538)
+AuctionHouseFrame.BuyTab = CreateFrame("Button", "AuctionHouseFrameBuyTab", AuctionHouseFrame, "AuctionHouseFrameDisplayModeTabTemplate")
+AuctionHouseFrame.BuyTab:SetText("Buy"); AuctionHouseFrame.BuyTab:SetPoint("BOTTOMLEFT", AuctionHouseFrame, "BOTTOMLEFT", 20, -28)
+function AuctionHouseFrame:SetDisplayMode() end
+AuctionHouseFrame:Show(); Advance(3)
+ASSERT(CraftRankAHTab and NS.AHTab.Status() == "tab", "found on a later try (0.5 s, 2 s, 5 s)")
+""")
+print("ok: AH tab tried again until the window exists")
+
+L31 = mockenv.load()
+L31.execute(r"""
+CRAFTRANK_RAISE = true
+local TQ, NOW = {}, 0
+C_Timer.After = function(d, fn) TQ[#TQ + 1] = { t = NOW + d, fn = fn } end
+function Advance(sec)
+  local target = NOW + sec
+  while true do
+    local bi
+    for i, e in ipairs(TQ) do if e.t <= target and (not bi or e.t < TQ[bi].t) then bi = i end end
+    if not bi then break end
+    local e = table.remove(TQ, bi); NOW = math.max(NOW, e.t); e.fn()
+  end
+  NOW = target
+end
+Fire("ADDON_LOADED", "CraftRank")
+print("=== AH tab: the window never exists although the AH is open")
+local b = #PRINTS
+Fire("AUCTION_HOUSE_SHOW"); Advance(10)
+local said = table.concat(PRINTS, "\n", b + 1)
+ASSERT(said:find("AuctionHouseFrame does not exist", 1, true), "said in chat once: " .. said)
+local _, n = said:gsub("AuctionHouseFrame does not exist", "")
+ASSERT(n == 1, "only once")
+local found = false
+for _, e in ipairs(NS.db.errors) do if e.label == "auction house tab" and e.msg:find("AuctionHouseFrame does not exist", 1, true) then found = true end end
+ASSERT(found, "stored in CraftRankDB.errors")
+""")
+print("ok: a window that never appears is reported")
+
+# the tab template is missing in this client: the plain button, and the reason in chat and in the error list
+for missing, label in (
+    ("{ AuctionHouseFrameTabTemplate = true, AuctionHouseFrameDisplayModeTabTemplate = true, PanelTabButtonTemplate = true }", "none of the templates"),
+    ("{ AuctionHouseFrameTabTemplate = true }", "the first template"),
+):
+    L32 = mockenv.load()
+    L32.execute(AHT_SETUP.replace('Fire("ADDON_LOADED", "CraftRank")', 'Fire("ADDON_LOADED", "CraftRank"); MISSING_AFTER_SETUP = nil', 1) + r"""
+print("=== AH tab: missing templates (%s)")
+MISSING_TEMPLATES = %s
+local function printed(fn) local b = #PRINTS; fn(); return table.concat(PRINTS, "\n", b + 1) end
+local said = printed(function() openAH(); Advance(3) end)
+local mine = NS.AHTab.Tab()
+ASSERT(mine and mine:IsVisible(), "something clickable is visible")
+if MISSING_TEMPLATES.PanelTabButtonTemplate then
+  ASSERT(mine == CraftRankAHTab and mine:GetObjectType() == "Button" and not mine.panelTab and NS.AHTab.PanelTab() == nil, "the plain button is used")
+  ASSERT(NS.AHTab.Status() == "button" and select(2, NS.AHTab.Status()):find("no tab could be created", 1, true), "status says why")
+  ASSERT(said:find("The CraftRank tab on the auction house has a problem: no tab could be created", 1, true), "one chat line names the reason: " .. said)
+  ASSERT(said:find("AuctionHouseFrameTabTemplate is not known to the client", 1, true) and said:find("PanelTabButtonTemplate is not known", 1, true), "it names the templates that failed: " .. said)
+  local _, n = said:gsub("has a problem", "")
+  ASSERT(n == 1, "only once, not once per placement")
+  local found
+  for _, e in ipairs(NS.db.errors) do if e.label == "auction house tab" and e.msg:find("no tab could be created", 1, true) then found = e end end
+  ASSERT(found, "stored in CraftRankDB.errors")
+  ASSERT(NS.AHTab.Template() == nil, "no template in use")
+  mine._scripts.OnClick(mine)
+  ASSERT(CraftRankAHPage:IsShown(), "the plain button opens the page")
+  local out = printed(function() SlashCmdList.CRAFTRANK("ahtab") end)
+  ASSERT(out:find("tab made from: nothing (failed: AuctionHouseFrameTabTemplate is not known", 1, true) and out:find("problem: no tab could be created", 1, true), "/crank ahtab: " .. out)
+  ASSERT(out:find("CraftRank button CraftRankAHTab: parent AuctionHouseFrame, shown and visible", 1, true), "/crank ahtab: the button's properties: " .. out)
+else
+  ASSERT(NS.AHTab.Template() == "AuctionHouseFrameDisplayModeTabTemplate" and NS.AHTab.Status() == "tab", "the next template is used")
+  ASSERT(not said:find("has a problem", 1, true), "nothing to report when a template works")
+end
+""" % (label, missing))
+    print("\n".join(L32.eval("PRINTS").values()))
+print("ok: missing tab templates give the plain button, with the reason")
+
+# the page is built even when one of its widgets cannot be (the auto-scan box)
+L33 = mockenv.load()
+L33.execute(AHT_SETUP + r"""
+MISSING_TEMPLATES = { UICheckButtonTemplate = true }
+openAH(); Advance(3)
+ASSERT(CraftRankAHPage and CraftRankAHScanButton and NS.AHTab.Status() == "tab", "the page and the tab exist without the checkbox")
+local found
+for _, e in ipairs(NS.db.errors) do if e.label:find("auto-scan box", 1, true) then found = e end end
+ASSERT(found, "the missing box is in the error list")
+NS.AHTabUpdate()
+""")
+print("ok: a missing checkbox template does not take the tab away")
+
 
 # ---- R5.1 bug hunt: old saved variables and an empty one, every slash command, event and script once
 RUN_EVERYTHING = r"""
@@ -5784,6 +6014,331 @@ MenuEntry("Wowhead link").cb()
 ASSERT(CraftRankURLFrame and CraftRankURLFrame:IsShown(), "the link opens its popup")
 """)
 print("\n".join(L31.eval("PRINTS").values()))
+
+# ---- 0.22.0 Cooldowns: data, profit per day, ready state (spell, item, alts), shared Transmute group, the tab
+print("=== cooldowns")
+L32 = mockenv.load()
+L32.execute(r"""
+Fire("ADDON_LOADED", "CraftRank")
+Fire("PLAYER_LOGIN"); RunTimers()
+CRAFTRANK_RAISE = true
+local DB = NS.cooldownDB
+local C = NS.Cooldowns
+
+-- the data: every entry is sane, the known money makers are in it with the right skill and length
+local n, groupsSeen = 0, {}
+for spell, a in pairs(DB.entries) do
+  n = n + 1
+  ASSERT(type(a[1]) == "string" and DB.groups[a[1]] and DB.groups[a[1]][2] == a[2], "entry " .. spell .. " belongs to a group of its profession")
+  ASSERT(a[4] >= 20 * 3600, "entry " .. spell .. " is a daily cooldown or longer")
+  ASSERT(type(a[8]) == "string" and #a[8] > 0 and type(a[9]) == "table" and #a[9] >= 2 and #a[9] % 2 == 0, "entry " .. spell .. " has a name and input pairs")
+  for i = 2, #a[9], 2 do ASSERT(a[9][i] >= 1, "entry " .. spell .. " input counts are positive") end
+  ASSERT(a[6] > 0 and a[7] >= 1 and a[3] >= 0 and a[3] <= 300, "entry " .. spell .. " makes an item at a skill 0..300")
+  groupsSeen[a[1]] = (groupsSeen[a[1]] or 0) + 1
+end
+ASSERT(n >= 12, "at least the Transmutes, Mooncloth and the Salt Shaker: " .. n)
+local function entry(spell) return DB.entries[spell] end
+ASSERT(entry(17187)[1] == "transmute" and entry(17187)[3] == 275 and entry(17187)[4] == 2 * 86400 and entry(17187)[2] == 171, "Transmute: Arcanite, Alchemy 275, 2 days")
+ASSERT(entry(11479)[4] == 86400 and entry(11480)[4] == 2 * 86400 and entry(17560)[1] == "transmute" and entry(17566)[1] == "transmute", "Iron to Gold 1 day, Mithril 2 days, the elemental ones in the same group")
+ASSERT(groupsSeen.transmute == 11, "all eleven Transmutes share one group: " .. tostring(groupsSeen.transmute))
+ASSERT(entry(18560)[1] == "mooncloth" and entry(18560)[2] == 197 and entry(18560)[3] == 250 and entry(18560)[4] == 4 * 86400 and entry(18560)[11] == "Moonwell", "Mooncloth: Tailoring 250, 4 days, needs a Moonwell")
+ASSERT(entry(19566)[1] == "saltshaker" and entry(19566)[2] == 165 and entry(19566)[3] == 250 and entry(19566)[4] == 3 * 86400 and entry(19566)[5] == 15846, "Salt Shaker item: Leatherworking 250, 3 days")
+ASSERT(entry(19566)[9][1] == 8150 and entry(19566)[6] == 15409, "Deeprock Salt into Refined Deeprock Salt")
+ASSERT(NS.RecipeItem(17187, nil) == 12958 and NS.RecipeItem(18560, nil) == 14526, "the recipe item of a Transmute (not in the bundled recipes) and of Mooncloth")
+
+-- prices
+local P = { [3575] = 200, [3577] = 1500, [3860] = 400, [6037] = 3200, [12359] = 700, [12363] = 20000, [12360] = 30000,
+  [7082] = 500, [7078] = 2000, [14256] = 3000, [14342] = 12000, [8150] = 100, [15409] = 9000 }
+for id, v in pairs(P) do AH[id] = v end
+local function round(x) return math.floor(x + 0.5) end
+
+-- characters: me (Alchemy 300, knows Arcanite and Iron to Gold), Bob (Alchemy 230, knows Iron to Gold), Cat (Leatherworking 255 with
+-- the shaker, Tailoring 255 without the recipe), Dan (Alchemy 200, nothing learned)
+PROFS = { { name = "Alchemy", line = 171, rank = 300, max = 300 } }
+GetProfessions = function() return 1 end
+GetProfessionInfo = function(i) local p = PROFS[i]; return p.name, 1, p.rank, p.max, 0, 0, p.line end
+SPELLS = { [17187] = true, [11479] = true }
+C_SpellBook = { IsSpellKnown = function(id) return SPELLS[id] == true end }
+SPELLCD = {}
+C_Spell = { GetSpellCooldown = function(id) local c = SPELLCD[id]; if c then return c end return { startTime = 0, duration = 0, isEnabled = true } end }
+ITEMCD = {}
+C_Container = { GetItemCooldown = function(id) local c = ITEMCD[id]; if c then return c[1], c[2], 1 end return 0, 0, 1 end }
+TIME = 1000; SERVERTIME = 5000000
+NS.RefreshProfessions(); RunTimers()
+NS.db.chars["Bob-Realm"] = { recipes = {}, professions = { { line = 171, name = "Alchemy", rank = 230, max = 300 } }, cdKnown = { [11479] = true } }
+NS.db.chars["Cat-Realm"] = { recipes = {}, professions = { { line = 165, name = "Leatherworking", rank = 255, max = 300 }, { line = 197, name = "Tailoring", rank = 255, max = 300 } },
+  cdTools = { [15846] = true }, cdReady = { saltshaker = SERVERTIME + 3600 } }
+NS.db.chars["Dan-Realm"] = { recipes = {}, professions = { { line = 171, name = "Alchemy", rank = 200, max = 300 } } }
+NS.db.chars["Far-Other"] = { recipes = {}, professions = { { line = 171, name = "Alchemy", rank = 300, max = 300 } }, cdKnown = { [17187] = true } }
+NS.db.settings.includeUnlearned = false; NS.db.settings.unlearnedAll = false
+
+-- live read of this character: nothing running yet, both known recipes ready
+NS.Prices.ClearCache()
+local st = C.Compute()
+local function find(rows, who, group) for _, r in ipairs(rows) do if (r.who == who or r.charKey == who) and r.group.id == group then return r end end end
+local me = find(st.rows, "Jon", "transmute")
+ASSERT(me and me.whoKind == "char" and me.mine and me.entry.spell == 17187, "my row: the best Transmute I know is Arcanite, not Iron to Gold")
+ASSERT(NS.db.chars["Jon-Realm"].cdKnown[17187] and NS.db.chars["Jon-Realm"].cdReady.transmute == 0, "the live read stored the known spell and 'ready now'")
+ASSERT(me.ready == "ready", "ready now")
+
+-- profit per use and per day: output after the AH cut minus the inputs, divided by the days
+local profit = 30000 * 0.95 - (700 + 20000)
+ASSERT(me.profit and math.abs(me.profit - profit) < 1, "Arcanite profit per use " .. tostring(me.profit) .. " vs " .. profit)
+ASSERT(math.abs(me.perDay - profit / 2) < 1 and me.days == 2, "profit per day = profit / 2 days")
+local bob = find(st.rows, "Bob", "transmute")
+ASSERT(bob and bob.entry.spell == 11479 and bob.whoKind == "char" and not bob.mine and math.abs(bob.perDay - (1500 * 0.95 - 200)) < 1, "an alt's row: Iron to Gold, 1 day")
+ASSERT(find(st.rows, "Far-Other", "transmute") == nil and find(st.rows, "Far", "transmute") == nil, "a character of another realm is not pooled")
+-- the shared group: one row per character, not one per Transmute
+local nTrans = 0
+for _, r in ipairs(st.rows) do if r.group.id == "transmute" and r.whoKind == "char" then nTrans = nTrans + 1 end end
+ASSERT(nTrans == 2, "one Transmute row per character that can use one: " .. nTrans)
+-- Dan has Alchemy 200 and nothing learned: nobody else is added for him, the 'needs' row is only for groups nobody can use
+ASSERT(find(st.rows, "Dan-Realm", "transmute") == nil, "no row for a character who cannot use any")
+
+-- Mooncloth: Cat has the skill but not the recipe -> 'learn' with the profit it would make; nobody else has Tailoring
+local moon = nil
+for _, r in ipairs(st.rows) do if r.group.id == "mooncloth" then moon = r end end
+ASSERT(moon and moon.whoKind == "learn" and moon.who == "learn" and moon.holder == "Cat-Realm", "Mooncloth: Cat could learn it")
+ASSERT(math.abs(moon.profit - (12000 * 0.95 - 6000)) < 1 and math.abs(moon.perDay - moon.profit / 4) < 1, "Mooncloth profit per day over 4 days")
+-- Salt Shaker: Cat has it and Leatherworking 255, ready in an hour (saved alt data, absolute time)
+local salt = nil
+for _, r in ipairs(st.rows) do if r.group.id == "saltshaker" then salt = r end end
+ASSERT(salt and salt.whoKind == "char" and salt.who == "Cat" and salt.ready == "wait" and math.abs(salt.left - 3600) < 2, "the Salt Shaker row of an alt waits an hour")
+ASSERT(math.abs(salt.perDay - (15409 and (9000 * 0.95 - 100) / 3)) < 1, "Salt Shaker profit per day over 3 days")
+SERVERTIME = SERVERTIME + 3601
+st = C.Compute()
+salt = nil
+for _, r in ipairs(st.rows) do if r.group.id == "saltshaker" then salt = r end end
+ASSERT(salt.ready == "ready", "the alt's timer ran out while it was logged out: ready")
+
+-- order: profit per day, best first
+local order = {}
+for _, r in ipairs(st.rows) do order[#order + 1] = r.group.id .. ":" .. r.who end
+ASSERT(order[1] == "transmute:Jon" and order[#order] == "transmute:Bob", "ranked by profit per day: " .. table.concat(order, ", "))
+
+-- ready state of a running spell cooldown (recipe) and of the item (the shaker is mine now)
+SPELLCD[17187] = { startTime = 900, duration = 172800, isEnabled = true }
+st = C.Compute()
+me = find(st.rows, "Jon", "transmute")
+ASSERT(me.ready == "wait" and math.abs(me.left - 172700) < 2, "a running Transmute: ready in 2 days minus the 100 s gone: " .. tostring(me.left))
+ASSERT(me.entry.spell == 17187 and NS.db.chars["Jon-Realm"].cdReady.transmute == SERVERTIME + 172700, "the end time is saved as a server time")
+TIME = 1000 + 172700; SERVERTIME = SERVERTIME + 172700
+SPELLCD[17187] = { startTime = 0, duration = 0, isEnabled = true }
+st = C.Compute()
+ASSERT(find(st.rows, "Jon", "transmute").ready == "ready", "the cooldown is over: ready")
+-- the shaker in my bags, on cooldown
+BAGS[15846] = 1
+ITEMCD[15846] = { TIME - 3600, 3 * 86400 }
+NS.db.chars["Jon-Realm"].professions = { { line = 171, name = "Alchemy", rank = 300, max = 300 }, { line = 165, name = "Leatherworking", rank = 260, max = 300 } }
+st = C.Compute()
+local mySalt = find(st.rows, "Jon", "saltshaker")
+ASSERT(mySalt and mySalt.ready == "wait" and math.abs(mySalt.left - (3 * 86400 - 3600)) < 2 and NS.db.chars["Jon-Realm"].cdTools[15846], "the shaker's item cooldown: 3 days minus the hour gone")
+BAGS[15846] = nil
+st = C.Compute()
+ASSERT(find(st.rows, "Jon", "saltshaker") == nil or find(st.rows, "Jon", "saltshaker").ready == "wait", "without the shaker I am not offered the row afresh (the saved data keeps the old reading)")
+NS.db.chars["Jon-Realm"].cdTools = {}
+NS.db.chars["Jon-Realm"].cdReady.saltshaker = nil
+st = C.Compute()
+ASSERT(find(st.rows, "Jon", "saltshaker") == nil, "no shaker, no row for me")
+ITEMCD[15846] = nil
+
+-- a recipe cooldown seen by the profession window scan counts too (the later time wins)
+NS.db.chars["Bob-Realm"].recipes[11479] = { cd = { ready = SERVERTIME + 600, length = 86400 } }
+st = C.Compute()
+bob = find(st.rows, "Bob", "transmute")
+ASSERT(bob.ready == "wait" and math.abs(bob.left - 600) < 2, "a scanned recipe cooldown is read: " .. tostring(bob.left))
+NS.db.chars["Bob-Realm"].recipes[11479] = nil
+-- never read: unknown
+NS.db.chars["Eve-Realm"] = { recipes = {}, professions = { { line = 171, name = "Alchemy", rank = 300, max = 300 } }, cdKnown = { [11480] = true } }
+st = C.Compute()
+local eve = find(st.rows, "Eve", "transmute")
+ASSERT(eve and eve.ready == "unknown", "an alt whose timer was never read shows unknown")
+NS.db.chars["Eve-Realm"] = nil
+
+-- missing price: the row stays, its numbers are unknown and it sorts last
+AH[12363] = nil; AH[3575] = nil; NS.Prices.ClearCache()
+st = C.Compute()
+me = find(st.rows, "Jon", "transmute")
+ASSERT(me.profit == nil and me.perDay == nil and st.stats.noprice >= 1, "no price for a material: profit unknown")
+ASSERT(st.rows[#st.rows].perDay == nil, "unpriced rows go last")
+AH[12363] = 20000; AH[3575] = 200; NS.Prices.ClearCache()
+
+-- Include unlearned from all professions: every group appears, 'needs skill N' where the skill is not there
+NS.db.chars["Cat-Realm"] = nil; NS.db.chars["Dan-Realm"] = nil; NS.db.chars["Bob-Realm"] = nil
+NS.db.chars["Jon-Realm"].professions = { { line = 171, name = "Alchemy", rank = 300, max = 300 } }
+NS.db.chars["Jon-Realm"].cdKnown = {}
+SPELLS = {}
+st = C.Compute()
+ASSERT(#st.rows == 0 or (#st.rows == 1 and find(st.rows, "Jon-Realm", "transmute") == nil), "nobody knows anything: no character rows")
+local unmet = nil
+for _, r in ipairs(st.rows) do if r.group.id == "transmute" then unmet = r end end
+ASSERT(unmet and unmet.whoKind == "learn" and unmet.who == "learn" and unmet.entry.skill <= 300, "Alchemy 300 and nothing learned: 'learn' with the best option")
+NS.db.settings.includeUnlearned = true; NS.db.settings.unlearnedAll = true
+st = C.Compute()
+local kinds = {}
+for _, r in ipairs(st.rows) do kinds[r.group.id] = r.who end
+ASSERT(kinds.transmute == "learn" and kinds.mooncloth == "needs skill 250" and kinds.saltshaker == "needs skill 250", "all professions: needs skill N where nobody has the profession")
+NS.db.chars["Jon-Realm"].professions = { { line = 171, name = "Alchemy", rank = 240, max = 300 } }
+st = C.Compute()
+unmet = nil
+for _, r in ipairs(st.rows) do if r.group.id == "transmute" then unmet = r end end
+ASSERT(unmet.who == "learn" and unmet.entry.skill == 225, "Alchemy 240: the best Transmute it can learn is a 225 one")
+NS.db.chars["Jon-Realm"].professions = { { line = 171, name = "Alchemy", rank = 100, max = 300 } }
+st = C.Compute()
+for _, r in ipairs(st.rows) do if r.group.id == "transmute" then unmet = r end end
+ASSERT(unmet.who == "needs skill 225", "Alchemy 100: needs skill 225 (the nearest goal): " .. unmet.who)
+NS.db.settings.includeUnlearned = false; NS.db.settings.unlearnedAll = false
+""")
+print("\n".join(L32.eval("PRINTS").values()))
+
+# the tab itself, clicks, menu, shopping list, the login note
+L33 = mockenv.load()
+L33.execute(r"""
+Fire("ADDON_LOADED", "CraftRank")
+CRAFTRANK_RAISE = true
+local C = NS.Cooldowns
+PROFS = { { name = "Alchemy", line = 171, rank = 300, max = 300 } }
+GetProfessions = function() return 1 end
+GetProfessionInfo = function(i) local p = PROFS[i]; return p.name, 1, p.rank, p.max, 0, 0, p.line end
+SPELLS = { [17187] = true }
+C_SpellBook = { IsSpellKnown = function(id) return SPELLS[id] == true end }
+SPELLCD = {}
+C_Spell = { GetSpellCooldown = function(id) return SPELLCD[id] or { startTime = 0, duration = 0, isEnabled = true } end }
+TIME = 1000; SERVERTIME = 5000000
+local P = { [3575] = 200, [3577] = 1500, [12359] = 700, [12363] = 20000, [12360] = 30000, [14256] = 3000, [14342] = 12000, [8150] = 100, [15409] = 9000, [9304] = 8000, [14526] = 20000, [3860] = 400, [6037] = 3200 }
+for id, v in pairs(P) do AH[id] = v end
+NAMES[12360] = "Arcanite Bar"; NAMES[14342] = "Mooncloth"; NAMES[15409] = "Refined Deeprock Salt"; NAMES[3577] = "Gold Bar"
+NS.RefreshProfessions(); RunTimers()
+NS.db.chars["Cat-Realm"] = { recipes = {}, professions = { { line = 165, name = "Leatherworking", rank = 255, max = 300 }, { line = 197, name = "Tailoring", rank = 255, max = 300 } },
+  cdTools = { [15846] = true }, cdReady = { saltshaker = SERVERTIME + 7200 } }
+NS.db.settings.mode = "crafts"
+SlashCmdList.CRAFTRANK("cooldowns"); RunTimers()
+ASSERT(CraftRankFrame:IsShown() and NS.db.settings.mode == "cooldowns" and CraftRankCooldownPanel:IsShown(), "/crank cooldowns opens the tab")
+local tab4 = CraftRankFrameTab4
+ASSERT(CraftRankFrame.selectedTab == 4 and not tab4:IsEnabled() and not CraftRankLevelPanel, "the fourth tab is selected and Leveling was never built")
+local function cdRows() return FindAll(function(f) return f.cells ~= nil and f.data ~= nil and f.data.kind == "cd" and f:IsShown() end, CraftRankCooldownPanel) end
+local rows = cdRows()
+ASSERT(#rows == 3, "three rows: Transmute (me), Salt Shaker (Cat), Mooncloth (learn): " .. #rows)
+ASSERT(rows[1].data.entry.spell == 17187 and rows[1].cells.name:GetText():find("Transmute: Arcanite", 1, true), "the best per day first: Arcanite")
+local function txt(f) return (f:GetText():gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
+ASSERT(txt(rows[1].cells.who) == "Jon" and txt(rows[1].cells.ready) == "ready", "who and ready now")
+ASSERT(txt(rows[2].cells.who) == "Cat" and txt(rows[2].cells.ready) == "2h 0m", "an alt's timer: " .. txt(rows[2].cells.ready))
+ASSERT(txt(rows[3].cells.who) == "learn" and txt(rows[3].cells.ready) == "-", "an unlearned recipe: 'learn', no ready")
+ASSERT(rows[1].cells.profit:GetText():find("g", 1, true) and rows[1].cells.day:GetText():find("g", 1, true), "profit per use and per day are money")
+ASSERT(rows[1].cells.day:GetText() ~= rows[1].cells.profit:GetText(), "per day differs from per use (2 day cooldown)")
+-- greyed icon for what nobody can use yet
+ASSERT(rows[3].icon._desaturated and not rows[1].icon._desaturated, "the icon of an unlearned recipe is grey")
+-- columns kept minimal
+ASSERT(rows[1].cells.name and rows[1].cells.who and rows[1].cells.profit and rows[1].cells.day and rows[1].cells.ready and not rows[1].cells.rank, "five columns")
+
+-- tooltips
+local function rowHover(r) r._scripts.OnEnter(r); local t = table.concat(TIPLINES, "\n"); r._scripts.OnLeave(r); return t end
+local function zoneTip(r, key) local z = r.zones and r.zones[key]; z._scripts.OnEnter(z); local t = table.concat(TIPLINES, "\n"); z._scripts.OnLeave(z); return t end
+local t1 = rowHover(rows[1])
+ASSERT(t1:find("Transmute: Arcanite", 1, true) and t1:find("Profit per use", 1, true) and t1:find("Profit per day", 1, true) and t1:find("shared by all Transmute", 1, true), "row tooltip: profit and the shared group: " .. t1)
+ASSERT(t1:find("Transmute crafts, per day:", 1, true) and t1:find("> Transmute: Arcanite", 1, true) and t1:find("Iron to Gold", 1, true), "the row tooltip lists the others of the group: " .. t1)
+ASSERT(t1:find("Click: shopping list", 1, true) and t1:find("Right-click: menu", 1, true), "and names its clicks")
+local t3 = rowHover(rows[3])
+ASSERT(t3:find("Mooncloth", 1, true) and t3:find("Moonwell", 1, true) and t3:find("Recipe", 1, true), "an unlearned craft: where to get it and the Moonwell: " .. t3)
+local t2 = rowHover(rows[2])
+ASSERT(t2:find("Ready in", 1, true) and t2:find("2h 0m", 1, true), "ready in the tooltip")
+ASSERT(zoneTip(rows[1], "profit"):find("Click: shopping list", 1, true), "zones end with the click")
+ASSERT(zoneTip(rows[1], "day"):find("One use every 2 days", 1, true), "the Profit/day zone says the length")
+ASSERT(zoneTip(rows[1], "ready"):find("Ready", 1, true) and zoneTip(rows[1], "who"):find("Jon", 1, true), "ready and who zones")
+
+-- click: shopping list for one use (a pseudo craft row), click again closes it
+rows[1]:Click(); RunTimers()
+ASSERT(CraftRankShopFrame:IsShown() and rows[1].sel:IsShown(), "a click opens the shopping list and marks the row")
+local list = NS.CurrentShoppingList()
+ASSERT(list and list.crafts == 1 and list.row.recipeID == 17187 and list.row.kind == "craft", "for one use of the craft")
+ASSERT(FindByText(CraftRankShopFrame, "Thorium Bar") or FindByText(CraftRankShopFrame, "item:12359"), "with its materials")
+rows[1]:Click(); RunTimers()
+ASSERT(not CraftRankShopFrame:IsShown() and not rows[1].sel:IsShown(), "a second click closes it")
+rows[3]:Click(); RunTimers()
+ASSERT(CraftRankShopFrame:IsShown() and NS.CurrentShoppingList().learn and NS.CurrentShoppingList().learn.itemID == 14526, "an unlearned recipe opens with the recipe to learn first")
+
+-- menu
+MENU = nil
+rows[1]:Click("RightButton")
+ASSERT(MENU and MENU.owner == rows[1] and MenuEntry("Shopping list") and MenuEntry("Search the AH") and MenuEntry("Link in chat"), "right-click: the menu")
+ASSERT(MenuEntry("Search the AH").enabled == false and MenuEntry("Search the AH").tooltip, "no AH: disabled with a reason")
+ASSERT(not MenuEntry("Pin trainer") and not MenuEntry("Pin vendor"), "a learned craft has no pins")
+MenuEntry("Link in chat").cb()
+MENU = nil
+rows[3]:Click("RightButton")
+local pin
+for _, e in ipairs(MENU.entries) do if e.text and e.text:find("^Pin ") then pin = e end end
+ASSERT(pin, "an unlearned recipe's menu pins where to get it: " .. table.concat((function() local t = {} for _, e in ipairs(MENU.entries) do t[#t + 1] = tostring(e.text) end return t end)(), ", "))
+MENU = nil
+rows[2]:Click("RightButton")
+ASSERT(MenuEntry("Shopping list").enabled ~= false, "a priced row has a shopping list entry")
+MenuEntry("Shopping list").cb(); RunTimers()
+ASSERT(CraftRankShopFrame:IsShown(), "from the menu too")
+
+-- sorting
+local heads = {}
+for _, h in ipairs(FindAll(function(f) return f.arrow ~= nil end, CraftRankCooldownPanel)) do heads[h.text:GetText()] = h end
+ASSERT(heads["Cooldown"] and heads["Who"] and heads["Profit/use"] and heads["Profit/day"] and heads["Ready"], "five sortable headers")
+ASSERT(heads["Profit/day"].arrow:IsShown() and not heads["Who"].arrow:IsShown(), "the ranking column shows the sort arrow by default")
+heads["Ready"]:Click()
+rows = cdRows()
+ASSERT(NS.db.settings.cdSortKey == "ready" and NS.db.settings.cdSortDesc == false and rows[1].data.who == "Jon" and rows[2].data.who == "Cat" and rows[3].data.whoKind == "learn", "Ready: ready now first, then the least time, then those without a timer")
+heads["Ready"]:Click()
+rows = cdRows()
+ASSERT(NS.db.settings.cdSortDesc == true and rows[1].data.whoKind == "learn" or rows[1].data.who == "Cat", "again: reversed")
+heads["Who"]:Click()
+rows = cdRows()
+ASSERT(NS.db.settings.cdSortKey == "who" and NS.db.settings.cdSortDesc == false, "Who sorts A to Z first")
+heads["Profit/day"]:Click()
+rows = cdRows()
+ASSERT(NS.db.settings.cdSortKey == "day" and NS.db.settings.cdSortDesc == true and rows[1].data.entry.spell == 17187, "Profit/day: best first")
+heads["Profit/day"]._scripts.OnEnter(heads["Profit/day"])
+ASSERT(table.concat(TIPLINES, " "):find("Click: sort", 1, true), "header tooltip names the click")
+
+-- tab switching leaves nothing behind
+CraftRankFrameTab1:Click(); RunTimers()
+ASSERT(NS.db.settings.mode == "crafts" and not CraftRankCooldownPanel:IsShown(), "back to Crafts hides the Cooldowns panel")
+CraftRankFrameTab3:Click(); RunTimers()
+ASSERT(CraftRankLevelPanel:IsShown() and not CraftRankCooldownPanel:IsShown(), "Leveling and Cooldowns never show together")
+CraftRankFrameTab4:Click(); RunTimers()
+ASSERT(CraftRankCooldownPanel:IsShown() and not CraftRankLevelPanel:IsShown(), "and back")
+ASSERT(FindByText(CraftRankFrame, "3 cooldowns") and FindByText(CraftRankFrame, "1 ready"), "the status line counts them")
+CraftRankFrameTab1:Click(); RunTimers()
+
+-- events keep the saved timer: a cast starts the cooldown, the end time is stored, a logout reads once more
+SPELLCD[17187] = { startTime = 1000, duration = 172800, isEnabled = true }
+Fire("SPELL_UPDATE_COOLDOWN"); RunTimers()
+ASSERT(NS.db.chars["Jon-Realm"].cdReady.transmute == SERVERTIME + 172800, "SPELL_UPDATE_COOLDOWN stores the end time")
+SPELLCD[17187] = { startTime = 500, duration = 172800, isEnabled = true }
+Fire("PLAYER_LOGOUT")
+ASSERT(NS.db.chars["Jon-Realm"].cdReady.transmute == SERVERTIME + 172800 - 500, "logout reads it once more: " .. tostring(NS.db.chars["Jon-Realm"].cdReady.transmute - SERVERTIME))
+NS.db.settings.mode = "cooldowns"; CraftRankFrame:Show(); RunTimers()
+SPELLCD[17187] = nil
+Fire("SPELL_UPDATE_COOLDOWN"); RunTimers()
+ASSERT(FindByText(CraftRankCooldownPanel, "ready") ~= nil, "the open tab follows a cooldown that ended")
+
+-- login note: reuses the Cooldown note setting; only for my own ready cooldown with a profit
+NS.db.settings.mode = "crafts"
+PRINTS = {}
+NS.AnnounceCooldowns()
+local note = table.concat(PRINTS, "\n")
+ASSERT(note:find("Cooldown ready:", 1, true) and note:find("Transmute: Arcanite", 1, true) and note:find("profit per craft", 1, true), "the login note names the ready cooldown: " .. note)
+NS.db.settings.cooldownNote = false
+PRINTS = {}
+NS.AnnounceCooldowns()
+ASSERT(#PRINTS == 0, "the note is off with the setting")
+NS.db.settings.cooldownNote = true
+SPELLCD[17187] = { startTime = 1000, duration = 172800, isEnabled = true }
+Fire("PLAYER_LOGOUT")
+PRINTS = {}
+NS.AnnounceCooldowns()
+ASSERT(#PRINTS == 0, "nothing ready (Cat's shaker is not mine): no note: " .. table.concat(PRINTS, "|"))
+
+-- the market scan keeps the items of the tab
+local rel = NS.Market.Relevant(true)
+ASSERT(rel[12363] and rel[15409] and rel[15846] and rel[14526], "the market scan tracks inputs, results, the tool and recipe items")
+""")
+print("\n".join(L33.eval("PRINTS").values()))
 
 # ---- settings migration (loads a second copy of Core.lua, so keep it last)
 L.globals().CORE_SRC = open(os.path.join(ROOT, "Core.lua")).read()

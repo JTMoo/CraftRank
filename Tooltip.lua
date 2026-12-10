@@ -248,10 +248,8 @@ function ns.AddItemTooltipLines(tooltip, itemID)
   local list = candidates(info, ns.BestUse(itemID))
   if #list == 0 then return end
   local shift = IsShiftKeyDown and IsShiftKeyDown()
-  local head = "|cff33ff99CraftRank|r "
   for _, l in ipairs(pick(list, shift)) do
-    local left = head .. l[1]
-    head = ""
+    local left = l[1]
     if l[2] then
       if l[3] then
         tooltip:AddDoubleLine(left, l[2], GOLD[1], GOLD[2], GOLD[3], 1, 0.25, 0.25)
