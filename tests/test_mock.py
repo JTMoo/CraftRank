@@ -2134,7 +2134,7 @@ local panel = CraftRankSettingsFrame
 ASSERT(panel and panel:IsShown() and panel:GetParent() == frame, "the Settings button opens the panel next to the window")
 ASSERT(NS.SettingsPanel() == panel, "ns.SettingsPanel")
 local s = NS.db.settings
-local KEYS = { "onlyProfitable", "hideRare", "useSubCrafts", "includeUnlearned", "useAlts", "matsInBags", "flipContinent", "levelLearnedOnly", "levelCheapest" }
+local KEYS = { "onlyProfitable", "hideRare", "useSubCrafts", "includeUnlearned", "unlearnedAll", "useAlts", "matsInBags", "flipContinent", "levelLearnedOnly", "levelCheapest" }
 for _, key in ipairs(KEYS) do
   local cb = panel.checks[key]
   ASSERT(cb and cb:IsVisible(), "settings panel checkbox: " .. key)
@@ -2200,21 +2200,21 @@ panel:Hide()
 
 -- the first screen says what to do next, until there are prices
 local hint = frame.nextHint
-ASSERT(hint:IsShown() and hint:GetText():find("open the auction house", 1, true), "no prices: the hint says to open the auction house: " .. hint:GetText())
+ASSERT(not hint:IsShown(), "Crafts without prices: the checklist says what to do, no second hint line")
+NS.db.settings.mode = "flips"; NS.RefreshUI(true)
+ASSERT(hint:IsShown() and hint:GetText():find("open the auction house", 1, true), "no prices: the Vendor flips hint says to open the auction house: " .. hint:GetText())
 AuctionHouseFrame = CreateFrame("Frame", "AuctionHouseFrame"); AuctionHouseFrame:SetSize(800, 538)
 function AuctionHouseFrame:SetDisplayMode(mode) self.displayMode = mode end
 Fire("AUCTION_HOUSE_SHOW"); AuctionHouseFrame:Show(); RunTimers()
 ASSERT(hint:GetText():find("CraftRank tab of the auction house", 1, true), "with the auction house open it says to scan: " .. hint:GetText())
 Fire("AUCTION_HOUSE_CLOSED"); AuctionHouseFrame:Hide(); RunTimers()
 ASSERT(hint:GetText():find("open the auction house", 1, true), "and back when it closes")
-NS.db.settings.mode = "flips"; NS.RefreshUI(true)
-ASSERT(hint:IsShown(), "the Vendor flips page has it too")
 NS.db.settings.mode = "level"; NS.RefreshUI(true); RunTimers()
 ASSERT(not hint:IsShown(), "the Leveling page has its own text")
 NS.db.settings.mode = "crafts"; NS.RefreshUI(true)
 -- the status line: no "skipped" / "without listing data" before the first scan when no price addon is there
 local status = NS.StatusText()
-ASSERT(not status:find("skipped", 1, true) and not status:find("without listing data", 1, true) and status:find("no market scan yet", 1, true), "before a scan the status line is short: " .. status)
+ASSERT(not status:find("skipped", 1, true) and not status:find("without listing data", 1, true) and status:find("no prices yet", 1, true), "before a scan the status line is short: " .. status)
 -- after a scan: prices, no hint, the counts come back
 NS.Market.Ingest({ [1] = { n = 5, q = 5, ns = 1, low = 50, sellers = { A = 1 } } }, { [1] = true }, 1000000)
 NS.Prices.ClearCache(); NS.RefreshUI()
@@ -2238,6 +2238,153 @@ SlashCmdList.CRAFTRANK(""); RunTimers()
 ASSERT(NS.Prices.AddonName() ~= nil, "Auctioneer is there")
 ASSERT(NS.StatusText():find("skipped", 1, true) or NS.StatusText():find("without listing data", 1, true), "with a price addon the counts stay: " .. NS.StatusText())
 ASSERT(not CraftRankFrame.nextHint:IsShown(), "and there is no hint: the prices exist")
+""")
+# ---- R14.1 calm first screen (0.24.0): own professions by default, no list before prices, no Refresh button
+L5f = mockenv.load("AucAdvanced = nil")
+L5f.execute(r"""
+print("=== round 14.1: fresh install, before and after prices")
+CraftRankDB = nil
+AH = {}; SEEN = {}
+PROFESSION = "Blacksmithing"
+PROFS = { { name = "Blacksmithing", line = 164, rank = 40, max = 75 } }
+GetProfessions = function() return 1 end
+GetProfessionInfo = function(i) local p = PROFS[i]; return p.name, 1, p.rank, p.max, 0, 0, p.line end
+C_SpellBook = { IsSpellKnown = function() return false end }
+Fire("ADDON_LOADED", "CraftRank"); Fire("PLAYER_LOGIN"); RunTimers()
+CRAFTRANK_RAISE = true
+local s = NS.db.settings
+ASSERT(s.includeUnlearned == true and s.unlearnedAll == false and NS.db.settingsVersion == 4, "fresh install: unlearned recipes of your own professions only")
+Fire("TRADE_SKILL_SHOW"); RunTimers()
+NS.db.tourDone = true
+SlashCmdList.CRAFTRANK(""); RunTimers()
+local frame = CraftRankFrame
+local function shown() return FindAll(function(x) return x.cells ~= nil and x.data ~= nil and x:IsShown() end, frame) end
+
+-- own professions only: with the other professions' crafts on, the pool is much bigger
+local own = 0
+for _ in pairs(NS.PooledRecipes()) do own = own + 1 end
+local lines = {}
+for _, e in pairs(NS.PooledRecipes()) do lines[e.recipe.profession or "?"] = true end
+ASSERT(lines.Blacksmithing and not lines.Tailoring and not lines.Alchemy, "the pool holds the player's profession only")
+s.unlearnedAll = true
+local all = 0
+for _ in pairs(NS.PooledRecipes()) do all = all + 1 end
+ASSERT(all > own * 3, "All professions adds the others (" .. own .. " vs " .. all .. ")")
+s.unlearnedAll = false; NS.SettingsChanged()
+
+-- no price source: the Crafts tab says what to do, no rows, a way to see them anyway
+ASSERT(NS.Prices.SourceName() == nil, "no price source")
+ASSERT(NS.UI.CraftsHeld(), "the crafts list is held back")
+ASSERT(#shown() == 0, "no row is listed before there are prices")
+local txt = ONBOARD(frame)
+ASSERT(txt and txt:find("Getting started", 1, true), "the empty state shows the checklist")
+ASSERT(txt:find("Scan the AH with CraftRank: open it, click its CraftRank tab", 1, true), "with the next step: scan the AH (or a price addon)")
+ASSERT(txt:find("Auctioneer or Auctionator", 1, true), "or install a price addon")
+ASSERT(txt:find("Recipes stored: Blacksmithing", 1, true), "and your profession window")
+ASSERT(txt:find("Show crafts anyway", 1, true), "with a way to see the list anyway")
+ASSERT(not frame.nextHint:IsShown(), "no second hint line under the filters")
+ASSERT(NS.StatusText() == "prices: |cffff4040no prices yet|r", "the status line is one part: " .. NS.StatusText())
+-- no Refresh button anywhere, on any tab
+for _, mode in ipairs({ "crafts", "flips", "level", "cooldowns" }) do
+  s.mode = mode; NS.RefreshUI(true); RunTimers()
+  ASSERT(#FindAll(function(x) return x._text == "Refresh" end, frame) == 0, "no Refresh button on the " .. mode .. " tab")
+end
+s.mode = "crafts"; NS.RefreshUI(true)
+-- Show crafts anyway: lifts the hold until the tab changes
+local link = FindAll(function(x) return x._kind == "Button" and x.text and x.text._text and x.text._text:find("Show crafts anyway", 1, true) and x:IsShown() end, frame.onboard)[1]
+ASSERT(link, "the link is a button")
+link._scripts.OnEnter(link)
+link._scripts.OnLeave(link)
+link:Click("LeftButton")
+ASSERT(NS.tempShow.prices and not NS.UI.CraftsHeld(), "Show crafts anyway lifts the hold")
+ASSERT(not (ONBOARD(frame) or ""):find("Show crafts anyway", 1, true), "and the link is gone")
+CraftRankFrameTab2:Click("LeftButton"); CraftRankFrameTab1:Click("LeftButton")
+ASSERT(NS.UI.CraftsHeld() and ONBOARD(frame):find("Show crafts anyway", 1, true), "a tab change holds the list again")
+
+-- the tour still works: the crafts step says what the area is, the shopping list step is dropped
+NS.Tour.Start(); RunTimers()
+local ids = {}
+for i = 1, 20 do
+  local idx, n = NS.Tour.Index()
+  if not NS.Tour.active then break end
+  ids[#ids + 1] = NS.Tour.STEPS[1] and idx
+  if NS.Tour.Callout().title:GetText() == "The crafts list" then
+    ASSERT(NS.Tour.Callout().body:GetText():find("Once there are prices", 1, true), "the crafts step explains the held list")
+    ASSERT(#NS.Tour.Glows() > 0 and NS.Tour.Glows()[1]:IsShown(), "and still points at the list area")
+    ASSERT(not NS.Tour.Callout().body:GetText():find("Left-click a row", 1, true), "without talking about rows")
+  end
+  ASSERT(NS.Tour.Callout().title:GetText() ~= "Shopping list", "no shopping list step without rows")
+  NS.Tour.Go(idx + 1, 1)
+end
+ASSERT(not NS.Tour.active, "the tour ran to its end before prices")
+ASSERT(NS.db.tourDone, "and counts as seen")
+
+-- a scan arrives: the list comes by itself, in the same window, without any button
+local rowsBefore = #shown()
+NS.Market.Ingest({
+  [1] = { n = 150, q = 150, ns = 3, low = 50, sellers = { A = 1 } }, [2] = { n = 150, q = 150, ns = 3, low = 40, sellers = { A = 1 } },
+  [3] = { n = 150, q = 150, ns = 3, low = 300, sellers = { A = 1 } }, [4] = { n = 150, q = 150, ns = 3, low = 250, sellers = { A = 1 } },
+  [5] = { n = 150, q = 150, ns = 3, low = 900, sellers = { A = 1 } },
+}, { [1] = true, [2] = true, [3] = true, [4] = true, [5] = true }, 1000000)
+NS.Prices.ClearCache(); NS.RefreshUI()
+ASSERT(NS.Prices.SourceName() == "CraftRank scan", "prices come from the scan")
+ASSERT(not NS.UI.CraftsHeld() and not frame.onboard:IsShown(), "with prices the checklist is gone")
+local after = shown()
+ASSERT(rowsBefore == 0 and #after >= 2, "and the crafts are listed (" .. #after .. ")")
+for _, r in ipairs(after) do ASSERT(r.data.recipe.profession == "Blacksmithing", "only your own profession is listed: " .. tostring(r.data.recipe.profession)) end
+ASSERT(not NS.StatusText():find("last scan", 1, true), "no 'last scan <profession>' part in the status line: " .. NS.StatusText())
+ASSERT(NS.StatusText():find("market scan", 1, true), "the market scan part stays")
+-- the information is in /crank debug
+local before = #PRINTS
+SlashCmdList.CRAFTRANK("debug")
+local out = table.concat(PRINTS, "\n", before + 1)
+ASSERT(out:find("Last profession scan: Blacksmithing: ", 1, true), "/crank debug has the last profession scan")
+-- /crank refresh does what the button did
+local ranks = 0
+local origRank = NS.Rank
+NS.Rank = function(...) ranks = ranks + 1; return origRank(...) end
+SlashCmdList.CRAFTRANK("refresh")
+ASSERT(ranks == 1, "/crank refresh ranks again")
+NS.Rank = origRank
+-- the Settings panel has the new checkbox, off for a new install
+SlashCmdList.CRAFTRANK("settings")
+local cb = CraftRankSettingsFrame.checks.unlearnedAll
+ASSERT(cb and cb:IsVisible() and cb:GetChecked() == false, "Settings: Unlearned: all professions, off")
+cb:SetChecked(true); cb:Click("LeftButton")
+ASSERT(s.unlearnedAll == true, "ticking it lists every profession")
+cb:SetChecked(false); cb:Click("LeftButton")
+ASSERT(s.unlearnedAll == false, "and unticking goes back")
+
+-- Leveling: the status line has no 'without skill data' part, the debug output has the count
+s.mode = "level"; NS.RefreshUI(true); RunTimers()
+local lv = NS.StatusText and NS.StatusText() or ""
+ASSERT(not lv:find("without skill data", 1, true), "Leveling status line: no 'without skill data'")
+local st = NS.LevelStats()
+ASSERT(st and st.nodata ~= nil, "the count is kept for /crank debug")
+st.nodata, st.nodataIDs = 2, { 1, 2 }
+before = #PRINTS
+SlashCmdList.CRAFTRANK("debug")
+ASSERT(table.concat(PRINTS, "\n", before + 1):find("2 crafts have no skill data", 1, true), "/crank debug lists the crafts without skill data")
+""")
+print("ok: calm first screen")
+# an existing 0.23 profile that has all professions on keeps listing them, and is not held back when a price source exists
+L5g = mockenv.load()
+L5g.execute(r"""
+CraftRankDB = { settingsVersion = 3, tourDone = true, settings = { includeUnlearned = true, unlearnedAll = true } }
+PROFESSION = "Blacksmithing"
+PROFS = { { name = "Blacksmithing", line = 164, rank = 40, max = 75 } }
+GetProfessions = function() return 1 end
+GetProfessionInfo = function(i) local p = PROFS[i]; return p.name, 1, p.rank, p.max, 0, 0, p.line end
+C_SpellBook = { IsSpellKnown = function() return false end }
+Fire("ADDON_LOADED", "CraftRank"); Fire("PLAYER_LOGIN"); RunTimers()
+CRAFTRANK_RAISE = true
+ASSERT(NS.db.settings.includeUnlearned and NS.db.settings.unlearnedAll and NS.db.settingsVersion == 4, "existing profile: choices untouched")
+local lines = {}
+for _, e in pairs(NS.PooledRecipes()) do lines[e.recipe.profession or "?"] = true end
+ASSERT(lines.Blacksmithing and lines.Tailoring, "existing profile: every profession is still listed")
+Fire("TRADE_SKILL_SHOW"); RunTimers()
+SlashCmdList.CRAFTRANK(""); RunTimers()
+ASSERT(NS.Prices.SourceName() ~= nil and not NS.UI.CraftsHeld(), "with a price addon the list is not held back")
 """)
 for _L in (L5b, L5c, L5d, L5e):
     print("\n".join(str(x) for x in _L.eval("PRINTS").values()))
@@ -3260,20 +3407,25 @@ ASSERT(NS.db.settings.sortKey == "seen", "Seen sorting still exists")
 """)
 print("ok: market migration")
 
-# ---- R9.5 all professions by default, one-time migration, dropdown order and marking, unowned rows
+# ---- R9.5 own professions by default for new installs, one-time migrations, existing profiles keep their choice
 for label, pre, want in (
-    ("a fresh install", "CraftRankDB = nil", True),
-    ("an old profile without a settings version", "CraftRankDB = { settings = { includeUnlearned = false, unlearnedAll = false } }", True),
-    ("a migrated profile keeps its choice", "CraftRankDB = { settingsVersion = 2, settings = { includeUnlearned = false, unlearnedAll = false } }", False),
+    ("a fresh install (no saved data)", "CraftRankDB = nil", (True, False)),
+    ("a fresh install (empty table)", "CraftRankDB = {}", (True, False)),
+    ("an old profile without a settings version is migrated once", "CraftRankDB = { settings = { includeUnlearned = false, unlearnedAll = false } }", (True, True)),
+    ("a migrated profile keeps its choice", "CraftRankDB = { settingsVersion = 2, settings = { includeUnlearned = false, unlearnedAll = false } }", (False, False)),
+    ("a 0.23 profile with all professions on is unchanged", "CraftRankDB = { settingsVersion = 3, settings = { includeUnlearned = true, unlearnedAll = true } }", (True, True)),
+    ("a 0.23 profile that chose own professions is unchanged", "CraftRankDB = { settingsVersion = 3, settings = { includeUnlearned = true, unlearnedAll = false } }", (True, False)),
+    ("a 0.23 profile with unlearned off is unchanged", "CraftRankDB = { settingsVersion = 3, settings = { includeUnlearned = false, unlearnedAll = true } }", (False, True)),
+    ("a profile that never stored the two choices keeps the old defaults (both on)", "CraftRankDB = { settingsVersion = 3, settings = { sortKey = 'profit' } }", (True, True)),
 ):
     L = mockenv.load()
     L.execute(pre + '\nFire("ADDON_LOADED", "CraftRank")')
-    L.execute('local s = NS.db.settings; ASSERT((s.includeUnlearned == %s) and (s.unlearnedAll == %s) and NS.db.settingsVersion == 3, "defaults and migration: %s")' % (
-        str(want).lower(), str(want).lower(), label))
+    L.execute('local s = NS.db.settings; ASSERT((s.includeUnlearned == %s) and (s.unlearnedAll == %s) and NS.db.settingsVersion == 4, "defaults and migration: %s")' % (
+        str(want[0]).lower(), str(want[1]).lower(), label))
     # a second load never migrates again
     L.execute('NS.db.settings.includeUnlearned = false; NS.db.settings.unlearnedAll = false; Fire("ADDON_LOADED", "CraftRank")')
     L.execute('ASSERT(NS.db.settings.includeUnlearned == false and NS.db.settings.unlearnedAll == false, "the migration ran once only")')
-print("ok: all professions on by default, migrated once")
+print("ok: own professions by default for new installs, existing choices kept, migrated once")
 
 L = mockenv.load()
 L.execute(r"""
@@ -3283,6 +3435,7 @@ Fire("ADDON_LOADED", "CraftRank")
 CRAFTRANK_RAISE = true
 local s = NS.db.settings
 s.mode = "crafts"; s.onlyProfitable = false; s.hideRare = false; s.useAlts = true; s.profFilter = ""; s.minListed = 100
+s.unlearnedAll = true -- new installs list their own professions only; this round is about the other ones
 PROFS = { { name = "Tailoring", line = 197, rank = 50, max = 75 } }
 GetProfessions = function() return 1 end
 GetProfessionInfo = function(i) local p = PROFS[i]; return p.name, 1, p.rank, p.max, 0, 0, p.line end
@@ -3631,7 +3784,7 @@ for label, pre, mode, key, desc in (
 ):
     L = mockenv.load()
     L.execute(pre + '\nFire("ADDON_LOADED", "CraftRank")')
-    L.execute('local s = NS.db.settings; ASSERT(s.mode == "%s" and s.flipSortKey == "%s" and (s.flipSortDesc ~= false) == %s and NS.db.settingsVersion == 3, "migration: %s: " .. tostring(s.mode) .. " " .. tostring(s.flipSortKey))' % (
+    L.execute('local s = NS.db.settings; ASSERT(s.mode == "%s" and s.flipSortKey == "%s" and (s.flipSortDesc ~= false) == %s and NS.db.settingsVersion == 4, "migration: %s: " .. tostring(s.mode) .. " " .. tostring(s.flipSortKey))' % (
         mode, key, str(desc).lower(), label))
     L.execute('local s = NS.db.settings; ASSERT(s.flipFaction == nil and s.flipContinent == false and s.flipMinProfit == 0 and s.flipMinListed == 0, "migration: flip filter defaults")')
 # a saved flips tab opens on it

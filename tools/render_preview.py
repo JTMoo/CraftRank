@@ -56,7 +56,7 @@ LAYERS = {"BACKGROUND": 0, "BORDER": 1, "ARTWORK": 2, "OVERLAY": 3, "HIGHLIGHT":
 # Sample data (Lua). Item ids 91xxx are made up; the unlearned Leatherworking craft uses the bundled data.
 
 SAMPLE = r'''
-CraftRankDB = nil -- the real defaults: all professions, Min listed 100
+CraftRankDB = nil -- the real defaults: your own professions (and unlearned recipes of them), Min listed 100
 NAMES = { [2307] = "Fine Leather Boots", [2318] = "Light Leather", [2320] = "Coarse Thread", [2406] = "Pattern: Fine Leather Boots" }
 local items = {
   [91001] = { "Linen Cloth", 40 }, [91002] = { "Wool Cloth", 120 }, [91003] = { "Silk Cloth", 650 },
@@ -1292,6 +1292,26 @@ def s_first_crafts(L, ctx):
     return {"roots": ["CraftRankFrame"]}
 
 
+@state("first_crafts_anyway", "First open, Crafts tab: no prices yet, after clicking Show crafts anyway (empty: every craft lacks a price)")
+@fresh
+def s_first_crafts_anyway(L, ctx):
+    L.execute(FIRST_PROFESSION_OPEN + "SlashCmdList.CRAFTRANK(''); NS.tempShow.prices = true; NS.Refilter()")
+    return {"roots": ["CraftRankFrame"]}
+
+
+@state("first_crafts_scanned", "Fresh install after the first scan: only your own profession is listed, no Refresh button, short status line")
+@fresh
+def s_first_crafts_scanned(L, ctx):
+    L.execute(FIRST_PROFESSION_OPEN + """SlashCmdList.CRAFTRANK('')
+      local items = {}
+      for id, low in pairs({ [1] = 50, [2] = 40, [3] = 300, [4] = 250, [5] = 900 }) do
+        items[id] = { n = 150, q = 150, ns = 3, low = low, sellers = { A = 1 } }
+      end
+      NS.Market.Ingest(items, { [1] = true, [2] = true, [3] = true, [4] = true, [5] = true }, 1000000)
+      NS.Prices.ClearCache(); NS.RefreshUI(); RunTimers()""")
+    return {"roots": ["CraftRankFrame"]}
+
+
 @state("first_flips", "First open, Vendor flips tab: nothing scanned")
 @fresh
 def s_first_flips(L, ctx):
@@ -1786,6 +1806,12 @@ NS.db.settings.minListed = 100
 
 @state("leveling", "Leveling tab: Tailoring 118, fewest crafts per skill point first, plan to 143")
 def s_level(L, ctx):
+    L.execute(LEVEL_LUA + """SlashCmdList.CRAFTRANK("level"); RunTimers()""")
+    return {"roots": ["CraftRankFrame"]}
+
+
+@state("leveling_status_line", "Leveling status line: crafts, prices, estimated colours, market scan (no 'without skill data' part any more)")
+def s_level_status(L, ctx):
     L.execute(LEVEL_LUA + """SlashCmdList.CRAFTRANK("level"); RunTimers()""")
     return {"roots": ["CraftRankFrame"]}
 

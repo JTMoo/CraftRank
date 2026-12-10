@@ -103,6 +103,9 @@ local function printPlan()
   L.PrintPlan(plan, title(), pr and ns.ShoppingList(pr, 1) or nil)
 end
 
+-- The counts of the last Leveling computation (nil before the tab was used): /crank debug prints the "no skill data" ones.
+function ns.LevelStats() return state and state.stats end
+
 function ns.LevelPrint()
   if not state then state = L.Compute() end
   local plan = state.plan
@@ -856,19 +859,6 @@ local function statusParts()
         ns.Print("Scan the auction house with CraftRank (its tab at the AH) to price them.")
       end)
   end
-  if st and st.nodata > 0 then
-    add(("%d without skill data"):format(st.nodata), "Without skill data",
-      "Crafts whose learn skill and colours nobody has recorded yet. They are left out of the table and the plan.", "Click: the first 10",
-      function()
-        table.sort(st.nodataIDs)
-        ns.Print(("%d crafts have no skill data. First %d:"):format(st.nodata, math.min(10, #st.nodataIDs)))
-        for i = 1, math.min(10, #st.nodataIDs) do
-          local a = ns.recipeDB and ns.recipeDB.all[st.nodataIDs[i]]
-          ns.Print("  " .. (a and a[6] or tostring(st.nodataIDs[i])))
-        end
-        ns.Print("Open the profession window with that recipe learned: CraftRank reads the colour the client shows.")
-      end)
-  end
   local est = 0
   for _, d in ipairs(state.rows) do if d.c.colors.quality ~= "data" then est = est + 1 end end
   if est > 0 then
@@ -1160,7 +1150,7 @@ local function refresh(replan)
   offset = math.max(0, math.min(offset, math.max(0, #view - ROWS)))
   if #view == 0 then
     if not p then
-      local text = ("No profession detected for %s. Press Refresh, or open a profession window once. If it stays empty, type /crank professions: it prints what the client reports about your professions."):format(ns.CharKey())
+      local text = ("No profession detected for %s. Open a profession window once. If it stays empty, type /crank professions: it prints what the client reports about your professions."):format(ns.CharKey())
       if state.unread and #state.unread > 0 then text = text .. "\n" .. unreadText(state.unread) end
       panel.empty:SetText(text)
     elseif gather then
