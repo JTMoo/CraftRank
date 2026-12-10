@@ -494,6 +494,9 @@ SlashCmdList.CRAFTRANK = ns.Safe(function(msg)
     ns.PrintChars()
   elseif msg == "professions" then
     ns.PrintProfessions()
+  elseif msg == "events" then
+    -- which event vendors count as there now, and why (the client calendar, the dates in the data, or a visit this session)
+    if ns.Events then for _, l in ipairs(ns.Events.Report()) do ns.Print("events: " .. l) end end
   elseif msg:match("^forget") then
     local name = msg:match("^forget%s+(.+)$")
     if not name then ns.Print("Usage: /crank forget <character name>"); return end
@@ -544,6 +547,7 @@ SlashCmdList.CRAFTRANK = ns.Safe(function(msg)
     ns.Print("/crank version - the installed version")
     ns.Print("/crank debug - check setup")
     ns.Print("/crank professions - what the client reports about your professions (three routes) and what CraftRank made of it")
+    ns.Print("/crank events - which holiday events are on, and so which event vendors CraftRank may suggest")
     ns.Print("/crank chars - characters whose recipes are stored, with the professions read and when")
     ns.Print("/crank forget <name> - drop a stored character")
     ns.Print("/crank unhide - show every item hidden with Hide this item (row right-click menu)")

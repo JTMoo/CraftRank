@@ -21,6 +21,8 @@ Data\Training.lua
 Data\Drops.lua
 Data\Cooldowns.lua
 Data\Gathering.lua
+Data\Events.lua
+Events.lua
 VendorDB.lua
 Training.lua
 Drops.lua

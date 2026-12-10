@@ -50,13 +50,14 @@ function D.Get(itemID)
     if code == "c" or code == "p" or code == "o" then
       src.id = code == "o" and -s[2] or s[2]
       local npc = ns.VendorDB.Npc(src.id)
-      if ns.FactionAllows(npc.faction) then
+      if ns.FactionAllows(npc.faction) and (not ns.Events or ns.Events.NpcOn(src.id)) then -- an event mob only while its event is on
         local r = row(src.id)
         src.name, src.minLevel, src.maxLevel, src.dungeon = npc.name, r and r[9], r and r[10], r and r[11]
         src.zone = src.dungeon or npc.zone
         src.pinnable = npc.map ~= nil
       else
-        keep, blocked = false, blocked or npc.faction
+        keep = false
+        if not ns.FactionAllows(npc.faction) then blocked = blocked or npc.faction end
       end
     elseif code == "i" then
       src.id = s[2]
