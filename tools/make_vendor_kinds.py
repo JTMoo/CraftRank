@@ -12,14 +12,13 @@ Same sources as make_vendor_data.py (which stays the owner of Data/Vendors.lua a
 Usage: python3 make_vendor_kinds.py <ClassicDB_*.sql.gz> <TylesserData folder> <Data/Vendors.lua> <output VendorKinds.lua> [min sellers]
 The existing Vendors.lua is read only to find which vendors already have a position there; the sellers of common
 items that are missing from it get their own entry in the output (same fields), so CraftRank can find the
-nearest one. Faction: TylesserData's when known, else inferred from the creature's faction template when every
-vendor of that template that TylesserData knows has the same faction (at least two of them).
+nearest one. Faction ("A", "H" or nil for neutral): see factions.py.
 """
 import collections, re, sys
+import factions
 import make_vendor_data as base
 
 MIN_SELLERS = 8  # the data has a gap here: 3 items with exactly 8 unlimited sellers, 35 with 9, 21 with 10
-MIN_TEMPLATE_VOTES = 2
 
 
 def main(classic_path, tyl_folder, vendors_lua, out_path, min_sellers=MIN_SELLERS):
@@ -64,12 +63,10 @@ def main(classic_path, tyl_folder, vendors_lua, out_path, min_sellers=MIN_SELLER
     kind_idx = {k: i + 1 for i, k in enumerate(kinds)}
     npc_kind = {n: kind_idx[subtitle(n)] for n in sellers if subtitle(n)}
 
-    # faction: Forever's, else the faction template's unanimous vote among the Forever-known vendors
-    vote = collections.defaultdict(collections.Counter)
-    for n, t in tn.items():
-        if t.get("faction") in ("Alliance", "Horde") and n in ct:
-            vote[ct[n]["Faction"]][t["faction"]] += 1
-    template_faction = {k: next(iter(v)) for k, v in vote.items() if len(v) == 1 and sum(v.values()) >= MIN_TEMPLATE_VOTES}
+    # faction: Forever's, else the creature's faction template (see factions.py)
+    qt = {r["entry"]: r for r in rows["quest_template"]}
+    links = [(r["id"], r["quest"]) for r in rows["creature_questrelation"] + rows["creature_involvedrelation"]]
+    fac_of = factions.Factions(ct, qt, links, tn)
 
     have = set(int(x) for x in re.findall(r"^N\[(\d+)\]=", open(vendors_lua, encoding="utf-8").read(), re.M))
     extra = [n for n in sellers if n not in have]
@@ -96,12 +93,10 @@ def main(classic_path, tyl_folder, vendors_lua, out_path, min_sellers=MIN_SELLER
         for n in extra:
             t = tn.get(n, {})
             name = t.get("name") or (ct[n]["Name"] if n in ct else "?")
-            fac = t.get("faction")
-            if fac not in ("Alliance", "Horde"):
-                fac = template_faction.get(ct[n]["Faction"]) if n in ct else None
-                if fac:
-                    inferred += 1
-            fac_s = {"Alliance": '"A"', "Horde": '"H"'}.get(fac, "nil")
+            fac = fac_of.npc(n)
+            if fac and t.get("faction") not in ("Alliance", "Horde"):
+                inferred += 1
+            fac_s = {"A": '"A"', "H": '"H"'}.get(fac, "nil")
             seen = "%d,%.1f,%.1f" % (t["map"], t["x"], t["y"]) if t.get("map") else "nil,nil,nil"
             w = "%d,%.1f,%.1f" % world[n] if n in world else "nil,nil,nil"
             f.write("N[%d]={%s,%s,%s,%s}\n" % (n, lua_str(name), fac_s, seen, w))

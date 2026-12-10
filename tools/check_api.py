@@ -26,7 +26,7 @@ import sys
 from collections import defaultdict
 
 ADDON_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SKIP_FILES = {os.path.join("Data", "Vendors.lua"), os.path.join("Data", "VendorKinds.lua")}
+SKIP_FILES = {os.path.join("Data", "Vendors.lua"), os.path.join("Data", "VendorKinds.lua"), os.path.join("Data", "Training.lua")}
 
 LUA_BUILTINS = set("""
 assert collectgarbage dofile error getmetatable ipairs load loadfile loadstring next pairs pcall print rawequal

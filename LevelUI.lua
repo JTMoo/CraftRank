@@ -70,7 +70,7 @@ end
 -- ---- Shopping list of the plan
 
 local function planRow()
-  if not (state and state.plan and #state.plan.steps > 0) then return end
+  if not (state and state.plan and (state.plan.craftSteps or #state.plan.steps) > 0) then return end
   return L.PlanRow(state.plan, "Leveling plan: " .. title())
 end
 
@@ -164,6 +164,20 @@ local function rowMenu(row)
       search:SetTooltip(function(tt) tt:AddLine("Open the auction house first.", 1, 0.5, 0.25, true) end)
     end
     root:CreateButton("Link in chat", function() ns.InsertLink(d.itemID) end)
+    if not d.learned and d.c.acq then
+      local c = d.c
+      local best = c.acq.best
+      if best and best.kind == "trainer" and best.npcs then
+        local w = ns.Training.Where(best.npcs)[1]
+        local b = root:CreateButton("Pin trainer" .. (w and (": " .. (w.name or "?")) or ""), function() if w then ns.VendorDB.Pin(w, "Trainer") end end)
+        if not w then b:SetEnabled(false) end
+      end
+      if c.quest then
+        local w = ns.Training.Where(c.quest.npcs)[1]
+        local b = root:CreateButton("Pin quest giver" .. (w and (": " .. (w.name or "?")) or ""), function() ns.Training.PinQuest(c.quest) end)
+        if not w then b:SetEnabled(false) end
+      end
+    end
     local rl = root:CreateButton("Link the recipe", function()
       local link = recipeLink(d)
       if link then
@@ -190,6 +204,8 @@ local function recipeText(d)
     local how = c.acq and c.acq.best and c.acq.best.kind or "?"
     return ("%s (%s)"):format(ns.Money(c.learnCost), how)
   end
+  if c.factionOnly then return "|cffff6060" .. ns.FactionOnlyText(c.factionOnly) .. "|r" end -- only the other faction can learn it
+  if c.quest then return "|cffffd100quest: " .. (c.quest.title or "?") .. "|r" end
   return "|cff808080drop or quest|r"
 end
 
@@ -275,12 +291,34 @@ local function listedLines(tt, d)
   end
 end
 
+-- Where an unlearned recipe comes from: its faction note, the quest and the nearest quest giver, the nearest trainer.
+local function recipeSourceLines(tt, d)
+  local c = d.c
+  if d.learned or not c.acq then return end
+  if c.factionOnly then
+    tt:AddLine(("%s: every vendor, trainer and quest giver that has it belongs to that faction, so it cannot be learned by this character. It stays at the bottom and is never planned."):format(ns.FactionOnlyText(c.factionOnly)), 1, 0.4, 0.4, true)
+    return
+  end
+  local best = c.acq.best
+  if best and best.kind == "trainer" and best.npcs then
+    local w = ns.Training.Where(best.npcs)[1]
+    if w then tt:AddLine(("Trainer: %s%s"):format(w.name or "?", (ns.VendorDB.Place(w, ", ") and (", " .. ns.VendorDB.Place(w, ", ")) or "")), 0.7, 0.9, 1, true) end
+  end
+  if c.quest then
+    local w = ns.Training.Where(c.quest.npcs)[1]
+    tt:AddLine("Quest: " .. ns.Training.QuestText(c.quest, w), 1, 0.82, 0, true)
+    if c.quest.first then tt:AddLine(("The chain starts with %s."):format(c.quest.first), 0.7, 0.7, 0.7, true) end
+    if w then tt:AddLine("Right-click: pin the quest giver.", 0.4, 1, 0.4, true) end
+  end
+end
+
 local function rowTip(tt, d)
   tt:AddLine(("|c%s%s|r"):format(ns.ItemColor(d.itemID), ns.ItemName(d.itemID)))
   chanceLines(tt, d)
   pointLines(tt, d)
   listedLines(tt, d)
   tt:AddDoubleLine("Recipe", recipeText(d), 1, 0.82, 0, 1, 1, 1)
+  recipeSourceLines(tt, d)
   tt:AddLine("Click: shopping list. Right-click: menu. Shift: link. Ctrl: dressing room.", 0.5, 0.5, 0.5, true)
 end
 
@@ -385,7 +423,27 @@ local function planTip(tt)
   if plan.over then tt:AddLine("Some steps make more than half of what is listed: selling that many will push the price down.", 1, 0.6, 0.3, true) end
 end
 
+-- Tooltip of a training step: what the rank needs, what it costs, who teaches it and where (the same lines as the step).
+local function trainTip(tt, st)
+  local info = st.info or {}
+  tt:AddLine(("Train %s at skill %d"):format(st.name, st.from), 1, 0.82, 0)
+  tt:AddLine(("Your skill stops at %d until you learn it. The rank raises the maximum to %d."):format(st.from, st.cap or 0), 0.8, 0.8, 0.8, true)
+  if info.skill and info.skill > 0 then tt:AddDoubleLine("Skill needed", tostring(info.skill), 1, 1, 1, 1, 1, 1) end
+  if info.level and info.level > 0 then
+    tt:AddDoubleLine("Character level needed", tostring(info.level), 1, 1, 1, st.levelShort and 1 or 1, st.levelShort and 0.4 or 1, st.levelShort and 0.4 or 1)
+    if st.levelShort then tt:AddLine("Your character is below that level now.", 1, 0.6, 0.3, true) end
+  end
+  tt:AddDoubleLine("Cost", info.cost and info.cost > 0 and ns.Money(info.cost) or (info.how == "quest" and "a quest" or "unknown"), 1, 1, 1, 1, 1, 1)
+  local w = info.where and info.where[1]
+  tt:AddLine(ns.Training.SourceText(info), 0.7, 0.9, 1, true)
+  if info.where and #info.where > 1 then tt:AddLine(("%d more NPCs of your faction teach it, the nearest is shown."):format(#info.where - 1), 0.6, 0.6, 0.6, true) end
+  if info.how == "book" then tt:AddLine("Buy the book from the seller, then use it to learn the rank.", 0.7, 0.7, 0.7, true) end
+  if info.how == "quest" then tt:AddLine("Do the quest, then turn it in to learn the rank.", 0.7, 0.7, 0.7, true) end
+  if w then tt:AddLine("Click: pin it on the map", 0.4, 1, 0.4) end
+end
+
 local function stepTip(tt, st)
+  if st.train then return trainTip(tt, st) end
   tt:AddLine(("%d-%d: %s"):format(st.from, st.to, ns.RecipeName(st.c.recipe)), 1, 0.82, 0)
   local p1 = ns.SkillChance(st.c.colors, st.from)
   local p2 = ns.SkillChance(st.c.colors, math.max(st.from, st.to - 1))
@@ -401,6 +459,10 @@ end
 
 local function stepClick(b)
   local st = b.step
+  if st and st.train then
+    ns.Training.PinRank(st.info)
+    return
+  end
   if st then
     selID = st.recipeID
     paintSelection()
@@ -433,8 +495,9 @@ local function updatePlan()
     return
   end
   pl.title:SetText(("Plan: %s %d to %d"):format(pick.name, plan.from, plan.target))
-  if #plan.steps > 0 then pl.title:SetText(("Plan: %s %d to %d, about %s crafts"):format(pick.name, plan.from, plan.target, ns.FormatCount(plan.crafts))) end
-  if #plan.steps == 0 then
+  local nCraft = plan.craftSteps or #plan.steps
+  if nCraft > 0 then pl.title:SetText(("Plan: %s %d to %d, about %s crafts"):format(pick.name, plan.from, plan.target, ns.FormatCount(plan.crafts))) end
+  if nCraft == 0 then
     pl.sum:SetText(("No craft gives skill-ups at skill %d (all gray, no price or nothing you can learn). Press Refresh after scanning the auction house, or tick fewer filters."):format(plan.from))
     pl.list.reason = "No craft gives skill-ups at this skill."
     pl.print.reason = pl.list.reason
@@ -443,8 +506,9 @@ local function updatePlan()
   local pr = planRow()
   planList = pr and ns.ShoppingList(pr, 1) or nil
   local lines = {}
-  lines[1] = ("%s crafts in %d step%s. Crafts earn %s%s: expected %s."):format(ns.FormatCount(plan.crafts), #plan.steps, #plan.steps == 1 and "" or "s", money(plan.gold),
-    plan.learnCost > 0 and (", recipes cost " .. ns.Money(plan.learnCost)) or "", money(plan.net))
+  lines[1] = ("%s crafts in %d step%s. Crafts earn %s%s%s: expected %s."):format(ns.FormatCount(plan.crafts), nCraft, nCraft == 1 and "" or "s", money(plan.gold),
+    plan.learnCost > 0 and (", recipes cost " .. ns.Money(plan.learnCost)) or "",
+    (plan.trainCost or 0) > 0 and (", training costs " .. ns.Money(plan.trainCost)) or "", money(plan.net))
   if planList then lines[#lines + 1] = ("Materials to buy: %s (after what is in your bags)."):format(ns.Money(planList.buyCost)) end
   if #plan.learnNames > 0 then
     local bits = {}
@@ -462,7 +526,11 @@ local function updatePlan()
     local st = plan.steps[i]
     if i <= shown and st then
       b.step = st
-      b.text:SetText(L.StepText(st) .. (st.over and "  |cffff9933(over half of what is listed)|r" or ""))
+      if st.train then
+        b.text:SetText("|cff66ccff" .. L.StepText(st) .. "|r" .. (st.levelShort and ("  |cffff9933(needs level %d)|r"):format(st.levelShort) or ""))
+      else
+        b.text:SetText(L.StepText(st) .. (st.over and "  |cffff9933(over half of what is listed)|r" or ""))
+      end
       b:Show()
     elseif i == shown + 1 and #plan.steps > shown then
       b.more = true
@@ -627,7 +695,7 @@ local function build()
   end)
   ns.OnHover(box, function(tt)
     tt:AddLine("Target skill", 1, 1, 1)
-    tt:AddLine("The plan levels up to this skill. The default is your skill + 25, never above the maximum of the profession. Press Enter to apply.", 0.8, 0.8, 0.8, true)
+    tt:AddLine("The plan levels up to this skill, any value up to the profession's maximum (300), also above your current maximum: then the plan adds a Train step (rank, cost and where) at that point and goes on with the recipes you can learn after it. The default is your skill + 25, not above your current maximum unless you are at it. Press Enter to apply.", 0.8, 0.8, 0.8, true)
   end, "ANCHOR_TOP")
   panel.target = box
 
@@ -815,8 +883,12 @@ function ns.LevelRefresh()
   if panel.cycle then panel.cycle:SetText(p and p.label or "No profession") end
   panel.learnedOnly:SetChecked(state.learnedOnly and true or false)
   panel.cheapest:SetChecked(ns.db.settings.levelCheapest and true or false)
+  panel.hint:SetText("Level a profession in the fewest crafts, earning the most inside that.")
   if p then
     panel.skill:SetText(("Skill %d / %d"):format(p.rank, p.max))
+    if p.max > 0 and p.rank >= p.max and p.rank < L.AbsMax(p) then
+      panel.hint:SetText(("Skill is at its current maximum (%d): the plan starts with training the next rank."):format(p.max))
+    end
     if not panel.target:HasFocus() then panel.target:SetText(tostring(state.target or "")) end
   else
     panel.skill:SetText("")

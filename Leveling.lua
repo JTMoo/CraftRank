@@ -176,12 +176,23 @@ function L.Pick(list)
   return list[1], list
 end
 
--- First skill point to plan from and the target: the saved target (kept inside rank+1 .. max), else rank + 25 capped at the maximum.
+-- The highest skill the profession can reach (300 in classic). NOT the character's current maximum (75 as an Apprentice):
+-- the target can be set above it to plan ahead, the plan then trains the next rank when it gets there.
+function L.AbsMax(pick)
+  return ns.Training.AbsMax(pick and pick.max)
+end
+
+-- The target: the saved one (kept inside rank+1 .. the profession's maximum), else rank + 25, and while the rank is below
+-- the current maximum not above it (the default plan needs no training unless the skill is already at the maximum).
 function L.Target(pick)
   if not pick then return end
-  local cap = pick.max > 0 and pick.max or pick.rank + 25
+  local cap = L.AbsMax(pick)
   if pick.rank >= cap then return cap end
-  local t = tonumber(ns.db.settings.levelTarget) or (pick.rank + 25)
+  local t = tonumber(ns.db.settings.levelTarget)
+  if not t then
+    t = pick.rank + 25
+    if pick.max > pick.rank then t = math.min(t, pick.max) end
+  end
   return math.max(pick.rank + 1, math.min(cap, math.floor(t)))
 end
 
@@ -229,6 +240,7 @@ function L.Candidates(pick)
         if not knows then
           local acq = ns.RecipeAcquire(id, e.recipe)
           c.acq, c.learnCost = acq, acq.cost
+          c.quest, c.factionOnly = acq.quest, acq.otherFaction -- "Alliance only" / "Horde only": not learnable for this character
         end
         out[#out + 1] = c
       end
@@ -261,7 +273,7 @@ L.Cheapest = cheapest
 -- does not, then the volume group, then the best net per craft, then recipe ID. With "Cheapest gold-wise": volume
 -- group, then the best gold per skill point (net / chance), then recipe ID. Group 4 (no way to learn it) is always last.
 local function better(a, b)
-  local a4, b4 = a.group == 4, b.group == 4
+  local a4, b4 = a.group >= 4, b.group >= 4
   if a4 ~= b4 then return b4 end
   if cheapest() then
     if a.group ~= b.group then return a.group < b.group end
@@ -285,7 +297,7 @@ function L.Rows(list, skill, learnedOnly)
       local d = { kind = "level", recipeID = c.recipeID, itemID = c.itemID, row = c.row, c = c, chance = p, color = color,
                   perCraft = c.perCraft, perPoint = c.perCraft / p, crafts = 1 / p, band = bandOf(p), listed = c.listed,
                   learned = c.learned, group = volumeGroup(c), score = c.perCraft / p, net = c.perCraft, neg = c.perCraft < 0 }
-      if not c.learned and c.learnCost == nil then d.group = 4 end -- a drop or quest recipe: shown last, never planned
+      if not c.learned and c.learnCost == nil then d.group = c.factionOnly and 5 or 4 end -- a drop or quest recipe (4), then the other faction's (5): shown last, never planned
       out[#out + 1] = d
     end
   end
@@ -301,12 +313,30 @@ end
 -- be used; both unless "Cheapest gold-wise" is on), no craft is planned for more than half of what is listed (unless nothing else is
 -- left: that step is flagged `over`), a recipe you have not learned counts its price spread over the points it can still
 -- give (and only those with a known price are used).
--- Returns { from, to, reached, steps, crafts, gold, learnCost, learnRows, items }.
-function L.Plan(list, from, target, learnedOnly)
-  local plan = { from = from, to = from, target = target, steps = {}, crafts = 0, gold = 0, learnCost = 0, learnRows = {}, learnNames = {}, over = false }
+-- `ctx` = { line, max (the character's current maximum skill, 0 = unknown), level, mine } lets the plan go past that maximum:
+-- when the skill reaches it, a training step { train = true, rank, name, from, cap, info (ns.Training.RankInfo) } is inserted
+-- (what it needs, what it costs, where) and the plan goes on to the next cap with the recipes that are learnable by then.
+-- Without ctx the plan never trains (and a target above the maximum stops there).
+-- Returns { from, to, reached, steps, crafts, gold, learnCost, trainCost, trains, learnRows, items }.
+function L.Plan(list, from, target, learnedOnly, ctx)
+  local plan = { from = from, to = from, target = target, steps = {}, crafts = 0, gold = 0, learnCost = 0, trainCost = 0, trains = {},
+                 learnRows = {}, learnNames = {}, over = false }
   local used, bought = {}, {}
   local cur
+  local curMax = ctx and tonumber(ctx.max) or nil
+  if ctx and (not curMax or curMax <= 0) then curMax = select(2, ns.Training.NextRank(from - 1)) end -- unknown: the cap of the rank the skill is in
   for s = from, target - 1 do
+    if ctx and curMax and s >= curMax then
+      local idx, cap = ns.Training.NextRank(curMax)
+      if not idx then break end
+      local info = ns.Training.RankInfo(ctx.line, idx)
+      local st = { train = true, rank = idx, name = info.name, from = s, to = s, cap = cap, info = info, crafts = 0, gold = 0 }
+      if info.level and info.level > 0 and ctx.level and ctx.level < info.level then st.levelShort = info.level end
+      plan.steps[#plan.steps + 1] = st
+      plan.trains[#plan.trains + 1] = st
+      plan.trainCost = plan.trainCost + (info.cost or 0)
+      curMax, cur = cap, nil
+    end
     local best, bestSat
     local entries, maxP = {}, 0
     for _, c in ipairs(list) do
@@ -360,19 +390,36 @@ function L.Plan(list, from, target, learnedOnly)
     plan.to = s + 1
     if over then plan.over = true end
   end
+  plan.craftSteps = 0
   for _, st in ipairs(plan.steps) do
-    st.crafts = math.max(1, math.ceil(st.tries - 1e-9))
-    st.gold = st.crafts * st.c.perCraft
-    plan.crafts = plan.crafts + st.crafts
-    plan.gold = plan.gold + st.gold
+    if not st.train then
+      st.crafts = math.max(1, math.ceil(st.tries - 1e-9))
+      st.gold = st.crafts * st.c.perCraft
+      plan.crafts = plan.crafts + st.crafts
+      plan.gold = plan.gold + st.gold
+      plan.craftSteps = plan.craftSteps + 1
+    end
   end
   plan.reached = plan.to >= target
-  plan.net = plan.gold - plan.learnCost
+  plan.net = plan.gold - plan.learnCost - plan.trainCost
   return plan
+end
+
+-- "At 75: train Journeyman (4s 50c, needs level 10), trainer Brikk Keencraft, Booty Bay" for a training step
+function L.TrainText(st)
+  local info = st.info
+  local bits = {}
+  if info and info.cost and info.cost > 0 then bits[#bits + 1] = ns.Money(info.cost) end
+  if info and info.skill and info.skill > 0 then bits[#bits + 1] = ("needs skill %d"):format(info.skill) end
+  if info and info.level and info.level > 0 then bits[#bits + 1] = ("level %d"):format(info.level) end
+  local head = ("At %d: train %s"):format(st.from, st.name)
+  if #bits > 0 then head = head .. " (" .. table.concat(bits, ", ") .. ")" end
+  return head .. ", " .. ns.Training.SourceText(info)
 end
 
 -- "120-128: ~9x Heavy Wool Bandage, +1g 20s"
 function L.StepText(st)
+  if st.train then return L.TrainText(st) end
   return ("%d-%d: ~%sx %s, %s"):format(st.from, st.to, ns.FormatCount(st.crafts), ns.RecipeName(st.c.recipe), ns.SignedMoney(st.gold))
 end
 
@@ -380,46 +427,60 @@ end
 function L.PlanRow(plan, title)
   local parts, revenue, items, first = {}, 0, 0, nil
   for _, st in ipairs(plan.steps) do
-    local row = st.c.row
-    first = first or row
-    for _, p in ipairs(row.cost.parts) do
-      parts[#parts + 1] = { itemID = p.itemID, count = p.count * st.crafts, unit = p.unit, source = p.source, sub = p.sub }
+    local row = st.c and st.c.row -- training steps have none
+    if row then
+      first = first or row
+      for _, p in ipairs(row.cost.parts) do
+        parts[#parts + 1] = { itemID = p.itemID, count = p.count * st.crafts, unit = p.unit, source = p.source, sub = p.sub }
+      end
+      revenue = revenue + (row.net or 0) * st.crafts
+      items = items + (row.yield or 1) * st.crafts
     end
-    revenue = revenue + (row.net or 0) * st.crafts
-    items = items + (row.yield or 1) * st.crafts
   end
   if not first then return end
   return { kind = "craft", plan = true, planTitle = title, itemID = first.itemID, recipe = first.recipe, cost = { parts = parts, total = 0 },
            net = revenue, yield = items, profit = revenue, learnRows = plan.learnRows, learned = true }
 end
 
--- Print to chat: at most six lines (summary, up to four of steps, the recipes to learn).
+-- Print to chat: at most six lines (summary, up to four of steps, the recipes to learn, the training steps).
 function L.PrintPlan(plan, title, list)
   local rows = 0
   local function out(text) rows = rows + 1; ns.Print(text) end
-  if #plan.steps == 0 then
+  if (plan.craftSteps or #plan.steps) == 0 then
     ns.Print(("%s: no craft gives skill-ups here."):format(title))
     return
   end
   local buy = list and list.buyCost
-  out(("%s: about %s crafts, crafts earn %s%s%s%s"):format(title, ns.FormatCount(plan.crafts), ns.SignedMoney(plan.gold),
-    plan.learnCost > 0 and (", recipes " .. ns.Money(plan.learnCost)) or "", buy and (", materials to buy " .. ns.Money(buy)) or "",
+  out(("%s: about %s crafts, crafts earn %s%s%s%s%s"):format(title, ns.FormatCount(plan.crafts), ns.SignedMoney(plan.gold),
+    plan.learnCost > 0 and (", recipes " .. ns.Money(plan.learnCost)) or "",
+    (plan.trainCost or 0) > 0 and (", training " .. ns.Money(plan.trainCost)) or "",
+    buy and (", materials to buy " .. ns.Money(buy)) or "",
     plan.reached and "" or (", stops at %d (no craft left that gives skill-ups)"):format(plan.to)))
-  local lines, shown = {}, 0
-  for i, st in ipairs(plan.steps) do
+  local crafts = {}
+  for _, st in ipairs(plan.steps) do if not st.train then crafts[#crafts + 1] = st end end
+  local lines = {}
+  for i, st in ipairs(crafts) do
     if i > 8 then break end
     lines[#lines + 1] = L.StepText(st)
-    shown = i
   end
-  -- two steps to a line, four lines at most
+  -- two steps to a line, four lines at most (three when a training line follows)
   local per = 2
-  local nlines = math.min(4, math.ceil(#lines / per))
+  local trains = plan.trains or {}
+  local nlines = math.min(#trains > 0 and 3 or 4, math.ceil(#lines / per))
   for i = 1, nlines do
     local chunk = {}
     for j = (i - 1) * per + 1, math.min(#lines, i * per) do chunk[#chunk + 1] = lines[j] end
     local text = table.concat(chunk, "  |  ")
-    if i == nlines and #plan.steps > nlines * per then text = text .. ("  |  +%d more step%s"):format(#plan.steps - nlines * per, #plan.steps - nlines * per == 1 and "" or "s") end
+    if i == nlines and #crafts > nlines * per then text = text .. ("  |  +%d more step%s"):format(#crafts - nlines * per, #crafts - nlines * per == 1 and "" or "s") end
     out(text)
+  end
+  if #trains > 0 then
+    local bits = {}
+    for i, st in ipairs(trains) do
+      if i > 2 then bits[#bits + 1] = ("+%d more"):format(#trains - 2); break end
+      bits[#bits + 1] = L.TrainText(st)
+    end
+    out(table.concat(bits, "  |  "))
   end
   if #plan.learnNames > 0 then
     local bits = {}
@@ -452,7 +513,12 @@ function L.Compute(replan)
   st.cands, st.stats = cands.list, cands.stats
   st.rows = L.Rows(st.cands, st.skill, st.learnedOnly)
   if st.target and st.target > st.skill then
-    st.plan = L.Plan(st.cands, st.skill, st.target, st.learnedOnly)
+    local level
+    if pick.mine and UnitLevel then
+      local ok, lv = pcall(UnitLevel, "player")
+      level = ok and tonumber(lv) or nil
+    end
+    st.plan = L.Plan(st.cands, st.skill, st.target, st.learnedOnly, { line = pick.line, max = pick.max, level = level, mine = pick.mine })
   end
   return st
 end

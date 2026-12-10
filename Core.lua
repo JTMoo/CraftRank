@@ -27,7 +27,6 @@ local defaults = {
     mode = "crafts",   -- the selected tab: "crafts" | "flips" | "level"
     flipSortKey = "profit", -- Vendor flips tab: item, vendor, dist, cost, sell, profit, margin, listed, stock
     flipSortDesc = true,
-    flipFaction = true,    -- Vendor flips tab: only vendors of your faction (and neutral ones)
     flipContinent = false, -- Vendor flips tab: only vendors on your continent
     flipMinProfit = 0,     -- Vendor flips tab: hide flips earning less than this many copper each (0 = off)
     flipMinListed = 0,     -- Vendor flips tab: hide flips with fewer than this many listed on the AH (0 = off; no data = shown)
@@ -221,6 +220,8 @@ ns.OnScript(f, "OnEvent", function(self, event, name)
   -- 0.13.0: Gold/day and Hide low volume (0.12.0) are gone; the Market column became Listed.
   if st.sortKey == "gold" then st.sortKey = "profit" elseif st.sortKey == "market" then st.sortKey = "listed" end
   st.hideLowVolume, st.minPerDay, CraftRankDB.marketSortDone = nil, nil, nil
+  -- 0.20.0: vendors, trainers and quest givers of the other faction are never used, so My faction only is gone.
+  st.flipFaction = nil
   -- 0.14.0: Crafts and Vendor flips are tabs with their own sorting. The old Show button's choice is the
   -- selected tab, and the sort the list had in flips mode carries over to the flips tab.
   if priorVersion < 3 then
@@ -430,6 +431,12 @@ SlashCmdList.CRAFTRANK = ns.Safe(function(msg)
     if ns.SettingsChanged then ns.SettingsChanged() end
     ns.Print(("Scan when the auction house opens: %s (at least %d minutes after the last scan). /crank autoscan on|off|<minutes>."):format(
       s.autoScan and "on" or "off", ns.Market and ns.Market.AutoGapMinutes() or s.autoScanGap))
+  elseif msg == "ahtab" then
+    -- where the CraftRank tab of the auction house sits and why (other addons add tabs to the same row)
+    if not ns.AHTab then return end
+    local lines, status, text = ns.AHTab.Diagnose()
+    for _, l in ipairs(lines) do ns.Print("  " .. l) end
+    ns.Print(("AH tab: %s, %s"):format(status, text))
   elseif msg == "scanmarket" then
     if ns.Market then ns.Market.RequestScan() end
   elseif msg == "scanmarket clear" then
@@ -517,6 +524,7 @@ SlashCmdList.CRAFTRANK = ns.Safe(function(msg)
     ns.Print("/crank minlisted <n> - hide crafts with fewer than n listed on the AH (0 = off)")
     ns.Print("/crank autoscan on|off|<minutes> - scan by itself when the auction house opens, at most every n minutes (default on, 15)")
     ns.Print("/crank scanmarket - scan the whole auction house (auction house open): listed counts, sales estimates and CraftRank's own prices")
+    ns.Print("/crank ahtab - where the CraftRank tab of the auction house sits next to other addons' tabs (open the auction house first)")
     ns.Print("/crank market - what the market data holds (scanmarket clear forgets it)")
     ns.Print("/crank source scan|addon - which prices come first: CraftRank's own scan or Auctioneer/Auctionator")
     ns.Print("/crank unlearned [mine|all] - show recipes you have not learned, from your professions or all")

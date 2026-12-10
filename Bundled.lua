@@ -359,7 +359,7 @@ function ns.AddBundled(pool, keys, me)
           for _, id in ipairs(ns.BundledLine(p.line)) do
             local isKnown = known[id] == true
             local e = pool[id]
-            if not e and (isKnown or s.includeUnlearned) then
+            if not e and (isKnown or (s.includeUnlearned and not ns.RecipeFactionOnly(id))) then
               local r = ns.BundledRecipe(id, isKnown)
               if r then
                 e = { recipe = r, learned = isKnown, mine = false, crafters = {}, bundled = true }
@@ -385,7 +385,7 @@ function ns.AddBundled(pool, keys, me)
     for line, ids in pairs(lineIndex()) do
       if not covered[line] then
         for _, id in ipairs(ids) do
-          if not pool[id] then
+          if not pool[id] and not ns.RecipeFactionOnly(id) then
             local r = ns.BundledRecipe(id, false)
             if r then pool[id] = { recipe = r, learned = false, mine = false, crafters = {}, bundled = true } end
           end

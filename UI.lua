@@ -238,6 +238,12 @@ local function addLearnLines(d)
   else
     GameTooltip:AddLine("Recipe: " .. (where or "no gold price known"), 0.7, 0.7, 0.7, true)
   end
+  if acq.otherFaction then
+    GameTooltip:AddLine(("%s: every vendor, trainer and quest giver that has this recipe belongs to that faction."):format(ns.FactionOnlyText(acq.otherFaction)), 1, 0.4, 0.4, true)
+  elseif acq.quest then
+    local w = ns.Training.Where(acq.quest.npcs)[1]
+    GameTooltip:AddLine("Quest: " .. (ns.Training.QuestText(acq.quest, w) or "?"), 1, 0.82, 0, true)
+  end
 end
 
 local TOP_MATS = 3
@@ -827,7 +833,7 @@ local function emptyReason(flips, raw, skipped, hidden, missing, quiet, cut)
     why = ("No craft can be made from your bags and bank (%d need more materials). Untick Mats in bags to see them."):format(missing)
   elseif hidden > 0 then why = ("%d hidden as rarely seen. Untick Hide rarely seen to show them."):format(hidden)
   elseif cut and cut.away > 0 then
-    why = ("%d hidden because their vendors are on the other faction or continent. Untick My faction only or My continent only."):format(cut.away)
+    why = ("%d hidden because their vendors are on another continent. Untick My continent only."):format(cut.away)
   elseif cut and cut.profit > 0 then
     why = ("%d hidden by Min profit (%s). Set it to 0 to show them."):format(cut.profit, ns.MoneyInput(ns.db.settings.flipMinProfit))
   elseif cut and cut.listed > 0 then
@@ -1082,8 +1088,8 @@ local function statusParts(flips, skipped, hidden, missing, quiet, cut, ignored)
       ("%d under %d listed shown"):format(quiet, s.minListed or 0), ("Crafts with fewer than %d listed on the AH (Min listed)."):format(s.minListed or 0))
   end
   if cut then
-    hiddenPart("away", cut.away, ("%d hidden (other faction or continent)"):format(cut.away), ("%d other faction or continent shown"):format(cut.away),
-      "Vendors of the other faction or on another continent (My faction only, My continent only).")
+    hiddenPart("away", cut.away, ("%d hidden (other continent)"):format(cut.away), ("%d on another continent shown"):format(cut.away),
+      "Vendors on another continent (My continent only). Vendors of the other faction are never listed.")
     hiddenPart("profit", cut.profit, ("%d hidden (under %s profit)"):format(cut.profit, ns.MoneyInput(s.flipMinProfit)),
       ("%d under %s profit shown"):format(cut.profit, ns.MoneyInput(s.flipMinProfit)), "Flips that earn less than Min profit.")
     hiddenPart("listed", cut.listed, ("%d hidden (under %d listed)"):format(cut.listed, s.flipMinListed or 0),
@@ -1414,8 +1420,7 @@ function build()
   makeCheck(frame, "Only profitable", "onlyProfitable", 12)
   craftOnly[#craftOnly + 1] = makeCheck(frame, "Use sub-crafts", "useSubCrafts", 125)
   craftOnly[#craftOnly + 1] = makeCheck(frame, "Include unlearned", "includeUnlearned", 245)
-  flipOnly[#flipOnly + 1] = makeCheck(frame, "My faction only", "flipFaction", 125)
-  flipOnly[#flipOnly + 1] = makeCheck(frame, "My continent only", "flipContinent", 245)
+  flipOnly[#flipOnly + 1] = makeCheck(frame, "My continent only", "flipContinent", 125)
   frame.rareLabel = makeCheck(frame, "", "hideRare", 380).label
   craftOnly[#craftOnly + 1] = makeCheck(frame, "Use alts' recipes", "useAlts", 385, -54)
   craftOnly[#craftOnly + 1] = makeCheck(frame, "Mats in bags", "matsInBags", 520, -54)

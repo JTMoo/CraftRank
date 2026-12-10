@@ -265,6 +265,10 @@ local function explainLearn(L)
     ns.Print(("%s: the recipe is in your bags, use it to learn the craft."):format(L.name or "?"))
   elseif L.kind == "trainer" then
     ns.Print(("%s: any %s trainer teaches it%s."):format(L.name or "?", L.profession or "profession", L.cost and (" for " .. ns.Money(L.cost)) or ""))
+  elseif L.kind == "quest" then
+    ns.Print(("%s: learned from the quest %s."):format(L.name or "?", ns.Training.QuestText(L.quest, L.pin) or "?"))
+  elseif L.otherFaction then
+    ns.Print(("%s: %s. Every vendor, trainer and quest giver that teaches it belongs to that faction."):format(L.name or "?", ns.FactionOnlyText(L.otherFaction)))
   else
     ns.Print(("%s: %s"):format(L.name or "?", src or "no source known (drop, quest or not sold)."))
   end
@@ -397,14 +401,16 @@ local function render()
         line.mat, line.learn = m, m
         local searchable = m.kind == "ah" and m.itemID and not m.done and m.buy > 0
         if searchable then line.searchItem = m.itemID end
-        local w = m.mat and m.mat.where and m.mat.where[1]
+        local w = (m.mat and m.mat.where and m.mat.where[1]) or m.pin
         line.pinTarget = w or nil
         c.qty:SetText(m.buy > 0 and "1" or "")
         local how
         if m.done then how = "in your bags"
         elseif m.kind == "ah" then how = "auction house"
         elseif m.kind == "vendor" then how = "vendor"
-        elseif m.kind == "trainer" then how = "any " .. (m.profession or "") .. " trainer"
+        elseif m.kind == "trainer" then how = m.cost and ("any " .. (m.profession or "") .. " trainer") or ("trainer" .. (m.pin and (" " .. (m.pin.name or "")) or ""))
+        elseif m.kind == "quest" then how = "quest: " .. (m.quest and m.quest.title or "?")
+        elseif m.otherFaction then how = ns.FactionOnlyText(m.otherFaction)
         else how = (m.plain or ""):match("^[^\n]+") or "see tooltip" end
         c.item:SetText(("%s|cff66ccff%s|r %s(%s)|r"):format(m.done and CHECK or "", m.name, GREY, how))
         c.cost:SetText(m.cost and not m.done and ns.Money(m.cost) or GREY .. "-|r")

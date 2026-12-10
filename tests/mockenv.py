@@ -84,7 +84,10 @@ def load(pre=None):
     function GetTime() return TIME or 0 end
     GameTooltip.SetOwner = function(_, owner) TIPLINES = {}; TIPDATA = {}; TIPOWNER_FRAME = owner end
     function GetZoneText() return "Ironforge" end
-    function UnitFactionGroup() return "Alliance" end
+    FACTION = "Alliance" -- tests set it to "Horde" to play a Horde character
+    function UnitFactionGroup() return FACTION, FACTION end
+    PLAYER_LEVEL = 60
+    function UnitLevel() return PLAYER_LEVEL end
     function InCombatLockdown() return COMBAT == true end
     C_Map = { GetMapInfo = function(m) return {name="Map"..m} end }
     C_AddOns = { LoadAddOn = function() return false end, GetAddOnMetadata = function(addon, key) if addon == "CraftRank" then return TOC_META[key] end end }
@@ -110,7 +113,7 @@ def load(pre=None):
     ''')
     if pre:
         L.execute(pre)
-    FILES = ["Core.lua","Interact.lua","Data/Vendors.lua","Data/VendorKinds.lua","Data/Recipes.lua","VendorDB.lua","Prices.lua","Recipes.lua","Bundled.lua","Market.lua","Calc.lua","Leveling.lua","AuctionHouse.lua","AHTab.lua","ShopUI.lua","Tooltip.lua","Options.lua","UI.lua","LevelUI.lua","Tour.lua","Minimap.lua","SelfTest.lua"]
+    FILES = ["Core.lua","Interact.lua","Data/Vendors.lua","Data/VendorKinds.lua","Data/Recipes.lua","Data/Training.lua","VendorDB.lua","Training.lua","Prices.lua","Recipes.lua","Bundled.lua","Market.lua","Calc.lua","Leveling.lua","AuctionHouse.lua","AHTab.lua","ShopUI.lua","Tooltip.lua","Options.lua","UI.lua","LevelUI.lua","Tour.lua","Minimap.lua","SelfTest.lua"]
     for f in FILES:
         src = open(os.path.join(ROOT, f)).read()
         L.execute("NS = NS or {}; local src, name = ...; local fn = assert(load(src, \"@\" .. name)); fn('CraftRank', NS)", src, f)

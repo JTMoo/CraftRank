@@ -241,6 +241,12 @@ local function checkMarket(out)
     elseif ns.AHTab.Tab() and ns.AHTab.Page() then
       local t = ns.AHTab.Tab()
       out("PASS", ("AH tab: CraftRank %s exists (%s)"):format(t.panelTab and "tab" or "button", t.panelTab and "PanelTabButtonTemplate" or "plain button, the template was not available"))
+      -- where it sits next to other addons' tabs (Auctionator, Auctioneer, TSM): measured, /crank ahtab lists every tab
+      local lines, status, text = ns.AHTab.Diagnose()
+      out(status, "AH tab position: " .. text .. (status == "FAIL" and " (run /crank ahtab and send the lines)" or ""))
+      local n = 0
+      for _, l in ipairs(lines) do if l:find("other addon tab", 1, true) then n = n + 1 end end
+      if n > 0 then out("PASS", ("AH tab: %d tab(s) of other addons found in the row, see /crank ahtab"):format(n)) end
     else
       out("FAIL", "AH tab: AuctionHouseFrame exists but the CraftRank tab was not created (/crank errors)")
     end
@@ -263,6 +269,41 @@ local function checkData(out)
   out(errs == 0 and "PASS" or "FAIL", errs == 0 and "no errors recorded" or ("%d error(s) recorded, see /crank errors"):format(errs))
 end
 
+-- Faction and training (0.20.0): the faction API, the level, the profession ranks the client reports, the bundled data.
+local function checkFaction(out)
+  local ok, group, localized = pcall(UnitFactionGroup, "player")
+  if not ok then out("FAIL", "UnitFactionGroup failed: " .. tostring(group)); return end
+  if group == "Alliance" or group == "Horde" then
+    out("PASS", ("faction: UnitFactionGroup gives %s (%s); NPCs of the other faction are never pinned or suggested"):format(group, tostring(localized)))
+  else
+    out("SKIP", ("faction: UnitFactionGroup gives %s: no faction filter is applied (neutral characters see every NPC)"):format(tostring(group)))
+  end
+  local okL, lv = pcall(UnitLevel, "player")
+  out(okL and type(lv) == "number" and "PASS" or "FAIL", ("character level: %s (Train steps flag a rank that needs a higher level)"):format(tostring(lv)))
+  -- the ranks the client reports for your professions against the caps CraftRank assumes (75 / 150 / 225 / 300)
+  local caps, odd = {}, {}
+  for _, c in ipairs(ns.Training.Caps()) do caps[c] = true end
+  for _, p in ipairs(ns.DetectProfessions and ns.DetectProfessions() or {}) do
+    if p.max and not caps[p.max] then odd[#odd + 1] = ("%s %d"):format(tostring(p.name), p.max) end
+  end
+  if #odd == 0 then out("PASS", "profession maximums match the rank caps 75 / 150 / 225 / 300")
+  else out("FAIL", "profession maximum is no rank cap: " .. table.concat(odd, ", ") .. " (Train steps would be placed wrongly, send this line)") end
+  local td = ns.trainDB
+  local n = 0
+  if td and td.ranks then for _ in pairs(td.ranks) do n = n + 1 end end
+  out(n >= 12 and "PASS" or "FAIL", ("training data: %d professions with ranks, built %s"):format(n, tostring(td and td.built)))
+  -- one real lookup: Journeyman of the first profession with data, from an NPC of your faction
+  for line in pairs(td and td.ranks or {}) do
+    local info = ns.Training.RankInfo(line, 2)
+    local w = info.where and info.where[1]
+    if w then
+      out("PASS", ("training lookup: %s %s by %s (%s) in %s"):format(tostring(line), info.name, tostring(w.name), tostring(w.faction or "neutral"), tostring(w.zone)))
+      if not ns.FactionAllows(w.faction) then out("FAIL", "training lookup returned an NPC of the other faction") end
+      break
+    end
+  end
+end
+
 -- Runs every check. Returns the result lines (without color codes) for tests.
 function ns.SelfTest()
   local lines = {}
@@ -283,6 +324,7 @@ function ns.SelfTest()
     function() checkUnlearned(out) end,
     function() checkProfessions(out) end,
     function() checkMarket(out) end,
+    function() checkFaction(out) end,
     function() checkData(out) end,
   }
   ns.Print("Self-test, client build " .. tostring((select(2, GetBuildInfo()))) .. ":")
