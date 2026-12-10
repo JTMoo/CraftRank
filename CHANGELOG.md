@@ -4,6 +4,7 @@ One section per version, newest first. The section of the version in `CraftRank.
 
 ## Unreleased
 
+- Fixed: the CraftRank tab on the auction house was invisible with Auctionator installed (0.18 to 0.21). Auctionator's tabs hang under a frame of their own, which the placement did not look into, so ours sat in the same slot as Auctionator's first tab and no fallback button was shown. CraftRank now looks through the whole window, builds its tab from Blizzard's own AH tab template under its own frame (nothing is re-parented), and shows the plain button under the tab row whenever the tab cannot be seen (overlap, off screen, no size, transparent, hidden, no template works). The reason is told once in chat and stored in `/crank errors`. `/crank ahtab` and `/crank selftest` print the tab's parent, shown state, alpha, size, level, position and whether `AuctionHouseFrame.Tabs` lists it.
 - Every push to `main` now publishes a GitHub release (tests, both zips, verified contents, notes from this file). Replaces the manual beta workflow.
 - `tools/build_release.py --verify` checks the zips (toc version, every file listed in the toc present, no developer files, installers only in the beta zip, executable `.command`).
 - The UI audit and preview tool stop with a clear message when Pillow or the DejaVu fonts are missing.

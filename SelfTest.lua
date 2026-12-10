@@ -240,7 +240,10 @@ local function checkMarket(out)
       out("SKIP", "AH tab: the auction house window is not loaded yet (open the auction house once, then run this again)")
     elseif ns.AHTab.Tab() and ns.AHTab.Page() then
       local t = ns.AHTab.Tab()
-      out("PASS", ("AH tab: CraftRank %s exists (%s)"):format(t.panelTab and "tab" or "button", t.panelTab and "PanelTabButtonTemplate" or "plain button, the template was not available"))
+      out("PASS", ("AH tab: CraftRank %s exists (%s)"):format(t.panelTab and "tab" or "button",
+        t.panelTab and tostring(ns.AHTab.Template() or "tab template") or "plain button, no tab template worked"))
+      -- the properties that decide whether it can be seen: name, parent, shown, alpha, size, level, position, Tabs entry
+      for _, l in ipairs(ns.AHTab.Describe()) do out("PASS", "AH tab: " .. l) end
       -- where it sits next to other addons' tabs (Auctionator, Auctioneer, TSM): measured, /crank ahtab lists every tab
       local lines, status, text = ns.AHTab.Diagnose()
       out(status, "AH tab position: " .. text .. (status == "FAIL" and " (run /crank ahtab and send the lines)" or ""))
