@@ -170,7 +170,7 @@ local npcCache = {}
 function npcInfo(npcID)
   if npcCache[npcID] then return npcCache[npcID] end
   local info = { npcID = npcID }
-  if TylesserData and TylesserData.NPC then
+  if npcID > 0 and TylesserData and TylesserData.NPC then
     local ok, n = pcall(TylesserData.NPC, npcID)
     if ok and n then
       info.name, info.faction = n.name, n.faction
@@ -179,10 +179,12 @@ function npcInfo(npcID)
     end
   end
   -- Data/Vendors.lua first; sellers of common items that it lacks come from Data/VendorKinds.lua, trainers and quest
-  -- givers from Data/Training.lua (same fields)
+  -- givers from Data/Training.lua, mobs and chests from Data/Drops.lua (same fields)
   local b = ns.vendorDB and ns.vendorDB.npcs and ns.vendorDB.npcs[npcID]
   if not b and ns.vendorKinds and ns.vendorKinds.npcs then b = ns.vendorKinds.npcs[npcID] end
   if not b and ns.trainDB and ns.trainDB.npcs then b = ns.trainDB.npcs[npcID] end -- trainers, book sellers and quest givers (Data/Training.lua)
+  local fromDrops
+  if not b and ns.dropDB and ns.dropDB.mobs then b = ns.dropDB.mobs[npcID]; fromDrops = b end -- mobs and chests that drop recipes (Data/Drops.lua; chests have negative ids)
   if b then
     info.name = info.name or b[1]
     info.faction = info.faction or (b[2] == "A" and "Alliance" or b[2] == "H" and "Horde" or nil)
@@ -192,6 +194,7 @@ function npcInfo(npcID)
   info.name = info.name or ("NPC " .. npcID)
   local m = info.map and C_Map.GetMapInfo(info.map)
   info.zone = m and m.name
+  if fromDrops and fromDrops[11] and info.map then info.zone = fromDrops[11] .. " entrance" end -- a dungeon mob is pinned at the entrance
   npcCache[npcID] = info
   return info
 end

@@ -56,8 +56,10 @@ local function teachesInfo(r, itemID)
   local e = spell and (r.pool[spell] or extra)
   if not e then return { name = craftName } end -- profession not read yet: only the name is known
   local row = ns.EvalRecipe(r, spell, e)
+  local source
+  if not e.learned then source = ns.Drops.Text((ns.Drops.Get(itemID))) end -- "Drop: Mob (Zone, 4%)" or "World drop (mob levels 7-20)"
   return { name = ns.RecipeName(e.recipe) or craftName, learned = e.learned, crafters = e.crafters, mine = e.mine,
-           profit = row and row.profit or nil }
+           profit = row and row.profit or nil, source = source }
 end
 
 -- What CraftRank knows about an item: { craft = {...}, vendor = {...}, flip = {...}, teaches = {...} } or false.
@@ -178,7 +180,7 @@ ns.SignedMoney = signed
 
 -- The things worth saying about an item, most important first: each { left, right, red }. The cached
 -- part comes from computeInfo, "Best use" depends on what is in your bags right now.
---   1 Craft, 2 Vendor flip, 3 Recipe item (Teaches), 4 Best use, 5 Market (Listed), 6 Sells (sell-through),
+--   1 Craft, 2 Vendor flip, 3 Recipe item (Teaches, then its Source when it drops), 4 Best use, 5 Market (Listed), 6 Sells (sell-through),
 --   7 Vendor price and place
 local function candidates(info, use)
   local out = {}
@@ -202,6 +204,7 @@ local function candidates(info, use)
       end
       if #bits == 0 then bits[1] = "no price yet" end
       out[#out + 1] = { "Teaches " .. (t.name or "?"), table.concat(bits, ", ") }
+      if t.source then out[#out + 1] = { "Source", t.source } end
     end
   end
   if use then

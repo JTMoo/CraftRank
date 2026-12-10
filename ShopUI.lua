@@ -101,7 +101,7 @@ function ns.PinRoute()
   if not (list and state.row) then return false end
   local stops = routeStops()
   if #stops == 0 then
-    ns.Print("No vendor stop with a known location in this list.")
+    ns.Print("No vendor stop with a known place in this list.")
     return false
   end
   if not state.route then
@@ -119,7 +119,7 @@ function ns.PinRoute()
   local g = nextStop()
   if not g then
     state.route = nil
-    ns.Print("Route done. Click Pin route to start over.")
+    ns.Print("Route done.")
   else
     pinStop(g)
   end
@@ -155,40 +155,52 @@ function ns.RouteMerchantShown()
   if r.current == key then
     local g = nextStop()
     if g then
-      ns.Print(("Visited %s. Next stop: %s."):format(hit.title, g.title))
+      ns.Print(("%s done. Next: %s."):format(hit.title, g.title))
       pinStop(g)
     else
       state.route = nil
-      ns.Print(("Visited %s. Route done."):format(hit.title))
+      ns.Print(("%s done. Route done."):format(hit.title))
     end
   end
   updateRouteButton()
 end
 
--- Tooltip of the "Learn first" line: where the recipe comes from and what it costs.
+local GREEN = { 0.4, 1, 0.4 }
+local ORANGE = { 1, 0.5, 0.25 }
+
+-- The click line of a tooltip: what a click on this line does, in the same words everywhere. An auction house line says
+-- "Open the AH to search" while the AH is closed.
+local function searchLine(tt, text)
+  if ns.AH.IsOpen() then tt:AddLine(text or "Click: search on the AH", GREEN[1], GREEN[2], GREEN[3])
+  else tt:AddLine("Open the AH to search", ORANGE[1], ORANGE[2], ORANGE[3]) end
+end
+
+-- What a click on a Learn first line does, as a tooltip line.
+local function learnClickLine(tt, L, line)
+  if L.done then return end
+  if line.searchItem then return searchLine(tt) end
+  if line.pinTarget then
+    local what = L.kind == "vendor" and "vendor" or L.kind == "trainer" and "trainer" or L.kind == "quest" and "quest giver" or nil
+    if L.kind == "drop" then
+      local s = ns.Drops.PinSource(L.drop)
+      what = s and s.name or "the drop"
+    end
+    tt:AddLine("Click: pin " .. (what or "it"), GREEN[1], GREEN[2], GREEN[3])
+    return
+  end
+  tt:AddLine("Click: say it in chat", GREEN[1], GREEN[2], GREEN[3])
+end
+
+-- Tooltip of the "Learn first" line: what the recipe costs and where it comes from (the same lines as everywhere), then the click.
 local function showLearnTooltip(line, L)
   GameTooltip:SetOwner(line, "ANCHOR_RIGHT")
-  GameTooltip:AddLine("Learn: " .. L.name, 1, 0.82, 0)
-  if L.plain and L.plain ~= "" then GameTooltip:AddLine(L.plain:gsub("\n", ", "), 0.7, 0.9, 1, true) end
+  GameTooltip:AddLine(L.name, 1, 0.82, 0)
   if L.done then
-    GameTooltip:AddLine("The recipe item is in your bags: use it to learn the craft.", 0.4, 1, 0.4, true)
-  elseif L.cost then
-    GameTooltip:AddDoubleLine("Recipe cost", ns.Money(L.cost) .. " (" .. ns.DescribeAcquire(L.acq.best) .. ")", 1, 0.82, 0, 1, 1, 1)
-    if list and list.payoff then
-      GameTooltip:AddLine(("Pays off after %d craft%s."):format(list.payoff, list.payoff == 1 and "" or "s"), 0.4, 1, 0.4)
-    end
+    GameTooltip:AddLine("In your bags: use it to learn the craft.", GREEN[1], GREEN[2], GREEN[3], true)
   else
-    GameTooltip:AddLine("No gold price known for this recipe (drop, quest or not sold).", 0.7, 0.7, 0.7, true)
+    ns.AddAcquireLines(GameTooltip, L.acq, list and list.row and not list.row.plan and list.row.profit or nil)
   end
-  if L.kind == "trainer" then
-    GameTooltip:AddLine(("Any %s trainer teaches it. Click: say so in chat."):format(L.profession or "profession"), 0.7, 0.7, 0.7, true)
-  elseif L.kind == "ah" and not L.done then
-    GameTooltip:AddLine(ns.AH.IsOpen() and "Click: search the auction house" or "Click: needs the auction house open", 0.4, 1, 0.4)
-  elseif L.kind == "vendor" and not L.done then
-    GameTooltip:AddLine("The vendor is one of the stops below (Pin route). Click: pin it.", 0.4, 1, 0.4, true)
-  else
-    GameTooltip:AddLine("Click: the source in chat", 0.4, 1, 0.4)
-  end
+  learnClickLine(GameTooltip, L, line)
   GameTooltip:Show()
 end
 
@@ -199,11 +211,11 @@ local function showLineTooltip(line)
     GameTooltip:SetOwner(line, "ANCHOR_RIGHT")
     GameTooltip:AddLine(ns.StopText(g), 1, 0.82, 0)
     if g.where and g.any then
-      GameTooltip:AddLine(("Any of them sells these. Click: map pin to the nearest (%s)"):format(g.where.name or "?"), 0.4, 1, 0.4, true)
+      GameTooltip:AddLine(("Click: pin the nearest vendor (%s)"):format(g.where.name or "?"), GREEN[1], GREEN[2], GREEN[3])
     elseif g.where then
-      GameTooltip:AddLine("Click: map pin to this vendor", 0.4, 1, 0.4)
+      GameTooltip:AddLine("Click: pin vendor", GREEN[1], GREEN[2], GREEN[3])
     elseif g.kind == "ah" then
-      GameTooltip:AddLine(ns.AH.IsOpen() and "Click: search the next item still to buy" or "Click: needs the auction house open (Search next)", 0.4, 1, 0.4, true)
+      searchLine(GameTooltip, "Click: search the next item")
     end
     GameTooltip:Show()
     return
@@ -214,7 +226,7 @@ local function showLineTooltip(line)
     GameTooltip:SetItemByID(st.itemID)
     local who = st.crafters and #st.crafters > 0 and table.concat(st.crafters, ", ") or "?"
     GameTooltip:AddDoubleLine("Craft it with", who .. (st.mine and "" or " (alt)"), 1, 0.82, 0, 0.7, 0.9, 1)
-    GameTooltip:AddLine("Click: put the recipe link in chat", 0.4, 1, 0.4)
+    GameTooltip:AddLine("Click: link the recipe in chat", GREEN[1], GREEN[2], GREEN[3])
     GameTooltip:Show()
     return
   end
@@ -222,7 +234,7 @@ local function showLineTooltip(line)
     GameTooltip:SetOwner(line, "ANCHOR_RIGHT")
     GameTooltip:AddLine("Already in your bags", 1, 0.82, 0)
     for _, n in ipairs(line.haveNames) do GameTooltip:AddLine(n, 0.8, 0.8, 0.8) end
-    GameTooltip:AddLine("Click: list them in chat", 0.4, 1, 0.4)
+    GameTooltip:AddLine("Click: list them in chat", GREEN[1], GREEN[2], GREEN[3])
     GameTooltip:Show()
     return
   end
@@ -230,7 +242,7 @@ local function showLineTooltip(line)
   if not m then
     if line.more then
       GameTooltip:SetOwner(line, "ANCHOR_RIGHT")
-      GameTooltip:AddLine("Click: print the whole list to chat", 0.4, 1, 0.4)
+      GameTooltip:AddLine("Click: print the whole list to chat", GREEN[1], GREEN[2], GREEN[3])
       GameTooltip:Show()
     end
     return
@@ -238,11 +250,11 @@ local function showLineTooltip(line)
   GameTooltip:SetOwner(line, "ANCHOR_RIGHT")
   GameTooltip:SetItemByID(m.itemID)
   if line.pinTarget then
-    GameTooltip:AddLine("Click: map pin to " .. (line.pinTarget.name or "the vendor"), 0.4, 1, 0.4)
+    GameTooltip:AddLine("Click: pin vendor", GREEN[1], GREEN[2], GREEN[3])
   elseif line.searchItem then
-    GameTooltip:AddLine(ns.AH.IsOpen() and "Click: search the auction house" or "Click: needs the auction house open", 0.4, 1, 0.4)
+    searchLine(GameTooltip)
   elseif m.done then
-    GameTooltip:AddLine("Click: how many you have", 0.4, 1, 0.4)
+    GameTooltip:AddLine("Click: how many you have", GREEN[1], GREEN[2], GREEN[3])
   end
   GameTooltip:AddLine("Shift-click: link", 0.5, 0.5, 0.5)
   GameTooltip:Show()
@@ -257,21 +269,16 @@ local function stepLink(s)
   return ns.ChatItem(s.itemID)
 end
 
--- "Learn first": says where the recipe comes from.
+-- "Learn first" with nothing to pin or search: says in chat where the recipe comes from.
 local function explainLearn(L)
   if not L then return false end
-  local src = L.plain and L.plain ~= "" and (L.plain:gsub("\n", ", ")) or nil
   if L.done then
-    ns.Print(("%s: the recipe is in your bags, use it to learn the craft."):format(L.name or "?"))
-  elseif L.kind == "trainer" then
-    ns.Print(("%s: any %s trainer teaches it%s."):format(L.name or "?", L.profession or "profession", L.cost and (" for " .. ns.Money(L.cost)) or ""))
-  elseif L.kind == "quest" then
-    ns.Print(("%s: learned from the quest %s."):format(L.name or "?", ns.Training.QuestText(L.quest, L.pin) or "?"))
-  elseif L.otherFaction then
-    ns.Print(("%s: %s. Every vendor, trainer and quest giver that teaches it belongs to that faction."):format(L.name or "?", ns.FactionOnlyText(L.otherFaction)))
-  else
-    ns.Print(("%s: %s"):format(L.name or "?", src or "no source known (drop, quest or not sold)."))
+    ns.Print(("%s: in your bags, use it to learn the craft."):format(L.name or "?"))
+    return
   end
+  local how = ns.LearnHow(L)
+  if L.kind == "trainer" then how = ("any %s trainer"):format(L.profession or "profession") end
+  ns.Print(("%s: %s%s"):format(L.name or "?", L.cost and (ns.Money(L.cost) .. ", ") or "", how))
 end
 
 -- The click of a line: what it does depends on what the line holds. Returns false when nothing happened.
@@ -338,7 +345,7 @@ local function buildEntries(l)
   end
   local out = {}
   if ah then
-    out[#out + 1] = { kind = "head", group = ah, text = "|cffffffffAuction house|r" .. (ns.AH.IsOpen() and "  |cff66ff66click a line to search|r" or ""), cost = ah.cost }
+    out[#out + 1] = { kind = "head", group = ah, text = "|cffffffffAuction house|r", cost = ah.cost }
     local items = {}
     for i, m in ipairs(ah.items) do items[i] = m end
     table.sort(items, function(a, b)
@@ -402,16 +409,17 @@ local function render()
         local searchable = m.kind == "ah" and m.itemID and not m.done and m.buy > 0
         if searchable then line.searchItem = m.itemID end
         local w = (m.mat and m.mat.where and m.mat.where[1]) or m.pin
-        line.pinTarget = w or nil
+        line.pinTarget = (not m.done and w) or nil
         c.qty:SetText(m.buy > 0 and "1" or "")
         local how
-        if m.done then how = "in your bags"
-        elseif m.kind == "ah" then how = "auction house"
+        if m.done then how = "in bags"
+        elseif m.kind == "ah" then how = "AH"
         elseif m.kind == "vendor" then how = "vendor"
-        elseif m.kind == "trainer" then how = m.cost and ("any " .. (m.profession or "") .. " trainer") or ("trainer" .. (m.pin and (" " .. (m.pin.name or "")) or ""))
-        elseif m.kind == "quest" then how = "quest: " .. (m.quest and m.quest.title or "?")
+        elseif m.kind == "trainer" then how = "trainer"
+        elseif m.kind == "quest" then how = "quest"
+        elseif m.kind == "drop" then how = m.drop and m.drop.class == "world" and "world drop" or "drop"
         elseif m.otherFaction then how = ns.FactionOnlyText(m.otherFaction)
-        else how = (m.plain or ""):match("^[^\n]+") or "see tooltip" end
+        else how = (m.plain or ""):match("^[^\n]+") or "no source known" end -- the client's own source text, when it has one
         c.item:SetText(("%s|cff66ccff%s|r %s(%s)|r"):format(m.done and CHECK or "", m.name, GREY, how))
         c.cost:SetText(m.cost and not m.done and ns.Money(m.cost) or GREY .. "-|r")
       elseif e.kind == "mat" then
@@ -448,7 +456,7 @@ local function render()
       line:Show()
     elseif i == shown + 1 and #entries > shown then
       c.qty:SetText(""); c.cost:SetText("")
-      c.item:SetText(("%sand %d more (click: Print to chat)|r"):format(GREY, #entries - shown))
+      c.item:SetText(("%s+%d more|r"):format(GREY, #entries - shown))
       line.more = true
       line:Show()
     else
@@ -464,14 +472,14 @@ local function render()
   panel.tProfit:SetText((profit >= 0 and "|cff40ff40" or "|cffff4040") .. ns.SignedMoney(profit) .. "|r")
   -- The recipe is a one-time cost, kept out of the profit above.
   local L = list.learn
+  panel.tRecipeLabel:SetShown(L ~= nil)
   panel.tRecipe:SetShown(L ~= nil)
+  panel.zRecipe:SetShown(L ~= nil)
   if L then
     local text
-    if L.done then text = "+ recipe in your bags"
-    elseif list.recipeCost then
-      text = "+ recipe " .. ns.Money(list.recipeCost)
-      if list.payoff then text = text .. (", pays off after %d craft%s"):format(list.payoff, list.payoff == 1 and "" or "s") end
-    else text = "+ recipe: price unknown, see Learn first" end
+    if L.done and not list.recipeCost then text = "in bags"
+    elseif list.recipeCost then text = ns.Money(list.recipeCost)
+    else text = GREY .. "no price|r" end
     panel.tRecipe:SetText(text)
   end
   updateRouteButton()
@@ -527,8 +535,8 @@ local function build(parent)
   figure("To buy", "tBuy", -56)
   figure("Sells for", "tSell", -73)
   figure("Profit", "tProfit", -90)
-  panel.tRecipe = panel:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-  panel.tRecipe:SetPoint("TOPLEFT", 16, -108)
+  figure("Recipe (once)", "tRecipe", -107) -- only when the craft is not learned: a one-time cost kept out of the profit
+  panel.tRecipeLabel:SetTextColor(0.7, 0.7, 0.7)
   -- hover zones over the three figures: what each one is made of (plain frames: they only explain)
   local function zone(y, fill)
     local z = CreateFrame("Frame", nil, panel)
@@ -541,28 +549,33 @@ local function build(parent)
   end
   panel.zBuy = zone(-56, function(tt)
     if not list then return false end
-    tt:AddLine("To buy", 1, 1, 1)
-    tt:AddLine(("What you still have to pay for: %s. Materials already in your bags and bank cost nothing here."):format(ns.Money(list.buyCost)), 0.8, 0.8, 0.8, true)
+    tt:AddDoubleLine("To buy", ns.Money(list.buyCost), 1, 0.82, 0, 1, 1, 1)
+    tt:AddLine("What is not in your bags and bank.", 0.7, 0.7, 0.7)
   end)
   panel.zSell = zone(-73, function(tt)
     if not list then return false end
     if list.row.plan then
-      tt:AddLine("Crafts sell for", 1, 1, 1)
-      tt:AddLine(("Everything the planned crafts make, sold at today's AH prices after the 5%% AH cut: %s. Crafts that make something nobody buys count nothing."):format(ns.Money(list.revenue)), 0.8, 0.8, 0.8, true)
+      tt:AddDoubleLine("Crafts sell for", ns.Money(list.revenue), 1, 0.82, 0, 1, 1, 1)
+      tt:AddLine("At today's AH prices after the 5% cut.", 0.7, 0.7, 0.7)
       return
     end
-    tt:AddLine("Sells for", 1, 1, 1)
-    tt:AddLine(("%sx %s at %s each after the 5%% AH cut%s."):format(ns.FormatCount(list.makes), ns.ItemName(list.row.itemID),
-      ns.Money(list.row.net / math.max(1, list.row.yield)), list.row.via == "Vendor" and " (a vendor pays this)" or ""), 0.8, 0.8, 0.8, true)
+    tt:AddDoubleLine("Sells for", ns.Money(list.revenue), 1, 0.82, 0, 1, 1, 1)
+    tt:AddLine(("%sx %s at %s each after the 5%% cut%s."):format(ns.FormatCount(list.makes), ns.ItemName(list.row.itemID),
+      ns.Money(list.row.net / math.max(1, list.row.yield)), list.row.via == "Vendor" and " (vendor price)" or ""), 0.7, 0.7, 0.7, true)
   end)
   panel.zProfit = zone(-90, function(tt)
     if not list then return false end
-    tt:AddLine("Profit", 1, 1, 1)
-    tt:AddDoubleLine("Sells for", ns.Money(list.revenue), 1, 0.82, 0, 1, 1, 1)
-    tt:AddDoubleLine("All materials at market", ns.Money(list.totalCost), 1, 0.82, 0, 1, 1, 1)
-    tt:AddDoubleLine("of which still to buy", ns.Money(list.buyCost), 0.7, 0.7, 0.7, 0.7, 0.7, 0.7)
     tt:AddDoubleLine("Profit", ns.SignedMoney(list.profit), 1, 0.82, 0, 1, 1, 1)
-    tt:AddLine("Owned materials count at their market price, the recipe cost is not included.", 0.6, 0.6, 0.6, true)
+    tt:AddDoubleLine("Sells for", ns.Money(list.revenue), 0.7, 0.7, 0.7, 1, 1, 1)
+    tt:AddDoubleLine("All materials at market", ns.Money(list.totalCost), 0.7, 0.7, 0.7, 1, 1, 1)
+    tt:AddLine("What you own counts at market price. The recipe is not included.", 0.6, 0.6, 0.6, true)
+  end)
+  panel.zRecipe = zone(-107, function(tt)
+    if not (list and list.learn) then return false end
+    local L = list.learn
+    tt:AddDoubleLine("Recipe", L.done and "in bags" or (list.recipeCost and ns.Money(list.recipeCost) or "no price"), 1, 0.82, 0, 1, 1, 1)
+    if list.payoff then tt:AddLine(("Pays off after %d craft%s."):format(list.payoff, list.payoff == 1 and "" or "s"), 0.4, 1, 0.4) end
+    tt:AddLine("A one-time cost, not in the profit.", 0.6, 0.6, 0.6)
   end)
 
   -- Bottom row: quantity, Search next, Pin route, Print to chat
@@ -583,7 +596,7 @@ local function build(parent)
   panel.box = box
   ns.OnHover(box, function(tt)
     tt:AddLine("Number of crafts", 1, 1, 1)
-    if state.row and state.row.plan then tt:AddLine("The plan fixes how many of each craft to make.", 1, 0.5, 0.25, true) end
+    if state.row and state.row.plan then tt:AddLine("Fixed by the plan.", 1, 0.5, 0.25, true) end
   end, "ANCHOR_TOP")
 
   local plus = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
@@ -592,11 +605,11 @@ local function build(parent)
   plus:SetText("+")
   panel.plus = plus
   ns.OnHover(minus, function(tt)
-    if state.row and state.row.plan then tt:AddLine("The plan fixes how many of each craft to make.", 1, 0.5, 0.25, true)
+    if state.row and state.row.plan then tt:AddLine("Fixed by the plan.", 1, 0.5, 0.25, true)
     elseif state.crafts <= 1 then tt:AddLine("At least 1 craft.", 1, 0.5, 0.25) else tt:AddLine("One craft less", 1, 1, 1) end
   end, "ANCHOR_TOP")
   ns.OnHover(plus, function(tt)
-    if state.row and state.row.plan then tt:AddLine("The plan fixes how many of each craft to make.", 1, 0.5, 0.25, true)
+    if state.row and state.row.plan then tt:AddLine("Fixed by the plan.", 1, 0.5, 0.25, true)
     elseif state.crafts >= MAX_CRAFTS then tt:AddLine(("At most %d crafts."):format(MAX_CRAFTS), 1, 0.5, 0.25) else tt:AddLine("One craft more", 1, 1, 1) end
   end, "ANCHOR_TOP")
 
@@ -605,7 +618,7 @@ local function build(parent)
   printBtn:SetPoint("BOTTOMRIGHT", -14, 10)
   printBtn:SetText("Print to chat")
   ns.OnClick(printBtn, function() if list then ns.PrintShoppingList(list) else return false end end)
-  ns.OnHover(printBtn, function(tt) tt:AddLine("Prints this list to chat: about five lines with item links.", 1, 1, 1, true) end, "ANCHOR_TOP")
+  ns.OnHover(printBtn, function(tt) tt:AddLine("Print this list to chat", 1, 1, 1) end, "ANCHOR_TOP")
 
   local routeBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
   routeBtn:SetSize(78, 22)
@@ -613,11 +626,11 @@ local function build(parent)
   routeBtn:SetText("Pin route")
   ns.OnClick(routeBtn, function() return ns.PinRoute() end)
   ns.OnHover(routeBtn, function(tt)
-    tt:AddLine("Pins the nearest vendor stop of this list.", 1, 1, 1, true)
+    tt:AddLine(state.route and "Next stop" or "Pin route", 1, 1, 1)
     if #routeStops() == 0 then
-      tt:AddLine("No vendor stop with a known location in this list.", 1, 0.5, 0.25, true)
+      tt:AddLine("No vendor stop with a known place.", 1, 0.5, 0.25, true)
     else
-      tt:AddLine("Open that vendor, or click again, for the next stop.", 0.4, 1, 0.4, true)
+      tt:AddLine(state.route and "Click: pin the next vendor" or "Click: pin the nearest vendor, then the next", 0.4, 1, 0.4, true)
     end
   end, "ANCHOR_RIGHT")
   panel.pinRoute = routeBtn
@@ -630,11 +643,11 @@ local function build(parent)
   ns.OnHover(nextBtn, function(tt)
     tt:AddLine("Search next", 1, 1, 1)
     if not ns.AH.IsOpen() then
-      tt:AddLine("Open the auction house (Buy tab) first.", 1, 0.5, 0.25, true)
+      tt:AddLine("Open the AH to search", 1, 0.5, 0.25, true)
     elseif #pendingAH() == 0 then
-      tt:AddLine("Nothing is left to buy at the auction house.", 1, 0.5, 0.25, true)
+      tt:AddLine("Nothing left to buy at the AH.", 1, 0.5, 0.25, true)
     else
-      tt:AddLine("Searches the next auction house line that still has to be bought.", 0.8, 0.8, 0.8, true)
+      tt:AddLine("Click: search the next item", 0.4, 1, 0.4, true)
     end
   end, "ANCHOR_RIGHT")
   panel.searchNext = nextBtn
@@ -733,7 +746,7 @@ function ns.ShopSearchNext()
   if not list then return false end
   local pending = #pendingAH() > 0 and pendingAH() or nil
   if not pending then
-    ns.Print("Nothing left to buy at the auction house.")
+    ns.Print("Nothing left to buy at the AH.")
     return false
   end
   local pick = pending[1]
@@ -754,7 +767,7 @@ function ns.ShopAHChanged(opened)
   applyPlan()
   local n = #pendingAH()
   if n > 0 then
-    ns.Print(("Shopping list for %s: %d item(s) to buy here. Right-click the craft to open it, then click Search next."):format(
+    ns.Print(("Shopping list for %s: %d item(s) to buy here. Open it, then click Search next."):format(
       ns.ItemName(state.row.itemID), n))
   end
 end

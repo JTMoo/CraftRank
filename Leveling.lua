@@ -378,7 +378,8 @@ function L.Plan(list, from, target, learnedOnly, ctx)
       bought[c.recipeID] = true
       plan.learnCost = plan.learnCost + c.learnCost
       plan.learnRows[#plan.learnRows + 1] = c.row
-      plan.learnNames[#plan.learnNames + 1] = { name = ns.RecipeName(c.recipe), cost = c.learnCost, recipeID = c.recipeID, kind = c.acq and c.acq.best and c.acq.best.kind }
+      plan.learnNames[#plan.learnNames + 1] = { name = ns.RecipeName(c.recipe), cost = c.learnCost, recipeID = c.recipeID, kind = c.acq and c.acq.best and c.acq.best.kind,
+                                                how = c.acq and c.acq.drop and ns.Drops.Text(c.acq.drop) or nil }
     end
     if cur and cur.recipeID == c.recipeID and cur.over == over then
       cur.to = s + 1
@@ -405,15 +406,11 @@ function L.Plan(list, from, target, learnedOnly, ctx)
   return plan
 end
 
--- "At 75: train Journeyman (4s 50c, needs level 10), trainer Brikk Keencraft, Booty Bay" for a training step
+-- "At 75: train Journeyman, 4s 50c, trainer Brikk Keencraft, Booty Bay" for a training step (what it needs: the tooltip)
 function L.TrainText(st)
   local info = st.info
-  local bits = {}
-  if info and info.cost and info.cost > 0 then bits[#bits + 1] = ns.Money(info.cost) end
-  if info and info.skill and info.skill > 0 then bits[#bits + 1] = ("needs skill %d"):format(info.skill) end
-  if info and info.level and info.level > 0 then bits[#bits + 1] = ("level %d"):format(info.level) end
   local head = ("At %d: train %s"):format(st.from, st.name)
-  if #bits > 0 then head = head .. " (" .. table.concat(bits, ", ") .. ")" end
+  if info and info.cost and info.cost > 0 then head = head .. ", " .. ns.Money(info.cost) end
   return head .. ", " .. ns.Training.SourceText(info)
 end
 
@@ -451,11 +448,10 @@ function L.PrintPlan(plan, title, list)
     return
   end
   local buy = list and list.buyCost
-  out(("%s: about %s crafts, crafts earn %s%s%s%s%s"):format(title, ns.FormatCount(plan.crafts), ns.SignedMoney(plan.gold),
-    plan.learnCost > 0 and (", recipes " .. ns.Money(plan.learnCost)) or "",
+  out(("%s: %s crafts, net %s%s%s%s"):format(title, ns.FormatCount(plan.crafts), ns.SignedMoney(plan.net),
     (plan.trainCost or 0) > 0 and (", training " .. ns.Money(plan.trainCost)) or "",
-    buy and (", materials to buy " .. ns.Money(buy)) or "",
-    plan.reached and "" or (", stops at %d (no craft left that gives skill-ups)"):format(plan.to)))
+    buy and (", buy " .. ns.Money(buy)) or "",
+    plan.reached and "" or (", stops at %d"):format(plan.to)))
   local crafts = {}
   for _, st in ipairs(plan.steps) do if not st.train then crafts[#crafts + 1] = st end end
   local lines = {}
@@ -486,7 +482,7 @@ function L.PrintPlan(plan, title, list)
     local bits = {}
     for i, l in ipairs(plan.learnNames) do
       if i > 3 then bits[#bits + 1] = ("+%d more"):format(#plan.learnNames - 3); break end
-      bits[#bits + 1] = ("%s (%s)"):format(l.name, l.cost and ns.Money(l.cost) or "?")
+      bits[#bits + 1] = ("%s (%s)"):format(l.name, l.cost and ns.Money(l.cost) or l.how or "?")
     end
     out("Learn first: " .. table.concat(bits, ", "))
   end

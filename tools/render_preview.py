@@ -144,6 +144,14 @@ NS.VendorDB.Where = function(info)
     end
     return out
   end
+  if info.npcs and info.source == "Forever" then -- mobs of the drop data: their real position data, as the vendors have
+    local out = {}
+    for _, id in ipairs(info.npcs) do
+      local n = NS.VendorDB.Npc(id)
+      if NS.FactionAllows(n.faction) and n.map then out[#out + 1] = setmetatable({ npcID = id, zone = n.zone, dist = 900, sameContinent = true }, { __index = n }) end
+    end
+    return out
+  end
   local list = MULTI[info.itemID]
   if not list then
     list = {}
@@ -153,6 +161,11 @@ NS.VendorDB.Where = function(info)
   for i, w in ipairs(list) do out[i] = setmetatable({}, { __index = w }) end
   return out
 end
+-- a made-up map for the drops: open-world spawns land in Elwynn Forest (the dungeon entrances come with their own map)
+C_Map.GetMapInfo = function(m) return { name = m == 1429 and "Elwynn Forest" or ("Map" .. m), mapID = m, mapType = 3 } end
+C_Map.GetMapPosFromWorldPos = function() return 1429, { x = 0.45, y = 0.55 } end
+C_Map.GetMapInfoAtPosition = function() return nil end
+function CreateVector2D(x, y) return { x = x, y = y } end
 -- the unlearned craft from the bundled data, taught by a vendor
 NS.recipeDB.items[2158] = 2406
 C_TradeSkillUI.GetRecipeSourceText = function() return "|cffffd100Vendor:|r Bob|nOrgrimmar" end
@@ -1106,7 +1119,7 @@ def s_shop_ah(L, ctx):
 
 @state("shopping_learn_first", "Shopping list of an unlearned craft (Learn first)")
 def s_shop_learn(L, ctx):
-    L.execute('''SlashCmdList.CRAFTRANK(""); NS.RefreshUI()
+    L.execute('''NS.db.settings.minListed = 0; SlashCmdList.CRAFTRANK(""); NS.RefreshUI()
       local row
       for _, f in ipairs(FindAll(function(x) return x.cells ~= nil and x.data ~= nil and x:IsShown() end, CraftRankFrame)) do
         if f.data.learned == false and f.data.itemID == 2307 then row = f end
@@ -1585,6 +1598,103 @@ def s_level_tip(L, ctx):
     L.execute(LEVEL_LUA + """SlashCmdList.CRAFTRANK("level"); RunTimers()
       local rows = FindAll(function(f) return f.cells ~= nil and f.data ~= nil and f.data.kind == "level" and f:IsShown() end, CraftRankLevelPanel)
       rows[1]._scripts.OnEnter(rows[1])""")
+    return {"roots": ["CraftRankFrame"], "tip": True}
+
+
+SHOP_HOVER_LUA = """local function hoverLine(pred)
+  for _, l in ipairs(FindAll(function(f) return f.cells ~= nil and f.cells.item ~= nil and f:IsShown() and pred(f) end, CraftRankShopFrame)) do l._scripts.OnEnter(l); return l end
+end
+"""
+
+
+@state("shopping_item_hover_ah_closed", "Shopping list: hovering an item bought at the AH while the AH is closed (the tooltip says to open it)")
+def s_shop_item_closed(L, ctx):
+    L.execute(ROWS_LUA + SHOP_HOVER_LUA + """SlashCmdList.CRAFTRANK(""); NS.RefreshUI(); RunTimers()
+      NS.ShowShoppingList(rowFor(91102, "craft").data, CraftRankFrame); RunTimers()
+      hoverLine(function(f) return f.searchItem ~= nil end)""")
+    return {"roots": ["CraftRankFrame"], "tip": True}
+
+
+@state("shopping_item_hover_ah_open", "Shopping list: hovering an item bought at the AH while the AH is open (click searches it)")
+def s_shop_item_open(L, ctx):
+    L.execute(ROWS_LUA + SHOP_HOVER_LUA + """AuctionHouseFrame = CreateFrame("Frame", "AuctionHouseFrame"); Fire("AUCTION_HOUSE_SHOW"); AuctionHouseFrame:Show()
+      SlashCmdList.CRAFTRANK(""); NS.RefreshUI(); RunTimers()
+      NS.ShowShoppingList(rowFor(91102, "craft").data, CraftRankFrame); RunTimers()
+      hoverLine(function(f) return f.searchItem ~= nil end)""")
+    return {"roots": ["CraftRankFrame"], "tip": True}
+
+
+@state("shopping_vendor_hover", "Shopping list: hovering a vendor item (click pins the vendor)")
+def s_shop_vendor_hover(L, ctx):
+    L.execute(ROWS_LUA + SHOP_HOVER_LUA + """SlashCmdList.CRAFTRANK(""); NS.RefreshUI(); RunTimers()
+      NS.ShowShoppingList(rowFor(91102, "craft").data, CraftRankFrame); RunTimers()
+      hoverLine(function(f) return f.pinTarget ~= nil and f.searchItem == nil end)""")
+    return {"roots": ["CraftRankFrame"], "tip": True}
+
+
+DROP_LUA = """-- the Leatherworking recipe item 2406 stops being sold by a vendor and drops instead
+NS.db.vendorItems[2406] = nil; AH[2406] = nil; NS.db.settings.minListed = 0; NS.Prices.ClearCache()
+"""
+
+
+def _drop_learn(named):
+    lua = DROP_LUA
+    if named:
+        lua += 'NS.dropDB.items[2406] = { "d", 1, 14, 15, { { "c", 590, 300 }, { "c", 3530, 200 } } }\nNS.ClearFactionCache()\n'
+    return ROWS_LUA + SHOP_HOVER_LUA + lua + """SlashCmdList.CRAFTRANK(""); NS.RefreshUI(); RunTimers()
+      local row
+      for _, f in ipairs(rowsOf("craft")) do if f.data.learned == false and f.data.itemID == 2307 then row = f end end
+      NS.ShowShoppingList(row.data, CraftRankFrame); RunTimers()
+      hoverLine(function(f) return f.learn ~= nil end)"""
+
+
+@state("shopping_learn_drop", "Shopping list, Learn first: the recipe drops from a mob (tooltip names it with its zone and chance, click pins it)")
+def s_shop_learn_drop(L, ctx):
+    L.execute(_drop_learn(True))
+    return {"roots": ["CraftRankFrame"], "tip": True}
+
+
+@state("shopping_learn_world_drop", "Shopping list, Learn first: a world drop (many mobs, no place to go)")
+def s_shop_learn_world(L, ctx):
+    L.execute(_drop_learn(False))
+    return {"roots": ["CraftRankFrame"], "tip": True}
+
+
+@state("row_tooltip_drop", "Row tooltip of an unlearned craft whose recipe drops (Crafts tab)")
+def s_rowtip_drop(L, ctx):
+    L.execute(ROWS_LUA + DROP_LUA + """NS.dropDB.items[2406] = { "d", 1, 14, 15, { { "c", 590, 300 }, { "c", 3530, 200 } } }
+      SlashCmdList.CRAFTRANK(""); NS.RefreshUI(); RunTimers()
+      for _, f in ipairs(rowsOf("craft")) do if f.data.learned == false and f.data.itemID == 2307 then f._scripts.OnEnter(f) end end""")
+    return {"roots": ["CraftRankFrame"], "tip": True}
+
+
+@state("row_tooltip_world_drop", "Row tooltip of an unlearned craft whose recipe is a world drop")
+def s_rowtip_world(L, ctx):
+    L.execute(ROWS_LUA + DROP_LUA + """SlashCmdList.CRAFTRANK(""); NS.RefreshUI(); RunTimers()
+      for _, f in ipairs(rowsOf("craft")) do if f.data.learned == false and f.data.itemID == 2307 then f._scripts.OnEnter(f) end end""")
+    return {"roots": ["CraftRankFrame"], "tip": True}
+
+
+@state("item_tooltip_recipe_drop", "Item tooltip of a recipe item that drops: Teaches, then the Source")
+def s_item_recipe_drop(L, ctx):
+    L.execute(DROP_LUA + """NS.dropDB.items[2406] = { "d", 1, 14, 15, { { "c", 590, 300 }, { "c", 3530, 200 } } }
+      C_Item.GetItemInfoInstant = function(id) return id, "Recipe", "Leather", "", 1, (id == 2406) and 9 or 0, 0 end
+      TIPDATA = {}; TIPLINES = {}; GameTooltip:SetOwner(UIParent); TIPDATA = {}
+      GameTooltip:SetItemByID(2406)
+      NS.InvalidateTipCache()
+      POSTCALLS[Enum.TooltipDataType.Item](GameTooltip, { id = 2406 })""")
+    return {"roots": [], "tip": True, "plain_tip_item": True}
+
+
+@state("leveling_drop_tooltip", "Leveling tab: hovering a recipe you have not learned that only drops (what it costs or where it drops)")
+def s_level_drop(L, ctx):
+    L.execute(LEVEL_LUA + """SlashCmdList.CRAFTRANK("level"); RunTimers()
+      for _ = 1, 12 do
+        local rows = FindAll(function(f) return f.cells ~= nil and f.data ~= nil and f.data.kind == "level" and f:IsShown() end, CraftRankLevelPanel)
+        for _, r in ipairs(rows) do if r.data.c.acq and r.data.c.acq.drop and not r.data.learned and not TIPDONE then r._scripts.OnEnter(r); TIPDONE = true end end
+        if TIPDONE then break end
+        CraftRankLevelPanel._scripts.OnMouseWheel(CraftRankLevelPanel, -1); RunTimers()
+      end""")
     return {"roots": ["CraftRankFrame"], "tip": True}
 
 
