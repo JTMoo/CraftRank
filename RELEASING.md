@@ -1,4 +1,27 @@
-# Releasing CraftRank to CurseForge
+# Releasing CraftRank
+
+Two flows. **Beta zips with an installer for testers** (active, built only on request) and **CurseForge** (prepared, not active).
+
+## Beta release (testers, no CurseForge needed)
+
+Workflow: `.github/workflows/beta-release.yml`. It never runs on a push. It runs the addon tests (`tests/test_mock.py`) and the installer tests (`installer/test_installer.py`), then builds the zips with `tools/build_release.py` into `dist/`:
+
+- `CraftRank-<version>-beta.zip`: `CraftRank/` (the addon) + `Install CraftRank (Windows).bat` + `Install-CraftRank.ps1` + `Install CraftRank (Mac).command` + `INSTALL.txt`. **This is the one to send to testers.**
+- `CraftRank-<version>.zip`: the addon only (what CurseForge will get later).
+
+`<version>` is the one in `CraftRank.toc`.
+
+1. Bump `## Version:` in `CraftRank.toc` on `develop`, merge `develop` into `main`.
+2. Either create a GitHub Release on `main` (Releases, Draft a new release, tag `vX.Y.Z`, Publish): the workflow attaches both zips to the release. Or run it by hand (Actions, "Beta release", Run workflow, optional note): the zips are kept as the workflow artifact `CraftRank-beta` (30 days by default).
+3. Send testers the `-beta.zip` (download link from the release). They extract it and double-click the installer for their system.
+
+Locally: `python3 tools/build_release.py` (needs only Python and git), then `python3 installer/test_installer.py`. Both are the same commands CI runs.
+
+The installers are plain, readable scripts (no compiled or signed binaries, no network, no telemetry, no admin rights unless the user chooses "Run as administrator"). They find the WoW folders (default places, all drives, Battle.net registry entries, `/Applications` on Mac), preselect `_forever_` (WoW Forever), copy the addon to `<client>/Interface/AddOns/CraftRank`, keep the previous copy as `CraftRank.bak` and never touch `WTF`. Testers will see a SmartScreen (Windows) or Gatekeeper (Mac, use right-click, Open) warning because the files are unsigned: `INSTALL.txt` says so. Checked on Linux only (fake folder trees, `pwsh` for the PowerShell script); a real Windows and Mac run is still worth doing once per change to the scripts.
+
+When the addon is on CurseForge, testers can use the CurseForge app and this flow can stay as a fallback.
+
+# CurseForge release
 
 Status: **prepared, not active.** Nothing runs on GitHub or CurseForge until the steps under "Activate" are done.
 
@@ -9,7 +32,7 @@ Status: **prepared, not active.** Nothing runs on GitHub or CurseForge until the
 
 ## What is prepared
 
-- `.pkgmeta`: package folder name and the dev-only files left out of the zip (`tests`, `tools`, `CLAUDE.md`, ...).
+- `.pkgmeta`: package folder name and the dev-only files left out of the zip (`tests`, `tools`, `installer`, `CLAUDE.md`, ...). `tools/build_release.py` reads the same list for the beta zips.
 - `.github/workflows/release.yml.disabled`: the release workflow (BigWigs packager). The `.disabled` ending makes GitHub ignore it.
 
 ## Activate (one time)
