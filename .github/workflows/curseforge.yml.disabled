@@ -1,10 +1,11 @@
 # DISABLED: GitHub ignores this file because it does not end in .yml/.yaml.
-# To activate, see RELEASING.md (rename to release.yml).
+# To activate, see RELEASING.md (rename to curseforge.yml). It is not release.yml: that name is the
+# GitHub release workflow that runs on every push to main.
 #
 # Tag push (vX.Y.Z on main)  -> package and upload to CurseForge (and a GitHub release).
 # Manual run (workflow_dispatch) -> package only (-d: no upload), zip is attached as a build artifact.
 
-name: Release
+name: CurseForge release
 
 on:
   push:

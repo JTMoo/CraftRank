@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Renders CraftRank's UI states to PNG without the game (an approximation, see the README dev section).
+"""Renders CraftRank's UI states to PNG without the game (an approximation, see docs/DATA.md).
 
 It loads the addon in the mock WoW runtime (tests/mockenv.py) with a sample data set, drives the UI like a
 user, dumps the mock frame tree for each state, resolves the anchors to rectangles, writes one HTML file per
@@ -25,6 +25,20 @@ SCREEN_W, SCREEN_H = 1920, 1080  # the UI space of a 1080p screen at UI scale 1 
 FONT_FILE = "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf"
 FONT_FILE_BOLD = "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf"
 FONT_SCALE = 0.86  # DejaVu Serif is wider than Friz Quadrata; scale both rendering and measuring
+
+
+def check_environment():
+    """Fail with a clear message when Pillow or the DejaVu fonts are missing (the text measuring needs both)."""
+    try:
+        from PIL import ImageFont  # noqa: F401
+    except ImportError:
+        sys.exit("render_preview needs Pillow: pip install pillow")
+    for f in (FONT_FILE, FONT_FILE_BOLD):
+        if not os.path.isfile(f):
+            sys.exit("render_preview needs the DejaVu fonts, missing: %s (Debian/Ubuntu: apt-get install fonts-dejavu-core)" % f)
+
+
+check_environment()
 
 GOLD = (1.0, 0.82, 0.0)
 WHITE = (1.0, 1.0, 1.0)
