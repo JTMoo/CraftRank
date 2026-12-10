@@ -6,22 +6,32 @@ local _, ns = ...
 --   * Blizzard's tabs are AuctionHouseFrame.Tabs entries bound to display modes (AuctionHouseFrameDisplayMode,
 --     tabsForDisplayMode, PanelTemplates_SetNumTabs). Adding a tab or a display mode to those tables would put
 --     our code into Blizzard's SetDisplayMode path, so we do not touch any of it.
---   * Our tab is a separate button placed after the last Blizzard tab (same spacing as the AuctionHouseFrame
+--   * Our tab is a separate button placed after the right-most tab of the window (same spacing as the AuctionHouseFrame
 --     XML), created from PanelTabButtonTemplate with a CraftRank frame as the creation parent (the template's
 --     parentArray="Tabs" then fills our own table, not AuctionHouseFrame.Tabs) and re-parented to the window.
+--   * "Right-most" is measured, not assumed: other auction house addons (Auctionator, Auctioneer, TSM) add tabs to the
+--     same row, usually anchored to Blizzard's last tab like ours. T.Place looks at every tab-like button of the
+--     window (Blizzard's Tabs, then any shown Button in the tab row), anchors ours behind the one that ends furthest
+--     right and re-checks when the window shows, after short delays and after every display-mode change, because
+--     the other addon may build its tabs after ours. If our tab would still overlap another one or leave the
+--     screen, a plain button under the window is shown instead (the page is the same). /crank ahtab prints the
+--     measurements.
 --   * Its page is a plain frame over the window's content area. A click shows the page; any Blizzard tab hides
 --     it again through hooksecurefunc(AuctionHouseFrame, "SetDisplayMode"), a post-hook that runs after
 --     Blizzard's own code and cannot change what it does.
---   * Without the template (or without AuctionHouseFrame.AuctionsTab) the same page opens from a plain button
+--   * Without the template (or without any tab to anchor to) the same page opens from a plain button
 --     under the window. Without AuctionHouseFrame nothing is created; /crank scanmarket still works.
 -- Every call that touches Blizzard frames is inside pcall.
 
 ns.AHTab = {}
 local T = ns.AHTab
 
-local page, tab, button, holder
+local page, holder
+local tab -- the clickable that is in use: the panel tab, or the fallback button
+local panelTab, fallback -- the tab in the row, and the plain button under the window
 local hooked = false
 local widgets = {}
+local state = { mode = "none" } -- what T.Place decided last (T.Diagnose prints it)
 
 local function fmt(n) return ns.FormatCount and ns.FormatCount(n) or tostring(n) end
 
@@ -199,6 +209,215 @@ local function buildPage(parent)
   widgets.open = open
 end
 
+-- ---- Placement ----------------------------------------------------------------------------------------
+
+local OVERLAP_OK = 20 -- Blizzard's own tabs overlap by 15 (the -15 offset); more than this is a collision
+local ROW_TOLERANCE = 22 -- a tab belongs to the row when its middle is this close to the Blizzard tabs' middle
+
+local function call(obj, method, ...)
+  if not (obj and obj[method]) then return nil end
+  local ok, a, b, c, d = pcall(obj[method], obj, ...)
+  if ok then return a, b, c, d end
+end
+
+local function rect(f)
+  local l, r, t, b = call(f, "GetLeft"), call(f, "GetRight"), call(f, "GetTop"), call(f, "GetBottom")
+  if type(l) == "number" and type(r) == "number" and type(t) == "number" and type(b) == "number" then return l, r, t, b end
+end
+
+local function describeRect(f)
+  local l, r, t, b = rect(f)
+  if not l then return "no position yet" end
+  return ("x %d..%d, y %d..%d"):format(l, r, b, t)
+end
+
+local function relOf(f, i)
+  local ok, _, rel = pcall(f.GetPoint, f, i or 1)
+  if ok and type(rel) == "table" then return rel end
+end
+
+-- Is `frame` anchored to `target`, directly or through other frames? (Anchoring to such a frame would be a cycle.)
+local function anchoredTo(frame, target, depth)
+  depth = depth or 0
+  if frame == target then return true end
+  if depth > 12 or not frame then return false end
+  local n = tonumber(call(frame, "GetNumPoints")) or 1
+  for i = 1, math.max(1, math.min(n, 6)) do
+    local rel = relOf(frame, i)
+    if rel and rel ~= frame and anchoredTo(rel, target, depth + 1) then return true end
+  end
+  return false
+end
+
+local function ours(f)
+  return f == panelTab or f == fallback or f == tab or (page and f == page) or f == holder
+end
+
+local function nameOf(f, ahf)
+  local n = call(f, "GetName")
+  if n then return n end
+  if ahf and type(ahf.Tabs) == "table" then
+    for i, t in ipairs(ahf.Tabs) do if t == f then return "Tabs[" .. i .. "]" end end
+  end
+  return "<unnamed " .. tostring(call(f, "GetObjectType") or "frame") .. ">"
+end
+
+local function isButton(f)
+  local t = call(f, "GetObjectType")
+  return t == "Button" or t == "CheckButton"
+end
+
+-- Blizzard's own tabs, in order (nothing here is changed; they are only read).
+local function blizzardTabs(ahf)
+  local list, seen = {}, {}
+  local function add(f)
+    if type(f) == "table" and not seen[f] and not ours(f) then seen[f] = true; list[#list + 1] = f end
+  end
+  add(ahf.BuyTab); add(ahf.SellTab); add(ahf.AuctionsTab)
+  if type(ahf.Tabs) == "table" then for _, t in ipairs(ahf.Tabs) do add(t) end end
+  return list
+end
+
+-- Every tab-like button of the window except ours. Returns the list and the Blizzard tab list.
+local function collectTabs(ahf)
+  local blizz = blizzardTabs(ahf)
+  local list, seen = {}, {}
+  for _, f in ipairs(blizz) do seen[f] = true; list[#list + 1] = f end
+  -- the row the Blizzard tabs sit in (middle line)
+  local rowY
+  for _, f in ipairs(blizz) do
+    local _, _, t, b = rect(f)
+    if t then rowY = (t + b) / 2; break end
+  end
+  local kids = { pcall(ahf.GetChildren, ahf) }
+  if kids[1] then
+    for i = 2, #kids do
+      local f = kids[i]
+      if type(f) == "table" and not seen[f] and not ours(f) and isButton(f) then
+        local name = call(f, "GetName") or ""
+        local height = tonumber(call(f, "GetHeight")) or 0
+        local l, r, t, b = rect(f)
+        local inRow
+        if l and rowY then
+          inRow = math.abs((t + b) / 2 - rowY) <= ROW_TOLERANCE and height <= 48
+        else
+          inRow = name:find("Tab", 1, true) ~= nil -- no measurements yet: go by the name
+        end
+        if inRow and call(f, "IsShown") ~= false then seen[f] = true; list[#list + 1] = f end
+      end
+    end
+  end
+  return list, blizz
+end
+
+-- Where do we stand? Returns "ok", "unknown", "offscreen" or "overlap" (with the other tab's name).
+local function verdict(ahf, button, others)
+  local l, r, t, b = rect(button)
+  if not l then return "unknown" end
+  local screenR = tonumber(call(UIParent, "GetRight"))
+  if (screenR and r > screenR + 1) or l < -1 then return "offscreen" end
+  for _, f in ipairs(others) do
+    if f ~= button and call(f, "IsShown") ~= false and not anchoredTo(f, button) then
+      local fl, fr, ft, fb = rect(f)
+      if fl then
+        local across = math.min(r, fr) - math.max(l, fl)
+        local down = math.min(t, ft) - math.max(b, fb)
+        if across > OVERLAP_OK and down > 4 then return "overlap", f end
+      end
+    end
+  end
+  return "ok"
+end
+
+local function setActive(btn)
+  if tab == btn then return end
+  local wasOpen = page and page:IsShown()
+  if tab and tab ~= btn then
+    if tab == panelTab and PanelTemplates_DeselectTab and tab.panelTab then pcall(PanelTemplates_DeselectTab, tab) end
+    tab:Hide()
+  end
+  tab = btn
+  if tab then tab:Show() end
+  if wasOpen then showPage() end
+end
+
+local function ensureFallback(ahf)
+  if fallback then return fallback end
+  fallback = CreateFrame("Button", panelTab and "CraftRankAHButton" or "CraftRankAHTab", ahf, "UIPanelButtonTemplate")
+  fallback:SetSize(110, 22)
+  fallback:SetText("CraftRank")
+  fallback:SetPoint("TOPRIGHT", ahf, "BOTTOMRIGHT", -8, -4)
+  fallback:Hide()
+  ns.OnClick(fallback, function()
+    if page:IsShown() then hidePage() else showPage() end
+    return "tab"
+  end)
+  ns.OnHover(fallback, function(tt) tt:AddLine("CraftRank: scan the auction house, see what is listed.", 1, 1, 1, true) end, "ANCHOR_RIGHT")
+  return fallback
+end
+
+-- Puts the tab behind the right-most other tab and checks the result. Safe to call at any time and as often as
+-- you like: it only moves our own button.
+function T.Place(reason)
+  local ahf = AuctionHouseFrame
+  if not (ahf and page) then return state end
+  local ok, err = pcall(function()
+    state.reason = reason
+    if not panelTab then
+      -- nothing to attach a tab to: the plain button under the window
+      state.mode, state.why = "button", "no tab template or no tab to anchor to"
+      setActive(ensureFallback(ahf))
+      return
+    end
+    local others, blizz = collectTabs(ahf)
+    state.others = #others
+    -- the right-most one that is not (indirectly) anchored to us; without measurements the last Blizzard tab
+    local anchor, anchorRight
+    for _, f in ipairs(others) do
+      if not anchoredTo(f, panelTab) then
+        local _, r = rect(f)
+        if r and (not anchorRight or r > anchorRight) then anchor, anchorRight = f, r end
+      end
+    end
+    if not anchor then anchor = blizz[#blizz] or others[#others] end
+    if not anchor then
+      state.mode, state.why = "button", "no tab found to anchor to"
+      setActive(ensureFallback(ahf))
+      return
+    end
+    if relOf(panelTab) ~= anchor then
+      panelTab:ClearAllPoints()
+      panelTab:SetPoint("LEFT", anchor, "RIGHT", -15, 0)
+    end
+    state.anchor = nameOf(anchor, ahf)
+    local v, other = verdict(ahf, panelTab, others)
+    state.verdict = v
+    state.collides = other and nameOf(other, ahf) or nil
+    if v == "offscreen" or v == "overlap" then
+      state.mode = "button"
+      state.why = v == "overlap" and ("the tab would sit on top of " .. tostring(state.collides)) or "the tab would be off the screen"
+      setActive(ensureFallback(ahf))
+    else
+      state.mode, state.why = "tab", nil
+      setActive(panelTab)
+    end
+  end)
+  if not ok then
+    ns.ReportError("auction house tab placement", err)
+    -- never leave the player without a way in
+    pcall(function() setActive(ensureFallback(ahf)) end)
+    state.mode, state.why = "button", "placement failed: " .. tostring(err)
+  end
+  return state
+end
+
+-- Place now and again shortly after: other addons build their tabs when the window loads or opens.
+local function placeSoon(reason)
+  T.Place(reason)
+  ns.After(0.5, function() T.Place(reason .. "+0.5s") end, "auction house tab placement")
+  ns.After(2, function() T.Place(reason .. "+2s") end, "auction house tab placement")
+end
+
 -- Creates the tab and its page once AuctionHouseFrame exists. Returns true when something is there to click.
 function T.Ensure()
   if page then return true end
@@ -206,10 +425,7 @@ function T.Ensure()
   if not ahf then return false end
   local ok, err = pcall(function()
     buildPage(ahf)
-    local anchor = ahf.AuctionsTab
-    local list = type(ahf.Tabs) == "table" and ahf.Tabs or nil
-    if list and #list > 0 then anchor = list[#list] end
-    if anchor then
+    if #blizzardTabs(ahf) > 0 then
       holder = CreateFrame("Frame", "CraftRankAHTabHolder", UIParent)
       holder:Hide()
       local okT, t = pcall(CreateFrame, "Button", "CraftRankAHTab", holder, "PanelTabButtonTemplate")
@@ -217,32 +433,28 @@ function T.Ensure()
         t.panelTab = true
         t:SetParent(ahf)
         t:SetText("CraftRank")
-        t:SetPoint("LEFT", anchor, "RIGHT", -15, 0)
         if PanelTemplates_TabResize then pcall(PanelTemplates_TabResize, t, 20, nil, 70) end
-        tab = t
+        panelTab = t
+        ns.OnClick(t, function()
+          if page:IsShown() then hidePage() else showPage() end
+          return "tab"
+        end)
+        ns.OnHover(t, function(tt) tt:AddLine("CraftRank: scan the auction house, see what is listed.", 1, 1, 1, true) end, "ANCHOR_RIGHT")
       end
     end
-    if not tab then
-      tab = CreateFrame("Button", "CraftRankAHTab", ahf, "UIPanelButtonTemplate")
-      tab:SetSize(110, 22)
-      tab:SetText("CraftRank")
-      tab:SetPoint("TOPRIGHT", ahf, "BOTTOMRIGHT", -8, -4)
-    end
-    ns.OnClick(tab, function()
-      if page:IsShown() then hidePage() else showPage() end
-      return "tab"
-    end)
-    ns.OnHover(tab, function(tt) tt:AddLine("CraftRank: scan the auction house, see what is listed.", 1, 1, 1, true) end, "ANCHOR_RIGHT")
+    T.Place("create")
     -- Blizzard's tabs hide our page (post-hook: Blizzard's code runs first and unchanged)
     if not hooked and hooksecurefunc and type(ahf.SetDisplayMode) == "function" then
-      hooked = pcall(hooksecurefunc, ahf, "SetDisplayMode", function() hidePage() end)
+      hooked = pcall(hooksecurefunc, ahf, "SetDisplayMode", function() hidePage(); T.Place("display mode") end)
     end
     ns.OnHook(ahf, "OnHide", function() hidePage() end) -- HookScript: Blizzard's own OnHide stays
+    ns.OnHook(ahf, "OnShow", function() placeSoon("shown") end)
   end)
   if not ok then
     ns.ReportError("auction house tab", err)
     return false
   end
+  placeSoon("create")
   return true
 end
 
@@ -255,6 +467,46 @@ end
 
 function T.Page() return page end
 function T.Tab() return tab end
+function T.PanelTab() return panelTab end
+function T.Fallback() return fallback end
+
+-- What T.Place decided: "tab" (in the tab row), "button" (plain button under the window, with the reason) or "none".
+function T.Status() return state.mode, state.why end
+
+-- The measurements /crank ahtab prints: a list of lines and a one-line verdict (PASS or FAIL, text).
+function T.Diagnose()
+  local lines = {}
+  local ahf = AuctionHouseFrame
+  if not ahf then
+    return { "AuctionHouseFrame does not exist yet (open the auction house once)." }, "SKIP", "the auction house window is not loaded yet"
+  end
+  lines[#lines + 1] = ("AuctionHouseFrame: %s, %s"):format(call(ahf, "IsShown") and "shown" or "hidden", describeRect(ahf))
+  if page then T.Place("diagnose") end
+  local others, blizz = collectTabs(ahf)
+  local isBlizz = {}
+  for _, f in ipairs(blizz) do isBlizz[f] = true end
+  for _, f in ipairs(others) do
+    lines[#lines + 1] = ("%s tab %s: %s%s"):format(isBlizz[f] and "Blizzard" or "other addon", nameOf(f, ahf), describeRect(f),
+      call(f, "IsShown") == false and " (hidden)" or "")
+  end
+  if #others == 0 then lines[#lines + 1] = "no other tabs found" end
+  for _, b in ipairs({ panelTab, fallback }) do
+    if b then
+      local rel = relOf(b)
+      lines[#lines + 1] = ("CraftRank %s %s: %s, %s, anchored to %s"):format(b == panelTab and "tab" or "button", nameOf(b, ahf),
+        call(b, "IsShown") and "shown" or "hidden", describeRect(b), rel and nameOf(rel, ahf) or "?")
+    end
+  end
+  lines[#lines + 1] = ("placement: %s%s (checked on: %s)"):format(state.mode, state.why and (", " .. state.why) or "", tostring(state.reason))
+  if not page then return lines, "FAIL", "the CraftRank tab was never created (see /crank errors)" end
+  if state.mode == "tab" then
+    local v = state.verdict
+    return lines, "PASS", ("tab placed behind %s%s"):format(tostring(state.anchor),
+      v == "unknown" and " (no measurements yet, position not verified)" or "")
+  end
+  if state.mode == "button" then return lines, "PASS", "the CraftRank button under the window is used instead of a tab (" .. tostring(state.why) .. ")" end
+  return lines, "FAIL", "no way into the CraftRank page is visible"
+end
 
 -- Where the CraftRank page is shown instead of the auction house's own content.
 function T.IsShown() return page ~= nil and page:IsShown() end
@@ -267,5 +519,7 @@ ns.OnScript(f, "OnEvent", function(_, event, addon)
   if event == "ADDON_LOADED" and addon ~= "Blizzard_AuctionHouseUI" then return end
   if not ns.db then return end
   -- the frame exists right after its addon loaded; give Blizzard's own OnLoad a moment to finish
-  ns.After(0, function() T.Ensure() end, "auction house tab")
+  ns.After(0, function()
+    if T.Ensure() then placeSoon(event) end
+  end, "auction house tab")
 end, "auction house tab event")

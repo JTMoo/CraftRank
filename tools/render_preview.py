@@ -134,6 +134,16 @@ MULTI[91009] = { V.Tharynn, V.Drusilla }; MULTI[91407] = { V.Tharynn, V.Drusilla
 NS.vendorKinds = { minSellers = 8, kinds = { "Trade Supplies" }, npcKind = { [1001] = 1, [1002] = 1, [1003] = 1 }, npcs = {},
   common = { [91009] = { 1001, 1002 }, [91407] = { 1001, 1002, 1003 } } }
 NS.VendorDB.Where = function(info)
+  if info.npcs and info.training then -- trainers, book sellers and quest givers (Training.lua): the real NPC data of your faction, a made-up spot when the map is not known here
+    local out = {}
+    for i, id in ipairs(info.npcs) do
+      local n = NS.VendorDB.Npc(id)
+      if NS.FactionAllows(n.faction) then
+        out[#out + 1] = setmetatable({ npcID = id, zone = n.zone or "Stormwind City", map = n.map or 84, x = n.x or 0.5, y = n.y or 0.5, dist = 300 * i, sameContinent = true }, { __index = n })
+      end
+    end
+    return out
+  end
   local list = MULTI[info.itemID]
   if not list then
     list = {}
@@ -673,6 +683,8 @@ def check_outside(page, L, nid, rect, label, region=False):
         return
     if "PanelTabButtonTemplate" in (n.get("template") or ""):
         return  # tabs hang below the window on purpose
+    if n.get("name") in ("CraftRankAHButton", "CraftRankAHTab"):
+        return  # so does the plain button that replaces the tab when the row is crowded
     win = L.window_of(nid)
     if rect[0] < -1 or rect[1] < -1 or rect[0] + rect[2] > SCREEN_W + 1 or rect[1] + rect[3] > SCREEN_H + 1:
         page.problem("outside", "%s is outside the screen" % label, rect)
@@ -1208,7 +1220,7 @@ def click_header(title):
       end''' % title
 
 
-@state("flips_tab", "Vendor flips tab, default sort (profit), My faction only on")
+@state("flips_tab", "Vendor flips tab, default sort (profit); vendors of the other faction never show")
 def s_flips(L, ctx):
     L.execute('SlashCmdList.CRAFTRANK(""); CraftRankFrameTab2:Click(); RunTimers()')
     return {"roots": ["CraftRankFrame"]}
@@ -1220,11 +1232,11 @@ def s_flips_dist(L, ctx):
     return {"roots": ["CraftRankFrame"]}
 
 
-@state("flips_filtered", "Vendor flips tab: all factions, Min profit 1s50c, Min listed 20")
+@state("flips_filtered", "Vendor flips tab: Min profit 1s50c, Min listed 20")
 def s_flips_filtered(L, ctx):
     L.execute('''SlashCmdList.CRAFTRANK(""); CraftRankFrameTab2:Click()
       local s = NS.db.settings
-      s.flipFaction = false; s.flipMinProfit = 150; s.flipMinListed = 20
+      s.flipMinProfit = 150; s.flipMinListed = 20
       NS.RefreshUI(true); RunTimers()''')
     return {"roots": ["CraftRankFrame"]}
 
@@ -1304,6 +1316,58 @@ AH_FRAME = r'''
 @state("ah_tab", "Auction house CraftRank tab, auto-scan on: the scan was requested when the window opened")
 def s_ah_tab(L, ctx):
     L.execute(AH_API + "NS.db.market = {}" + AH_FRAME)
+    return {"roots": ["AuctionHouseFrame"]}
+
+
+AH_AUCTIONATOR = r'''
+  AuctionHouseFrame = CreateFrame("Frame", "AuctionHouseFrame", UIParent)
+  AuctionHouseFrame:SetSize(800, 538)
+  AuctionHouseFrame:SetPoint("CENTER", UIParent, "CENTER", 0, 20)
+  AuctionHouseFrame.title = AuctionHouseFrame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+  AuctionHouseFrame.title:SetPoint("TOP", 0, -4)
+  AuctionHouseFrame.title:SetText("Auction House")
+  AuctionHouseFrame.Tabs = {}
+  local prev
+  local function addTab(name, text)
+    local t = CreateFrame("Button", name, AuctionHouseFrame, "PanelTabButtonTemplate")
+    t:SetText(text)
+    PanelTemplates_TabResize(t, 20, nil, 70)
+    if prev then t:SetPoint("LEFT", prev, "RIGHT", -15, 0) else t:SetPoint("BOTTOMLEFT", AuctionHouseFrame, "BOTTOMLEFT", 20, -28) end
+    prev = t
+    return t
+  end
+  AuctionHouseFrame.BuyTab = addTab("AHPreviewBuyTab", "Buy")
+  AuctionHouseFrame.SellTab = addTab("AHPreviewSellTab", "Sell")
+  AuctionHouseFrame.AuctionsTab = addTab("AHPreviewAuctionsTab", "Auctions")
+  AuctionHouseFrame.Tabs = { AuctionHouseFrame.BuyTab, AuctionHouseFrame.SellTab, AuctionHouseFrame.AuctionsTab }
+  function AuctionHouseFrame:SetDisplayMode() end
+  Fire("AUCTION_HOUSE_SHOW"); AuctionHouseFrame:Show(); RunTimers()
+  NS.AHTab.Ensure()
+  -- an auction addon (Auctionator-like) adds its tabs after ours, behind the same Blizzard tab: CraftRank moves behind them
+  local first = prev
+  prev = AuctionHouseFrame.AuctionsTab
+  addTab("AuctionatorTabs_Shopping", "Shopping")
+  addTab("AuctionatorTabs_Selling", "Selling")
+  addTab("AuctionatorTabs_Cancelling", "Cancelling")
+  AuctionHouseFrame:Hide(); AuctionHouseFrame:Show()
+  RunTimers()
+  CraftRankAHTab._scripts.OnClick(CraftRankAHTab)
+'''
+
+
+@state("ah_tab_auctionator", "Auction house CraftRank tab next to the tabs of another auction addon (Auctionator-like): ours sits behind the last one")
+def s_ah_auctionator(L, ctx):
+    L.execute(AH_API + "NS.db.market = {}" + AH_AUCTIONATOR)
+    return {"roots": ["AuctionHouseFrame"]}
+
+
+@state("ah_tab_crowded", "Auction house: the tab row is full to the edge of the screen, CraftRank shows its plain button under the window")
+def s_ah_crowded(L, ctx):
+    L.execute(AH_API + "NS.db.market = {}" + AH_AUCTIONATOR + """
+      local wide = CreateFrame("Button", "OtherAddonWideTab", AuctionHouseFrame, "PanelTabButtonTemplate")
+      wide:SetText("Another addon"); wide:SetSize(1100, 32); wide:SetPoint("LEFT", AuctionatorTabs_Cancelling, "RIGHT", -15, 0)
+      AuctionHouseFrame:SetDisplayMode("Buy"); NS.AHTab.Place("preview"); RunTimers()
+      CraftRankAHButton._scripts.OnClick(CraftRankAHButton)""")
     return {"roots": ["AuctionHouseFrame"]}
 
 
@@ -1428,7 +1492,7 @@ def s_header_hover(L, ctx):
 
 @state("zone_vendor_hover", "Hovering a vendor cell of a flip: the sellers with distance, row highlighted")
 def s_zone_vendor(L, ctx):
-    L.execute(ROWS_LUA + """SlashCmdList.CRAFTRANK(""); CraftRankFrameTab2:Click(); NS.db.settings.flipFaction = false; NS.db.settings.flipContinent = false; NS.RefreshUI(); RunTimers()
+    L.execute(ROWS_LUA + """SlashCmdList.CRAFTRANK(""); CraftRankFrameTab2:Click(); NS.db.settings.flipContinent = false; NS.RefreshUI(); RunTimers()
       local z = rowFor(91401, "flip").zones.vendor; z._scripts.OnEnter(z)""")
     return {"roots": ["CraftRankFrame"], "tip": True}
 
@@ -1553,6 +1617,59 @@ def s_level_empty(L, ctx):
       NS.db.chars["Bob-Realm"].professions = nil
       SlashCmdList.CRAFTRANK("level"); RunTimers()""")
     return {"roots": ["CraftRankFrame"]}
+
+
+LEVEL_TRAIN_LUA = """
+-- a Tailoring character at the cap of Journeyman (150): the target 235 crosses the Expert and the plan trains it first
+PROFS[1].rank = 140; PROFS[1].max = 150
+NS.RefreshProfessions(); RunTimers()
+NS.db.settings.levelTarget = 235
+NS.Leveling.Forget()
+"""
+
+
+@state("leveling_train", "Leveling tab: target 235 past the Journeyman cap (150), a Train Expert step with cost, level and trainer")
+def s_level_train(L, ctx):
+    L.execute(LEVEL_LUA + LEVEL_TRAIN_LUA + """SlashCmdList.CRAFTRANK("level"); RunTimers()""")
+    return {"roots": ["CraftRankFrame"]}
+
+
+@state("leveling_train_hover", "Hovering the Train step: skill, level, cost, trainer, click to pin")
+def s_level_train_hover(L, ctx):
+    L.execute(LEVEL_LUA + LEVEL_TRAIN_LUA + """SlashCmdList.CRAFTRANK("level"); RunTimers()
+      for _, b in ipairs(FindAll(function(f) return f.step ~= nil and f.step.train and f:IsShown() end, CraftRankLevelPanel)) do b._scripts.OnEnter(b); break end""")
+    return {"roots": ["CraftRankFrame"], "tip": True}
+
+
+@state("leveling_faction_only", "Leveling tab of a Horde character: recipes only the Alliance teaches sit at the bottom, marked 'Alliance only', and the plan never uses them")
+def s_level_faction(L, ctx):
+    L.execute(LEVEL_LUA + """FACTION = "Horde"; NS.ClearFactionCache(); PROFS[1].rank = 140; NS.RefreshProfessions(); NS.db.settings.levelTarget = 160; NS.Leveling.Forget()
+      SlashCmdList.CRAFTRANK("level"); RunTimers()
+      CraftRankLevelPanel._scripts.OnMouseWheel(CraftRankLevelPanel, -1000); RunTimers()""")
+    return {"roots": ["CraftRankFrame"]}
+
+
+@state("leveling_faction_tip", "Hovering an Alliance-only recipe in the Leveling tab of a Horde character")
+def s_level_faction_tip(L, ctx):
+    L.execute(LEVEL_LUA + """FACTION = "Horde"; NS.ClearFactionCache(); PROFS[1].rank = 140; NS.RefreshProfessions(); NS.db.settings.levelTarget = 160; NS.Leveling.Forget()
+      SlashCmdList.CRAFTRANK("level"); RunTimers()
+      CraftRankLevelPanel._scripts.OnMouseWheel(CraftRankLevelPanel, -1000); RunTimers()
+      local rows = FindAll(function(f) return f.cells ~= nil and f.data ~= nil and f.data.kind == "level" and f:IsShown() end, CraftRankLevelPanel)
+      for _, r in ipairs(rows) do if r.data.c.factionOnly then r._scripts.OnEnter(r) end end""")
+    return {"roots": ["CraftRankFrame"], "tip": True}
+
+
+@state("leveling_quest_recipe", "Leveling tab: a recipe taught by a quest shows 'quest: <title>', the menu pins the quest giver")
+def s_level_quest(L, ctx):
+    L.execute(LEVEL_LUA + """PROFS[1].rank = 246; PROFS[1].max = 300; NS.RefreshProfessions(); NS.db.settings.levelTarget = 270; NS.Leveling.Forget()
+      SlashCmdList.CRAFTRANK("level"); RunTimers()
+      for _ = 1, 12 do
+        local rows = FindAll(function(f) return f.cells ~= nil and f.data ~= nil and f.data.kind == "level" and f:IsShown() end, CraftRankLevelPanel)
+        for _, r in ipairs(rows) do if r.data.c.quest and not MENU then r:Click("RightButton") end end
+        if MENU then break end
+        CraftRankLevelPanel._scripts.OnMouseWheel(CraftRankLevelPanel, -1); RunTimers()
+      end""")
+    return {"roots": ["CraftRankFrame"], "menu": True}
 
 
 @state("leveling_chat", "Print to chat of the plan (six lines at most)")

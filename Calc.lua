@@ -402,13 +402,15 @@ function ns.RecipeSpellOfItem(itemID)
   end
 end
 
--- Cheapest trainer for a craft: { cost, npcID, name } or nil. The bundled list holds what Forever players
--- saw; an installed TylesserData may know more (asked once per craft).
+-- The trainer for a craft that you can use: { cost, npcID, name, npcs = { usable trainers } } or nil. A trainer of the
+-- other faction is never offered; the second return is that faction when trainers are known but none is yours.
+-- Sources: what Forever players saw (Data/Recipes.lua, with the price), the classic trainers (Data/Training.lua, a
+-- price when nothing else knows it) and an installed TylesserData (asked once per craft).
 local liveTrainer = {}
 function ns.RecipeTrainer(recipeID)
-  local best
+  local seen
   local t = ns.recipeDB and ns.recipeDB.trainer[recipeID]
-  if t then best = { cost = t[1], npcID = t[3], name = t[4] } end
+  if t then seen = { cost = t[1], skill = t[2], npcID = t[3], name = t[4] } end
   local live = liveTrainer[recipeID]
   if live == nil then
     live = false
@@ -416,7 +418,7 @@ function ns.RecipeTrainer(recipeID)
       local ok, list = pcall(TylesserData.TrainersTeaching, recipeID)
       if ok and type(list) == "table" then
         for _, e in ipairs(list) do
-          if type(e.cost) == "number" and e.cost > 0 and (not live or e.cost < live.cost) then
+          if type(e.cost) == "number" and e.cost > 0 and ns.FactionAllows(ns.VendorDB.Npc(e.npc).faction) and (not live or e.cost < live.cost) then
             local okN, npc = pcall(TylesserData.NPC, e.npc)
             live = { cost = e.cost, npcID = e.npc, name = okN and npc and npc.name or "trainer" }
           end
@@ -425,14 +427,17 @@ function ns.RecipeTrainer(recipeID)
     end
     liveTrainer[recipeID] = live
   end
-  if live and (not best or live.cost < best.cost) then best = live end
-  return best
+  return ns.Training.CraftTrainers(recipeID, seen, live or nil)
 end
 
 -- Where and for how much an unlearned recipe can be had:
--- { itemID, options = { {kind, cost, ...} }, best = cheapest option or nil, cost = best cost or nil, text, plain }
+-- { itemID, options = { {kind, cost, ...} }, best = cheapest option or nil, cost = best cost or nil, text, plain,
+--   quest = the first quest of your faction that teaches it (ns.Training.Quest), quests, otherFaction }
 -- Kinds: "vendor" (limited = true when the stock is limited), "ah" (rare = seen under the limit), "trainer".
--- Without a price anywhere (drops, quests) there is no best: the client's source text says what to do.
+-- Only sources you can use: vendors, trainers and quest givers of the other faction are left out. `otherFaction` is "Alliance"
+-- or "Horde" when the recipe has sources but every one belongs to that faction (and the AH does not have it): such a
+-- recipe is not learnable for this character. Without a price anywhere (drops, quests) there is no best: the client's
+-- source text says what to do.
 function ns.RecipeAcquire(recipeID, recipe)
   local res = { options = {}, text = recipe and recipe.src, plain = recipe and recipe.srcPlain }
   if not res.text and type(recipe) == "table" and recipe.bundled and ns.RecipeSourceText then
@@ -442,10 +447,13 @@ function ns.RecipeAcquire(recipeID, recipe)
   end
   local itemID = ns.RecipeItem(recipeID, recipe)
   res.itemID = itemID
+  local blocked
   if itemID then
     local v = ns.VendorDB.Get(itemID)
     if v and v.unit and v.unit > 0 then
       res.options[#res.options + 1] = { kind = "vendor", cost = v.unit, limited = v.limited and true or false, info = v }
+    elseif not v then
+      blocked = ns.VendorDB.OtherFactionOnly(itemID)
     end
     local ah = ns.Prices.AH(itemID)
     if ah and ns.Tradable(itemID) and not (v and v.bound) then
@@ -454,13 +462,58 @@ function ns.RecipeAcquire(recipeID, recipe)
         rare = seen ~= nil and seen < (ns.db.settings.minSeen or 5) }
     end
   end
-  local t = ns.RecipeTrainer(recipeID)
-  if t then res.options[#res.options + 1] = { kind = "trainer", cost = t.cost, name = t.name, npcID = t.npcID } end
+  local t, tBlocked = ns.RecipeTrainer(recipeID)
+  if t and t.cost then
+    res.options[#res.options + 1] = { kind = "trainer", cost = t.cost, name = t.name, npcID = t.npcID, npcs = t.npcs }
+  elseif t then
+    res.trainer = t -- known trainer, no price
+  end
+  blocked = blocked or tBlocked
+  local qBlocked
+  res.quests, qBlocked = ns.Training.RecipeQuests(recipeID)
+  res.quest = res.quests[1]
+  blocked = blocked or qBlocked
   for _, o in ipairs(res.options) do
     if not res.best or o.cost < res.best.cost then res.best = o end
   end
   res.cost = res.best and res.best.cost
+  if blocked and #res.options == 0 and not res.quest and not res.trainer then res.otherFaction = blocked end
   return res
+end
+
+-- "Alliance" / "Horde" when this recipe can only be learned through the other faction (every vendor, trainer and quest
+-- giver that has it belongs to that faction) and the auction house does not have it either; nil otherwise. Such a recipe
+-- is not learnable for this character: the Crafts tab leaves it out, the Leveling tab ranks it last with "<faction> only".
+-- The NPC part is static and cached; the auction house is asked every time.
+local factionStatic = {} -- [faction][recipeID] = false or the faction that blocks
+function ns.ClearFactionCache() factionStatic = {} end
+function ns.RecipeFactionOnly(recipeID, recipe)
+  local fac = ns.PlayerFaction() or "?"
+  factionStatic[fac] = factionStatic[fac] or {}
+  local cache = factionStatic[fac]
+  local c = cache[recipeID]
+  if recipe == nil then
+    local a = ns.recipeDB and ns.recipeDB.all and ns.recipeDB.all[recipeID]
+    recipe = a and { name = a[6] } or nil -- bundled recipes: the English name finds the recipe item when the ID does not
+  end
+  if c == nil then
+    c = false
+    local itemID = ns.RecipeItem(recipeID, recipe)
+    local usableSource, blocked = false, nil
+    if itemID then
+      if ns.VendorDB.Get(itemID) then usableSource = true else blocked = ns.VendorDB.OtherFactionOnly(itemID) end
+    end
+    local t, tBlocked = ns.RecipeTrainer(recipeID)
+    if t then usableSource = true else blocked = blocked or tBlocked end
+    local qs, qBlocked = ns.Training.RecipeQuests(recipeID)
+    if #qs > 0 then usableSource = true else blocked = blocked or qBlocked end
+    if blocked and not usableSource then c = blocked end
+    cache[recipeID] = c
+  end
+  if not c then return nil end
+  local itemID = ns.RecipeItem(recipeID, recipe)
+  if itemID and ns.Prices.AH(itemID) and ns.Tradable(itemID) then return nil end
+  return c
 end
 
 -- "vendor, limited stock", "auction house, rarely seen", "trainer Name": how the cheapest option is bought.
@@ -600,15 +653,13 @@ local function routeKey(w)
   return 2, 0
 end
 
--- Vendors that could sell this material to you: your faction (or neutral), in distance order.
--- Falls back to the best entry when only the other faction is known.
+-- Vendors that could sell this material to you: your faction (or neutral), in distance order. Never a vendor of the
+-- other faction (ns.VendorDB.Where already leaves them out; this keeps a list built elsewhere honest too).
 local function vendorCandidates(m)
-  local mine = UnitFactionGroup and UnitFactionGroup("player")
   local list = {}
   for _, w in ipairs(m.where or {}) do
-    if w.faction == nil or w.faction == mine then list[#list + 1] = w end
+    if ns.FactionAllows(w.faction) then list[#list + 1] = w end
   end
-  if #list == 0 and m.where and m.where[1] then list[1] = m.where[1] end
   return list
 end
 
@@ -665,6 +716,20 @@ local function learnEntry(row)
   local L = { recipe = true, recipeID = row.recipeID, name = ns.RecipeName(r), itemID = acq.itemID, acq = acq,
               kind = best and best.kind or "unknown", cost = acq.cost, plain = acq.plain, profession = r.profession,
               need = 0, have = 0, buy = 0 }
+  -- where to go: the trainer or quest giver of your faction (a click on the line pins it)
+  if best and best.kind == "trainer" and best.npcs then
+    L.pin = ns.Training.Where(best.npcs)[1]
+  elseif not best then
+    if acq.quest then
+      L.kind, L.quest = "quest", acq.quest
+      L.pin = ns.Training.Where(acq.quest.npcs)[1]
+    elseif acq.trainer then
+      L.kind = "trainer"
+      L.pin = ns.Training.Where(acq.trainer.npcs)[1]
+    elseif acq.otherFaction then
+      L.otherFaction = acq.otherFaction
+    end
+  end
   if acq.itemID and (L.kind == "vendor" or L.kind == "ah") then
     L.need, L.have = 1, ownedCount(acq.itemID)
     L.done = L.have >= 1 -- the recipe item is already in your bags: just use it
@@ -944,6 +1009,8 @@ function ns.PrintShoppingList(list)
         how = "at vendor " .. (w and w.name or "?")
       elseif learn.kind == "ah" then how = "from the auction house"
       elseif learn.kind == "trainer" then how = "from any " .. (learn.profession or "") .. " trainer"
+      elseif learn.kind == "quest" then how = "from the quest " .. (ns.Training.QuestText(learn.quest, learn.pin) or "?")
+      elseif learn.otherFaction then how = "(" .. ns.FactionOnlyText(learn.otherFaction) .. ")"
       else how = (learn.plain or ""):match("^[^\n]+") or "source unknown" end
       ns.Print(("Learn: %s %s%s"):format(learn.name, how, learn.cost and (" " .. ns.Money(learn.cost)) or ""))
     end
@@ -978,24 +1045,22 @@ function ns.FlipEconomics(itemID, v)
   return ah, net, net - v.unit, ns.Prices.AHSeen(itemID)
 end
 
--- The vendors of a flip that pass the faction and continent filters of the Vendor flips tab.
-local function filterWhere(where, s, mine)
-  if not (s.flipFaction or s.flipContinent) then return where end
+-- The vendors of a flip that pass the continent filter of the Vendor flips tab. (The other faction's vendors are
+-- never in the list: ns.VendorDB.Where drops them.)
+local function filterWhere(where, s)
+  if not s.flipContinent then return where end
   local out = {}
   for _, w in ipairs(where) do
-    if (not s.flipFaction or w.faction == nil or w.faction == mine)
-      and not (s.flipContinent and w.sameContinent == false) then
-      out[#out + 1] = w
-    end
+    if w.sameContinent ~= false then out[#out + 1] = w end
   end
   return out
 end
 
 -- Vendor items that sell for more on the AH than they cost at the vendor.
 -- `only` limits the list to these itemIDs (e.g. the merchant that is open right now); the tab filters
--- (faction, continent, min profit, min listed) do not apply then, you are standing at the vendor.
+-- (continent, min profit, min listed) do not apply then, you are standing at the vendor.
 -- Returns rows, skipped (no AH price), hidden (rarely seen) and `cut`, how many the tab filters removed:
--- { away = faction or continent, profit = under Min profit, listed = under Min listed }.
+-- { away = another continent, profit = under Min profit, listed = under Min listed }.
 function ns.RankFlips(only, keepPrices)
   if not keepPrices then ns.Prices.ClearCache() end
   local s = ns.db.settings
@@ -1003,7 +1068,6 @@ function ns.RankFlips(only, keepPrices)
   local cut = { away = 0, profit = 0, listed = 0 }
   local skippedIDs, temp = {}, ns.tempShow or {}
   local minProfit, minListed = s.flipMinProfit or 0, s.flipMinListed or 0
-  local mine = UnitFactionGroup("player")
   for _, itemID in ipairs(only or ns.VendorDB.AllItems()) do
     local v = ns.VendorDB.Get(itemID)
     local ah, net, profit, seen = ns.FlipEconomics(itemID, v)
@@ -1014,7 +1078,7 @@ function ns.RankFlips(only, keepPrices)
       if wanted and (not rare or temp.rare) then
         local common = ns.VendorDB.Common(itemID, v) -- named by its kind of vendor, not by one vendor
         local all = common and ns.VendorDB.CommonWhere(common) or ns.VendorDB.Where(v)
-        local where = only and all or filterWhere(all, s, mine)
+        local where = only and all or filterWhere(all, s)
         local lowProfit = not only and minProfit > 0 and profit < minProfit
         local show = true
         if #where == 0 and #all > 0 then

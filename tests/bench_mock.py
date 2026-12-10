@@ -71,14 +71,14 @@ print(string.format("data: %d characters, %d stored recipes, %d unique pooled, %
 local rows = NS.Rank()
 print("rank rows: " .. #rows)
 line("Rank (crafts, alts, sub-crafts)", ms(function() NS.Rank() end, 3))
-line("RankFlips (faction filter on, default)", ms(function() NS.RankFlips() end, 3))
+line("RankFlips (default: your faction, whole world)", ms(function() NS.RankFlips() end, 3))
 do
   local f = NS.db.settings
-  f.flipFaction, f.flipContinent, f.flipMinProfit, f.flipMinListed = false, false, 0, 0
+  f.flipContinent, f.flipMinProfit, f.flipMinListed = false, 0, 0
   line("RankFlips, no filters", ms(function() NS.RankFlips() end, 3))
-  f.flipFaction, f.flipContinent, f.flipMinProfit, f.flipMinListed = true, true, 100, 50
+  f.flipContinent, f.flipMinProfit, f.flipMinListed = true, 100, 50
   line("RankFlips, all filters", ms(function() NS.RankFlips() end, 3))
-  f.flipFaction, f.flipContinent, f.flipMinProfit, f.flipMinListed = true, false, 0, 0
+  f.flipContinent, f.flipMinProfit, f.flipMinListed = false, 0, 0
 end
 s.matsInBags = true
 line("Rank with Mats in bags on", ms(function() NS.Rank() end, 3))

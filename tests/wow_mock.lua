@@ -99,8 +99,62 @@ widgetMethods.SetHeight = function(f, h) f._h = h end
 widgetMethods.GetWidth = function(f) return f._w end
 widgetMethods.GetHeight = function(f) return f._h end
 widgetMethods.SetPoint = function(f, ...) table.insert(f._points, { ... }) end
-widgetMethods.GetPoint = function(f) local p = f._points[#f._points]; if p then return table.unpack(p, 1, 5) end end
 widgetMethods.ClearAllPoints = function(f) f._points = {} end
+-- Layout: rects resolve the way the client does it (anchor chain, size from SetSize). A frame without a size
+-- has no rect (nil, like a frame that was never laid out); a root frame without points sits in the middle of UIParent.
+-- SetRect(l, b, w, h) pins a rect for a test. y points up, like the client.
+local SCREEN_W, SCREEN_H = 1920, 1080
+local function anchorXY(rect, point)
+  local l, b, w, h = rect[1], rect[2], rect[3], rect[4]
+  local x = (point:find("LEFT") and l) or (point:find("RIGHT") and l + w) or (l + w / 2)
+  local y = (point:find("BOTTOM") and b) or (point:find("TOP") and b + h) or (b + h / 2)
+  return x, y
+end
+local function rectOf(f, depth)
+  depth = (depth or 0) + 1
+  if depth > 20 then return nil end
+  if f._rect then return f._rect end
+  if f == _G.UIParent and #f._points == 0 then return { 0, 0, SCREEN_W, SCREEN_H } end
+  local w, h = f._w, f._h
+  if not w or w <= 0 or not h or h <= 0 then return nil end
+  local p = f._points[#f._points]
+  if not p then
+    local ref = rectOf(_G.UIParent or f, depth)
+    return ref and { ref[1] + (ref[3] - w) / 2, ref[2] + (ref[4] - h) / 2, w, h } or nil
+  end
+  local point, rel, relPoint, x, y = p[1], p[2], p[3], p[4], p[5]
+  if type(rel) == "number" then x, y, rel, relPoint = rel, relPoint, nil, nil end
+  rel = rel or f._parent or _G.UIParent
+  if type(rel) == "string" then rel = _G[rel] end
+  local rr = rel and rectOf(rel, depth)
+  if not rr then return nil end
+  local ax, ay = anchorXY(rr, relPoint or point)
+  ax, ay = ax + (tonumber(x) or 0), ay + (tonumber(y) or 0)
+  local l = (point:find("LEFT") and ax) or (point:find("RIGHT") and ax - w) or (ax - w / 2)
+  local b = (point:find("BOTTOM") and ay) or (point:find("TOP") and ay - h) or (ay - h / 2)
+  return { l, b, w, h }
+end
+widgetMethods.SetRect = function(f, l, b, w, h) f._rect = { l, b, w, h }; f._w, f._h = w, h end
+widgetMethods.GetRect = function(f) local r = rectOf(f); if r then return r[1], r[2], r[3], r[4] end end
+widgetMethods.GetLeft = function(f) local r = rectOf(f); return r and r[1] end
+widgetMethods.GetBottom = function(f) local r = rectOf(f); return r and r[2] end
+widgetMethods.GetRight = function(f) local r = rectOf(f); return r and r[1] + r[3] end
+widgetMethods.GetTop = function(f) local r = rectOf(f); return r and r[2] + r[4] end
+widgetMethods.GetNumPoints = function(f) return #f._points end
+widgetMethods.GetPoint = function(f, i)
+  local p = f._points[i or #f._points]
+  if not p then return end
+  local rel = p[2]
+  if type(rel) ~= "table" then return table.unpack(p, 1, 5) end
+  return p[1], rel, p[3] or p[1], p[4] or 0, p[5] or 0
+end
+local REGION = { FontString = true, Texture = true }
+widgetMethods.GetObjectType = function(f) return f._kind end
+widgetMethods.GetChildren = function(f)
+  local out = {}
+  for _, c in ipairs(f._children) do if not REGION[c._kind] then out[#out + 1] = c end end
+  return table.unpack(out)
+end
 widgetMethods.GetStringWidth = function(f)
   if MEASURE then return MEASURE(f._text, f._font) end -- tools/render_preview.py measures with a real font
   return #(f._text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|A.-|a", "XX")) * 6
@@ -175,6 +229,11 @@ end
 widgetMethods.SetupMenu = function(f, gen) f._menuGen = gen end
 widgetMethods.GenerateMenu = function(f) end
 
+-- PanelTemplates_TabResize(tab, padding, absoluteSize, minWidth): width follows the text (6 per character) like the client's font.
+function PanelTemplates_TabResize(tab, padding, absoluteSize, minWidth)
+  local w = absoluteSize or ((#(tab._text or "") * 6) + (padding or 20))
+  tab._w = math.max(w, minWidth or 0); tab._h = 32
+end
 -- Blizzard's tab helpers (SharedUIPanelTemplates.lua): numTabs / selectedTab on the frame, the selected tab disabled.
 function PanelTemplates_SetNumTabs(f, n) f.numTabs = n end
 function PanelTemplates_SetTab(f, id)

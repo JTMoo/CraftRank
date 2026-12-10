@@ -20,7 +20,6 @@ local OPTIONS = {
     apply = function() if ns.Prices then ns.Prices.ClearCache() end end },
   { type = "check", key = "autoScan", label = "Scan automatically when the AH opens" },
   { type = "check", key = "hideRare", label = "Hide rarely seen items" },
-  { type = "check", key = "flipFaction", label = "Vendor flips: only vendors of my faction" },
   { type = "check", key = "flipContinent", label = "Vendor flips: only vendors on my continent" },
   { type = "check", key = "matsInBags", label = "Only crafts I can make from my bags and bank" },
   { type = "number", key = "minSeen", label = "Rarely seen means fewer sightings than", min = 1, max = 999 },

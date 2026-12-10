@@ -1474,7 +1474,7 @@ npcs[900005] = { "Nowhere", "A" }
 local function names(list) local o = {} for _, w in ipairs(list) do o[#o + 1] = w.name end return table.concat(o, ",") end
 local function where() TIME = (TIME or 0) + 10; return NS.VendorDB.Where({ itemID = 99, source = "Forever", npcs = { 900005, 900004, 900003, 900002, 900001 } }) end
 local list = where()
-ASSERT(names(list) == "Near,Mid,Overseas,Nowhere,HordeClose", "own faction by distance, other continents, unknown spots, then the other faction: " .. names(list))
+ASSERT(names(list) == "Near,Mid,Overseas,Nowhere", "own faction by distance, other continents, unknown spots, and the other faction's vendor left out: " .. names(list))
 ASSERT(math.abs(list[1].dist - 350) < 1 and math.abs(list[2].dist - 1200) < 1, "distances in yards")
 ASSERT(list[3].continentName == "Kalimdor Test" and list[3].dist == nil, "other continents are labelled with the continent name")
 ASSERT(NS.VendorDB.Away(list[1]) == "~350 yd" and NS.VendorDB.Away(list[2]) == "~1.2k yd" and NS.VendorDB.Away(list[3]) == "Kalimdor Test"
@@ -1491,7 +1491,7 @@ PLAYERMAP, PLAYERPOS = 10, { x = 0, y = 0 }
 -- instance maps without a world position
 PLAYERMAP = 30 -- a map with no world position (for example an instance)
 list = where()
-ASSERT(#list == 5 and list[1].dist == nil, "a map without a world position does not break the list")
+ASSERT(#list == 4 and list[1].dist == nil, "a map without a world position does not break the list")
 PLAYERMAP = 10
 -- own visit sorts with the others
 TIME = TIME + 10
@@ -1590,11 +1590,11 @@ local row2 = { kind = "craft", recipeID = 99999, itemID = 7, yield = 1, net = 50
 local g2 = NS.ShoppingList(row2, 1).groups
 ASSERT(#g2 == 1 and g2[1].title == "Mid" and #g2[1].items == 2, "equal coverage: the nearest vendor wins")
 
--- only the other faction sells it: still listed
+-- only the other faction sells it: never routed to it (the item lands in the unknown-location stop)
 SELLS = { [6] = { "Enemy" } }
 local row3 = { kind = "craft", recipeID = 99996, itemID = 7, yield = 1, net = 5000, cost = { parts = { { itemID = 6, count = 1, unit = 10, source = "Vendor" } } } }
 local g3 = NS.ShoppingList(row3, 1).groups
-ASSERT(g3[1].title == "Enemy", "a vendor of the other faction is the fallback")
+ASSERT(g3[1].title == "Vendor (location unknown)" and g3[1].where == nil, "no vendor of the other faction is the fallback: " .. tostring(g3[1].title))
 
 -- Pin route
 SELLS = { [6] = { "Near", "Mid" }, [13] = { "Mid" }, [9] = { "Mid" }, [8] = { "Far" } }
@@ -2989,8 +2989,8 @@ print("=== round 10: vendor flips tab")
 Fire("ADDON_LOADED", "CraftRank")
 CRAFTRANK_RAISE = true
 local s = NS.db.settings
-ASSERT(s.flipFaction == true and s.flipContinent == false and s.flipMinProfit == 0 and s.flipMinListed == 0
-  and s.flipSortKey == "profit" and s.flipSortDesc == true and s.mode == "crafts", "flip tab defaults")
+ASSERT(s.flipFaction == nil and s.flipContinent == false and s.flipMinProfit == 0 and s.flipMinListed == 0
+  and s.flipSortKey == "profit" and s.flipSortDesc == true and s.mode == "crafts", "flip tab defaults (no faction setting: the other faction is never used)")
 -- controlled vendor data
 local origGet, origAll, origWhere, origPin = NS.VendorDB.Get, NS.VendorDB.AllItems, NS.VendorDB.Where, NS.VendorDB.Pin
 local FLIPS = {
@@ -3003,7 +3003,13 @@ local FLIPS = {
 }
 NS.VendorDB.Get = function(id)
   local f = FLIPS[id]
-  if f then return { itemID = id, unit = f.unit, limited = f.limited, stock = f.stock, source = "Forever", npcs = {} } end
+  if f then
+    -- like the real lookup: nothing when every vendor is of the other faction
+    local ok = false
+    for _, w in ipairs(f.vendors) do if NS.FactionAllows(w.faction) then ok = true end end
+    if not ok then return nil end
+    return { itemID = id, unit = f.unit, limited = f.limited, stock = f.stock, source = "Forever", npcs = {} }
+  end
   return origGet(id)
 end
 NS.VendorDB.AllItems = function() local o = {} for id in pairs(FLIPS) do o[#o + 1] = id end return o end
@@ -3011,7 +3017,7 @@ NS.VendorDB.Where = function(info)
   local f = FLIPS[info.itemID]
   if not f then return origWhere(info) end
   local o = {}
-  for i, w in ipairs(f.vendors) do o[i] = setmetatable({}, { __index = w }) end
+  for _, w in ipairs(f.vendors) do if NS.FactionAllows(w.faction) then o[#o + 1] = setmetatable({}, { __index = w }) end end
   return o
 end
 local function ids(rows) local o = {} for _, r in ipairs(rows) do o[#o + 1] = r.itemID end return table.concat(o, ",") end
@@ -3019,14 +3025,17 @@ local function ids(rows) local o = {} for _, r in ipairs(rows) do o[#o + 1] = r.
 -- ranking and the shared / flip filters
 s.hideRare = false; s.onlyProfitable = false
 local rows, skipped, hidden, cut = NS.RankFlips()
-ASSERT(ids(rows) == "7,5,3,10" and cut.away == 1, "default: your faction only, profit order: " .. ids(rows))
+ASSERT(ids(rows) == "7,5,3,10" and cut.away == 0, "default: the Horde-only item is not offered to an Alliance player, profit order: " .. ids(rows))
 ASSERT(rows[1].near.name == "Mid" and rows[1].dist == 1200 and rows[2].dist == nil, "the nearest vendor and its distance sit on the row")
-s.flipFaction = false
+-- a Horde player: never the Alliance vendors, neutral ones stay
+FACTION = "Horde"
 rows = NS.RankFlips()
-ASSERT(ids(rows) == "7,5,3,4,10", "My faction only off: the Horde vendor item is back: " .. ids(rows))
-s.flipFaction = true; s.flipContinent = true
+ASSERT(ids(rows) == "7,4" and rows[1].near.name == "Joe", "a Horde player gets the neutral vendor of item 7 and the Horde item, never an Alliance vendor: " .. ids(rows))
+for _, r in ipairs(rows) do for _, w in ipairs(r.where) do ASSERT(w.faction ~= "Alliance", "no Alliance vendor on any flip row of a Horde player") end end
+FACTION = "Alliance"
+s.flipContinent = true
 rows, _, _, cut = NS.RankFlips()
-ASSERT(ids(rows) == "7,3,10" and cut.away == 2, "My continent only drops the overseas item: " .. ids(rows))
+ASSERT(ids(rows) == "7,3,10" and cut.away == 1, "My continent only drops the overseas item: " .. ids(rows))
 s.flipContinent = false
 s.flipMinProfit = 200
 rows, _, _, cut = NS.RankFlips()
@@ -3046,7 +3055,9 @@ ASSERT(ids((NS.RankFlips())) == "7,5,3,10", "the crafts Min listed does not touc
 s.minListed = 100
 -- the vendors an open merchant sells ignore the tab filters
 rows = NS.RankFlips({ 4 })
-ASSERT(ids(rows) == "4", "`only` (the merchant in front of you) skips the faction filter")
+ASSERT(ids(rows) == "", "`only` (the merchant in front of you) never offers an item only the other faction sells")
+rows = NS.RankFlips({ 5 })
+ASSERT(ids(rows) == "5", "`only` skips the continent filter")
 
 -- window: tabs instead of the Show button
 SlashCmdList.CRAFTRANK("")
@@ -3083,7 +3094,7 @@ ASSERT(plain(rowOf(3).cells.listed:GetText()) == "30" and plain(r7.cells.listed:
 ASSERT(rowOf(4) == nil, "the Horde vendor item is not listed")
 -- filter widgets of the tab
 local function checkFor(key) for _, c in ipairs(FindAll(function(f) return f.key == key and f.label ~= nil end, frame)) do return c end end
-ASSERT(checkFor("flipFaction"):IsShown() and checkFor("flipContinent"):IsShown() and checkFor("onlyProfitable"):IsShown() and checkFor("hideRare"):IsShown(), "flip filters and the shared ones are shown")
+ASSERT(checkFor("flipFaction") == nil and checkFor("flipContinent"):IsShown() and checkFor("onlyProfitable"):IsShown() and checkFor("hideRare"):IsShown(), "flip filters and the shared ones are shown")
 ASSERT(not checkFor("useSubCrafts"):IsShown() and not checkFor("matsInBags"):IsShown() and not frame.minListedBox:IsShown() and not frame.profDropdown:IsShown(), "craft filters are hidden")
 ASSERT(frame.minProfitBox:IsShown() and frame.flipMinListedBox:IsShown(), "Min profit and Min listed boxes are shown")
 checkFor("flipContinent"):SetChecked(true); checkFor("flipContinent"):Click()
@@ -3185,7 +3196,7 @@ ASSERT(tip:find("Listed 30", 1, true) and tip:find("Click: pin the vendor", 1, t
 -- back to crafts: the craft columns come back
 CraftRankFrameTab1:Click()
 ASSERT(s.mode == "crafts" and shownHeaders() == "Cost,Item,Listed,Margin,Profession,Profit,Seen,Sells for", "crafts columns are back: " .. shownHeaders())
-ASSERT(frame.minListedBox:IsShown() and checkFor("useSubCrafts"):IsShown() and not checkFor("flipFaction"):IsShown() and not frame.minProfitBox:IsShown(), "craft filters are back")
+ASSERT(frame.minListedBox:IsShown() and checkFor("useSubCrafts"):IsShown() and not checkFor("flipContinent"):IsShown() and not frame.minProfitBox:IsShown(), "craft filters are back")
 -- the escape: mode set elsewhere is picked up by the next refresh
 s.mode = "flips"; NS.RefreshUI()
 ASSERT(frame.selectedTab == 2 and shownHeaders():find("Distance", 1, true), "a mode change by code selects the tab")
@@ -3230,7 +3241,7 @@ for label, pre, mode, key, desc in (
     L.execute(pre + '\nFire("ADDON_LOADED", "CraftRank")')
     L.execute('local s = NS.db.settings; ASSERT(s.mode == "%s" and s.flipSortKey == "%s" and (s.flipSortDesc ~= false) == %s and NS.db.settingsVersion == 3, "migration: %s: " .. tostring(s.mode) .. " " .. tostring(s.flipSortKey))' % (
         mode, key, str(desc).lower(), label))
-    L.execute('local s = NS.db.settings; ASSERT(s.flipFaction == true and s.flipContinent == false and s.flipMinProfit == 0 and s.flipMinListed == 0, "migration: flip filter defaults")')
+    L.execute('local s = NS.db.settings; ASSERT(s.flipFaction == nil and s.flipContinent == false and s.flipMinProfit == 0 and s.flipMinListed == 0, "migration: flip filter defaults")')
 # a saved flips tab opens on it
 L = mockenv.load()
 L.execute('CraftRankDB = { settingsVersion = 3, settings = { mode = "flips" } }\nFire("ADDON_LOADED", "CraftRank")\nSlashCmdList.CRAFTRANK("")\nASSERT(CraftRankFrame.selectedTab == 2 and not CraftRankFrameTab2:IsEnabled(), "the window opens on the saved tab")')
@@ -3251,9 +3262,16 @@ for id, sellers in pairs(K.common) do
   if #sellers < K.minSellers then error("common item " .. id .. " has only " .. #sellers .. " sellers") end
 end
 local thread = NS.VendorDB.Common(2320)
-ASSERT(thread and thread.kind == "Tailoring Supplies" and thread.label == "Tailoring Supplies vendor" and thread.total > 90, "Coarse Thread: the most frequent subtitle wins, 'vendor' is added: " .. tostring(thread and thread.label))
+ASSERT(thread and thread.kind == "Tailoring Supplies" and thread.label == "Tailoring Supplies vendor" and thread.total > 60 and thread.total < #K.common[2320], "Coarse Thread: the most frequent subtitle wins, 'vendor' is added: " .. tostring(thread and thread.label))
 local flux = NS.VendorDB.Common(2880)
-ASSERT(flux and flux.label == "Trade Supplies vendor", "Weak Flux is a Trade Supplies vendor item: " .. tostring(flux and flux.label))
+ASSERT(flux and flux.label == "Engineering Supplies vendor", "Weak Flux for an Alliance player (the other faction's sellers do not count): " .. tostring(flux and flux.label))
+FACTION = "Horde"
+flux = NS.VendorDB.Common(2880)
+ASSERT(flux and flux.label == "Trade Supplies vendor" and flux.total < #K.common[2880], "Weak Flux for a Horde player: " .. tostring(flux and flux.label))
+for _, id in ipairs(flux.sellers) do ASSERT(NS.VendorDB.Npc(id).faction ~= "Alliance", "no Alliance seller in a Horde player's list") end
+for _, w in ipairs(NS.VendorDB.CommonWhere(flux)) do ASSERT(w.faction ~= "Alliance", "no Alliance vendor in a Horde player's list of sellers") end
+FACTION = "Alliance"
+flux = NS.VendorDB.Common(2880)
 ASSERT(NS.VendorDB.Common(159).label == "Innkeeper", "a subtitle that already names a seller is not given 'vendor'")
 ASSERT(NS.VendorDB.Common(999999) == nil, "an item the table does not know is specific")
 ASSERT(NS.VendorDB.Common(2320, { limited = true }) == nil, "limited stock seen: not common")
@@ -3310,10 +3328,11 @@ npc(903, "Ally Far", "A", 10, 90, 1)
 npc(904, "Horde Close", "H", 10, 10, 2)
 npc(905, "Overseas One", "A", 20, 5, 2)
 npc(906, "Overseas Two", "A", 20, 6, 2)
+npc(913, "Ally Beta", "A", 10, 95, 2)
 npc(907, "No Title A", "A", 10, 40, nil); npc(908, "No Title B", "A", 10, 50, nil); npc(909, "No Title C", "A", 10, 60, nil)
-K.common[91001] = { 901, 902, 903, 904, 905, 906 } -- 3 Alpha, 3 Beta: a tie
+K.common[91001] = { 901, 902, 903, 904, 905, 906, 913 } -- 3 Alpha, 3 Beta (a Horde Beta seller left out): a tie
 K.common[91002] = { 907, 908, 909 }                -- no subtitle at all
-K.common[91003] = { 901, 904, 905 }                -- Beta 2, Alpha 1
+K.common[91003] = { 901, 904, 905, 906 }           -- Beta 2 (the Horde one does not count), Alpha 1
 npc(910, "Master A", "A", 10, 70, 3); npc(911, "Master B", "A", 10, 71, 3); npc(912, "Master C", "A", 10, 72, 3)
 K.common[91005] = { 904 }                          -- only the other faction sells it
 K.common[91004] = { 910, 911, 912 }                -- a subtitle ending in a seller word
@@ -3336,7 +3355,7 @@ c = common(91001)
 local list = NS.VendorDB.CommonWhere(c)
 local names = {}
 for _, w in ipairs(list) do names[#names + 1] = w.name end
-ASSERT(table.concat(names, ",") == "Ally Near,Ally Far,Ally Mid,Overseas One,Overseas Two,Horde Close", "sellers by distance, own faction first: " .. table.concat(names, ","))
+ASSERT(table.concat(names, ",") == "Ally Near,Ally Far,Ally Beta,Ally Mid,Overseas One,Overseas Two", "sellers by distance, never the other faction: " .. table.concat(names, ","))
 ASSERT(NS.VendorDB.CommonWhere(c) == list, "the sorted list is kept while the position is unchanged")
 ASSERT(NS.VendorDB.CommonText(c, list[1]) == "Alpha Supplies vendor (nearest: ~350 yd)", "label with the nearest distance: " .. NS.VendorDB.CommonText(c, list[1]))
 ASSERT(NS.VendorDB.CommonText(c, nil) == "Alpha Supplies vendor" and NS.VendorDB.CommonText(c, { name = "x" }) == "Alpha Supplies vendor", "no distance: just the label")
@@ -3346,12 +3365,16 @@ ASSERT(NS.VendorDB.CommonText(common(91002), nil) == "any of 3 vendors", "fallba
 local origGet, origAll = NS.VendorDB.Get, NS.VendorDB.AllItems
 NS.vendorDB.items[91001] = nil
 local FL = { [91001] = { unit = 100 }, [91002] = { unit = 100 }, [91003] = { unit = 300 }, [91005] = { unit = 100 } }
-NS.VendorDB.Get = function(id) if FL[id] then return { itemID = id, unit = FL[id].unit, limited = false, source = "Forever", npcs = {} } end return origGet(id) end
+NS.VendorDB.Get = function(id)
+  if id == 91005 and not NS.FactionAllows("Horde") then return nil end -- like the real lookup: only the Horde sells it
+  if FL[id] then return { itemID = id, unit = FL[id].unit, limited = false, source = "Forever", npcs = {} } end
+  return origGet(id)
+end
 NS.VendorDB.AllItems = function() return { 91001, 91002, 91003, 91005 } end
 NAMES[91001], NAMES[91002], NAMES[91003], NAMES[91005] = "Common One", "Common Two", "Common Three", "Common Five"
 AH[91001], AH[91002], AH[91003], AH[91005] = 900, 700, 800, 900
 local s = NS.db.settings
-s.mode = "flips"; s.hideRare = false; s.onlyProfitable = false; s.flipFaction = true
+s.mode = "flips"; s.hideRare = false; s.onlyProfitable = false
 SlashCmdList.CRAFTRANK(""); NS.RefreshUI()
 local frame = CraftRankFrame
 local function rowOf(id)
@@ -3380,10 +3403,10 @@ SlashCmdList.CRAFTRANK("flips 5")
 local out = table.concat(PRINTS, "\n", before + 1)
 ASSERT(out:find("Common One: buy 0g01s00c at Alpha Supplies vendor (nearest: ~350 yd)", 1, true) and not out:find("Ally Near", 1, true), "/crank flips names the kind: " .. out)
 -- the faction filter applies to the sellers: only Horde sellers known means hidden
-ASSERT(rowOf(91005) == nil, "a common item only the other faction sells is filtered like any flip")
-s.flipFaction = false; NS.RefreshUI()
-ASSERT(rowOf(91005) ~= nil, "without the faction filter it shows")
-s.flipFaction = true; NS.RefreshUI()
+ASSERT(rowOf(91005) == nil, "a common item only the other faction sells is not offered")
+FACTION = "Horde"; NS.RefreshUI()
+ASSERT(rowOf(91005) ~= nil, "a Horde player gets it")
+FACTION = "Alliance"; NS.RefreshUI()
 -- item tooltip
 IsShiftKeyDown = function() return true end
 TIPLINES = {}; TIPOWNER = nil
@@ -3996,6 +4019,133 @@ L19.execute(sell_through(0, "enum"))
 L19.execute(sell_through(1, "legacy"))
 print("ok: sell-through block")
 
+# ---- AH tab next to other addons' tabs (Auctionator-like): placement by measurement, fallback, diagnosis
+AHT_SETUP = r"""
+CRAFTRANK_RAISE = true
+local TQ, NOW = {}, 0
+C_Timer.After = function(d, fn) TQ[#TQ + 1] = { t = NOW + d, fn = fn } end
+function Advance(sec)
+  local target = NOW + sec
+  while true do
+    local bi
+    for i, e in ipairs(TQ) do if e.t <= target and (not bi or e.t < TQ[bi].t) then bi = i end end
+    if not bi then break end
+    local e = table.remove(TQ, bi); NOW = math.max(NOW, e.t); e.fn()
+  end
+  NOW = target
+end
+Fire("ADDON_LOADED", "CraftRank")
+-- the window as Blizzard builds it: three tabs in a row under the frame, each 15 px into the one before
+AuctionHouseFrame = CreateFrame("Frame", "AuctionHouseFrame", UIParent)
+AuctionHouseFrame:SetRect(300, 300, 800, 538)
+function AuctionHouseFrame:SetDisplayMode(mode) self.displayMode = mode end
+local function tabButton(name, w, after, parent)
+  local b = CreateFrame("Button", name, parent or AuctionHouseFrame, "CharacterFrameTabButtonTemplate")
+  b:SetSize(w, 32)
+  b:SetText(name)
+  if after then b:SetPoint("LEFT", after, "RIGHT", -15, 0) else b:SetPoint("BOTTOMLEFT", AuctionHouseFrame, "BOTTOMLEFT", 20, -28) end
+  return b
+end
+AuctionHouseFrame.BuyTab = tabButton("AuctionHouseFrameBuyTab", 90)
+AuctionHouseFrame.SellTab = tabButton("AuctionHouseFrameSellTab", 90, AuctionHouseFrame.BuyTab)
+AuctionHouseFrame.AuctionsTab = tabButton("AuctionHouseFrameAuctionsTab", 110, AuctionHouseFrame.SellTab)
+AuctionHouseFrame.Tabs = { AuctionHouseFrame.BuyTab, AuctionHouseFrame.SellTab, AuctionHouseFrame.AuctionsTab }
+-- an addon's own controls inside the window are no tabs
+local filter = CreateFrame("Button", "SomeFilterButton", AuctionHouseFrame)
+filter:SetSize(120, 22); filter:SetPoint("TOPLEFT", AuctionHouseFrame, "TOPLEFT", 40, -40)
+-- Blizzard's sub-tabs (children of the auctions frame, not of the window) are no tabs either
+local sub = CreateFrame("Frame", "AuctionHouseFrameAuctionsFrame", AuctionHouseFrame)
+local subTab = CreateFrame("Button", "AuctionHouseFrameAuctionsFrameAuctionsTab", sub); subTab:SetSize(100, 32)
+subTab:SetPoint("TOPLEFT", AuctionHouseFrame, "TOPLEFT", 60, -60)
+function openAH() Fire("AUCTION_HOUSE_SHOW"); AuctionHouseFrame:Show() end
+function addAuctionator(first)
+  local a = tabButton("AuctionatorTabs_Shopping", 100, first or AuctionHouseFrame.AuctionsTab)
+  local b = tabButton("AuctionatorTabs_Selling", 90, a)
+  local c = tabButton("AuctionatorTabs_Cancelling", 110, b)
+  return a, b, c
+end
+"""
+
+L26 = mockenv.load()
+L26.execute(AHT_SETUP + r"""
+print("=== AH tab next to Auctionator-like tabs")
+-- (1) CraftRank is first: right after Blizzard's tabs, nothing else there
+local function printed(fn) local b = #PRINTS; fn(); return table.concat(PRINTS, "\\n", b + 1) end
+openAH(); Advance(0)
+local mine = NS.AHTab.Tab()
+ASSERT(mine and mine == CraftRankAHTab and NS.AHTab.PanelTab() == mine, "alone: the panel tab is in use")
+ASSERT(select(2, mine:GetPoint(1)) == AuctionHouseFrame.AuctionsTab, "alone: behind Blizzard's last tab")
+ASSERT(NS.AHTab.Status() == "tab", "alone: placed as a tab")
+ASSERT(mine:GetLeft() == AuctionHouseFrame.AuctionsTab:GetRight() - 15, "alone: 15 px into the last tab, like Blizzard's own")
+ASSERT(type(AuctionHouseFrame.Tabs) == "table" and #AuctionHouseFrame.Tabs == 3, "Blizzard's Tabs table is untouched")
+-- (2) Auctionator builds its tabs after ours, on the same Blizzard tab: both would sit in the same slot
+local a, b, c = addAuctionator()
+ASSERT(mine:GetLeft() < a:GetRight() - 20, "setup: ours and Auctionator's first tab collide")
+Advance(0.6)
+local rel = select(2, mine:GetPoint(1))
+ASSERT(rel == c, "after a moment our tab sits behind Auctionator's last tab, not in the slot of its first: " .. tostring(rel and rel:GetName()))
+ASSERT(mine:GetLeft() >= c:GetRight() - 16 and mine:IsShown(), "no overlap with Auctionator's tabs, tab shown")
+ASSERT(NS.AHTab.Status() == "tab" and NS.AHTab.Tab() == mine, "still a tab, not the fallback")
+ASSERT(mine:GetRight() < 1920, "on screen")
+-- the filter button and the sub-tab are not mistaken for tabs
+local lines, status, text = NS.AHTab.Diagnose()
+local joined = table.concat(lines, "\n")
+ASSERT(status == "PASS" and text:find("AuctionatorTabs_Cancelling", 1, true), "diagnosis: " .. status .. " " .. text)
+ASSERT(joined:find("AuctionatorTabs_Shopping", 1, true) and joined:find("other addon tab", 1, true) and joined:find("Blizzard tab AuctionHouseFrameBuyTab", 1, true), "diagnosis lists the tabs of both: " .. joined)
+ASSERT(not joined:find("SomeFilterButton", 1, true) and not joined:find("AuctionsFrameAuctionsTab", 1, true), "diagnosis ignores buttons that are no tabs")
+-- clicking opens the page; a Blizzard tab closes it, our tab is selected / deselected
+mine._scripts.OnClick(mine)
+ASSERT(CraftRankAHPage:IsShown(), "click opens the CraftRank page")
+AuctionHouseFrame:SetDisplayMode("Buy")
+ASSERT(not CraftRankAHPage:IsShown(), "a Blizzard tab closes it")
+-- /crank ahtab prints the lines and the verdict
+local out = printed(function() SlashCmdList.CRAFTRANK("ahtab") end)
+ASSERT(out:find("AH tab: PASS", 1, true) and out:find("AuctionatorTabs_Selling", 1, true), "/crank ahtab prints the measurements: " .. out)
+-- (3) a fourth tab shows up later (another addon): we move again, on the next display mode change
+local d = tabButton("OtherAddonTab", 80, c)
+AuctionHouseFrame:SetDisplayMode("Sell")
+ASSERT(select(2, mine:GetPoint(1)) == d and mine:GetLeft() >= d:GetRight() - 16, "a later tab moves ours again (display mode change)")
+-- (4) the row is full to the edge of the screen: plain button under the window, tab hidden, same page
+d:SetRect(1700, 270, 400, 32) -- ends at 2100, off the 1920 wide screen; ours would follow it
+AuctionHouseFrame:SetDisplayMode("Auctions")
+local btn = NS.AHTab.Tab()
+ASSERT(btn ~= mine and btn == CraftRankAHButton and btn:IsShown() and not mine:IsShown(), "off screen: the plain button replaces the tab")
+ASSERT(NS.AHTab.Status() == "button", "status says button")
+lines, status, text = NS.AHTab.Diagnose()
+ASSERT(status == "PASS" and text:find("off the screen", 1, true), "diagnosis explains the fallback: " .. text)
+btn._scripts.OnClick(btn)
+ASSERT(CraftRankAHPage:IsShown(), "the button opens the page too")
+d:Hide(); NS.AHTab.Place("test")
+ASSERT(NS.AHTab.Tab() == mine and mine:IsShown() and not btn:IsShown(), "the other tab went away: back to the tab in the row")
+ASSERT(CraftRankAHPage:IsShown(), "the page stayed open through the switch")
+AuctionHouseFrame:Hide()
+-- (5) the window opened again: placement checked again
+a:Hide(); b:Hide(); c:Hide()
+AuctionHouseFrame:Show(); Advance(3)
+ASSERT(select(2, mine:GetPoint(1)) == AuctionHouseFrame.AuctionsTab, "hidden tabs are ignored, ours is back behind Blizzard's last")
+""")
+print("\n".join(L26.eval("PRINTS").values()))
+
+# Auctionator loaded first (its tabs exist when CraftRank builds its own)
+L27 = mockenv.load()
+L27.execute(AHT_SETUP + r"""
+local a, b, c = addAuctionator()
+openAH(); Advance(3)
+local mine = NS.AHTab.Tab()
+ASSERT(mine == CraftRankAHTab and select(2, mine:GetPoint(1)) == c and mine:GetLeft() >= c:GetRight() - 16, "built after Auctionator: placed behind its last tab")
+ASSERT(NS.AHTab.Status() == "tab", "status tab")
+-- the window without any tab to anchor to (other UI): plain button
+AuctionHouseFrame.BuyTab, AuctionHouseFrame.SellTab, AuctionHouseFrame.AuctionsTab, AuctionHouseFrame.Tabs = nil, nil, nil, nil
+local lines, status = NS.AHTab.Diagnose()
+ASSERT(status == "PASS" or status == "FAIL", "diagnosis still answers")
+-- /crank selftest carries the line
+local before = #PRINTS
+SlashCmdList.CRAFTRANK("selftest")
+local all = table.concat(PRINTS, "\n", before + 1)
+ASSERT(all:find("AH tab position", 1, true), "selftest has the AH tab position line: " .. all:sub(1, 300))
+""")
+print("ok: AH tab next to other addons' tabs")
+
 # ---- R5.1 bug hunt: old saved variables and an empty one, every slash command, event and script once
 RUN_EVERYTHING = r"""
 local function call(label, fn, ...) local ok, err = pcall(fn, ...); if not ok then error(label .. ": " .. tostring(err), 0) end end
@@ -4005,7 +4155,7 @@ Fire("TRADE_SKILL_SHOW"); Fire("TRADE_SKILL_LIST_UPDATE"); Fire("TRADE_SKILL_DAT
 Fire("AUCTION_HOUSE_SHOW"); Fire("AUCTION_HOUSE_CLOSED"); Fire("BAG_UPDATE_DELAYED"); Fire("GET_ITEM_INFO_RECEIVED"); RunTimers()
 local cmds = { "", "top", "top 3", "flips", "flips 2", "pin 1", "pin 99", "pin", "selftest", "errors", "errors clear",
   "options", "config", "minseen 3", "minseen", "minseen 0", "tooltip", "tooltip", "cooldown", "cooldown", "announce", "announce",
-  "minimap", "minimap", "chars", "forget", "forget nobody", "help", "debug", "bogus", "TOP 2" }
+  "minimap", "minimap", "ahtab", "chars", "forget", "forget nobody", "help", "debug", "bogus", "TOP 2" }
 for _, c in ipairs(cmds) do call("/crank " .. c, SlashCmdList.CRAFTRANK, c) end
 -- window, both modes, every column, search, shopping list
 call("toggle", NS.ToggleUI)
@@ -4299,7 +4449,7 @@ local function statusBtn(frag)
 end
 
 -- flips: left click pins the nearest vendor, again the next one; hover zones list the top 3 sellers
-SlashCmdList.CRAFTRANK(""); NS.db.settings.mode = "flips"; NS.db.settings.flipFaction = false; NS.db.settings.flipContinent = false; NS.RefreshUI(); RunTimers()
+SlashCmdList.CRAFTRANK(""); NS.db.settings.mode = "flips"; NS.db.settings.flipContinent = false; NS.RefreshUI(); RunTimers()
 local pins = {}
 local origPin = NS.VendorDB.Pin
 NS.VendorDB.Pin = function(w, label) pins[#pins + 1] = w.name; return true end
@@ -4723,7 +4873,7 @@ ASSERT(LV.Pick(profs).mine, "a pick that no longer exists falls back")
 NS.db.settings.levelPick = nil
 NS.db.chars["Bob-Realm"] = nil
 NS.db.settings.levelTarget = 400
-ASSERT(LV.Target(LV.Pick()) == 150, "a target above the maximum is capped at 150")
+ASSERT(LV.Target(LV.Pick()) == 300, "a target above the profession's maximum is capped at 300 (not at the current maximum 150)")
 NS.db.settings.levelTarget = 90
 ASSERT(LV.Target(LV.Pick()) == 101, "a target at or below the skill is raised to skill + 1")
 NS.db.settings.levelTarget = nil
@@ -4797,9 +4947,9 @@ ASSERT(box and box:GetText() == "125", "target box shows skill + 25")
 box:SetText("110"); box._scripts.OnEnterPressed(box); RunTimers()
 ASSERT(NS.db.settings.levelTarget == 110 and FindByText(CraftRankFrame, "Plan: Testing Craft 100 to 110"), "a typed target re-plans")
 box:SetText("999"); box._scripts.OnEnterPressed(box); RunTimers()
-ASSERT(box:GetText() == "150" and FindByText(CraftRankFrame, "Plan: Testing Craft 100 to 150"), "a target above the maximum is capped at 150")
+ASSERT(box:GetText() == "300" and FindByText(CraftRankFrame, "Plan: Testing Craft 100 to 300"), "a target above the profession's maximum is capped at 300")
 box:SetText("abc"); box._scripts.OnEnterPressed(box); RunTimers()
-ASSERT(NS.db.settings.levelTarget == 999 and box:GetText() == "150", "garbage is ignored, the box shows the target in use")
+ASSERT(NS.db.settings.levelTarget == 999 and box:GetText() == "300", "garbage is ignored, the box shows the target in use")
 NS.db.settings.levelTarget = nil
 
 -- learned only
@@ -4890,12 +5040,12 @@ NS.db.settings.levelPick = nil
 NS.db.chars["Bob-Realm"] = nil
 
 -- maximum skill, and no profession
-PROFS[1].rank = 150; NS.RefreshProfessions(); RunTimers(); NS.RefreshUI(true)
-ASSERT(#levelRows() == 0 and allText(CraftRankLevelPanel):find("maximum", 1, true), "at the maximum there is nothing to level")
+PROFS[1].rank = 300; PROFS[1].max = 300; NS.RefreshProfessions(); RunTimers(); NS.RefreshUI(true)
+ASSERT(#levelRows() == 0 and allText(CraftRankLevelPanel):find("maximum", 1, true), "at the profession's maximum (300) there is nothing to level")
 PRINTS = {}
 SlashCmdList.CRAFTRANK("level print")
 ASSERT(PRINTS[1] and PRINTS[1]:find("maximum", 1, true), "print says so too")
-PROFS[1].rank = 100; NS.RefreshProfessions(); RunTimers()
+PROFS[1].rank = 100; PROFS[1].max = 150; NS.RefreshProfessions(); RunTimers()
 local keep = NS.db.chars[NS.CharKey()].professions
 NS.db.chars[NS.CharKey()].professions = {}
 GetProfessions = function() return end
@@ -5088,6 +5238,265 @@ ASSERT(t2:find("No profession detected for Jon-Realm", 1, true) and t2:find("/cr
 CraftRankFrame:Hide()
 ''')
 print("\n".join(L27.eval("PRINTS").values()))
+
+# ---- Leveling past the cap: training steps, quest and book ranks, faction rules, faction-only recipes
+print("=== leveling: target past the cap, training, faction")
+L28 = mockenv.load()
+L28.execute(open(os.path.join(ROOT, "tests", "leveling_fixture.lua")).read())
+L28.execute(r"""
+PROFS = { { name = "Testing Craft", line = 999, rank = 140, max = 150 } }
+GetProfessions = function() return 1 end
+GetProfessionInfo = function(i) local p = PROFS[i]; return p.name, 1, p.rank, p.max, 0, 0, p.line end
+SPELLS = { [9001] = true, [9002] = true, [9003] = true, [9005] = true }
+C_SpellBook = { IsSpellKnown = function(id) return SPELLS[id] == true end }
+C_Spell = { GetSpellLink = function(id) return "|cff71d5ff|Hspell:" .. id .. "|h[Craft " .. id .. "]|h|r" end }
+Fire("ADDON_LOADED", "CraftRank")
+Fire("PLAYER_LOGIN"); RunTimers()
+NS.db.settings.includeUnlearned = true
+-- every craft stays orange far beyond the cap, so the plan runs to the target
+for id = 9001, 9006 do NS.recipeDB.skill[id] = { 400, 410, 420 } end
+local TR, LV, TD = NS.Training, NS.Leveling, NS.trainDB
+-- synthetic ranks and NPCs for the test profession (the real data is checked below)
+TD.npcs[9101] = { "Hort Smith", "H", 11, 50, 50 }
+TD.npcs[9102] = { "Alli Smith", "A", 12, 40, 40 }
+TD.npcs[9103] = { "Alli Books", "A", 12, 42, 42 }
+TD.npcs[9104] = { "Hort Questgiver", "H", 11, 60, 60 }
+TD.npcs[9105] = { "Alli Questgiver", "A", 12, 60, 60 }
+TD.ranks[999] = {
+  [3] = { spell = 99003, skill = 125, level = 20, cost = 4500, trainers = { 9101, 9102 }, books = {}, quests = {} },
+  [4] = { spell = 99004, skill = 200, level = 35, cost = 0, trainers = {}, books = { { 9500, 100000, { 9103 } } }, quests = {} },
+}
+TD.ranks[998] = { [3] = { spell = 99503, skill = 125, level = 0, cost = 0, trainers = {}, books = {}, quests = { 9801, 9802 } } }
+TD.quests[9801] = { "Horde Artisan Quest", 30, "H", { 9104 }, nil }
+TD.quests[9802] = { "Alli Artisan Quest", 30, "A", { 9105 }, nil }
+NS.RefreshProfessions(); RunTimers()
+
+-- the ranks and the cap
+ASSERT(TR.AbsMax(150) == 300 and TR.AbsMax(75) == 300 and TR.RankName(3) == "Expert" and select(2, TR.NextRank(150)) == 225 and TR.NextRank(150) == 3, "ranks: next after 150 is Expert, cap 225")
+ASSERT(TR.NextRank(300) == nil, "nothing above 300")
+NS.db.settings.levelTarget = 260
+ASSERT(LV.Target(LV.Pick()) == 260 and LV.AbsMax(LV.Pick()) == 300, "a target above the current maximum (150) is kept up to 300")
+
+local function plain(t) return (t:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
+local function trainsOf(plan) local t = {} for _, st in ipairs(plan.steps) do if st.train then t[#t + 1] = st end end return t end
+
+-- Alliance: Expert from the Alliance trainer, Artisan from a book
+FACTION = "Alliance"
+local st = LV.Compute()
+local plan = st.plan
+ASSERT(plan and plan.from == 140 and plan.to == 260 and plan.reached, "the plan runs through both caps: " .. tostring(plan and plan.to))
+local tr = trainsOf(plan)
+ASSERT(#tr == 2 and #plan.trains == 2 and tr[1].rank == 3 and tr[1].from == 150 and tr[2].rank == 4 and tr[2].from == 225, "a Train step at each cap (150, 225)")
+ASSERT(plan.steps[1].recipeID and plan.steps[1].to == 150 and plan.steps[2] == tr[1] and plan.steps[3].recipeID and plan.steps[3].from == 150, "crafts, Train, crafts again")
+ASSERT(tr[1].info.how == "trainer" and #tr[1].info.npcs == 1 and tr[1].info.npcs[1] == 9102 and tr[1].info.cost == 4500 and tr[1].info.skill == 125 and tr[1].info.level == 20, "Expert: the Alliance trainer only, cost, skill and level")
+ASSERT(tr[2].info.how == "book" and tr[2].info.book.itemID == 9500 and tr[2].info.cost == 100000 and tr[2].info.npcs[1] == 9103, "Artisan: a book from an Alliance seller")
+ASSERT(plan.trainCost == 104500 and plan.net == plan.gold - plan.learnCost - plan.trainCost, "the training is part of the cost: " .. plan.trainCost)
+ASSERT(plan.craftSteps == #plan.steps - 2, "craft steps exclude the training steps")
+local txt = plain(LV.StepText(tr[1]))
+ASSERT(txt:find("At 150: train Expert", 1, true) and txt:find("level 20", 1, true) and txt:find("Alli Smith", 1, true) and txt:find("skill 125", 1, true) and not txt:find("Hort", 1, true), "step text: rank, cost, level, the Alliance trainer: " .. txt)
+ASSERT(plain(LV.StepText(tr[2])):find("book", 1, true) and plain(LV.StepText(tr[2])):find("Alli Books", 1, true), "the book step names the seller")
+ASSERT(not tr[1].levelShort, "level 60 is enough for level 20")
+PLAYER_LEVEL = 10; NS.Leveling.Forget()
+tr = trainsOf(LV.Compute().plan)
+ASSERT(tr[1].levelShort == 20 and tr[2].levelShort == 35, "a low character level is flagged on the step")
+PLAYER_LEVEL = 60; NS.Leveling.Forget()
+
+-- the plan as a shopping row and in chat skips the training steps
+local prow = LV.PlanRow(LV.Compute().plan, "Plan")
+ASSERT(prow and prow.plan, "the plan row builds with training steps in it")
+local before = #PRINTS
+LV.PrintPlan(LV.Compute().plan, "Plan", LV.Compute().cands)
+local chat = plain(table.concat(PRINTS, "\n", before + 1))
+ASSERT(chat:find("Expert", 1, true) and chat:find("Artisan", 1, true), "chat plan mentions the training: " .. chat)
+
+-- the pin: the Alliance trainer's map spot
+C_Map.CanSetUserWaypointOnMap = function() return true end
+LASTPIN = nil
+C_Map.SetUserWaypoint = function(p) LASTPIN = p end
+UiMapPoint = { CreateFromCoordinates = function(m, x, y) return { map = m, x = x, y = y } end }
+ASSERT(TR.PinRank(tr[1].info) == true and LASTPIN and LASTPIN.map == 12 and math.abs(LASTPIN.x - 0.40) < 0.001, "PinRank pins the trainer of your faction")
+-- through the tab: the step button
+SlashCmdList.CRAFTRANK(""); RunTimers()
+CraftRankFrameTab3:Click(); RunTimers()
+local btns = FindAll(function(f) return f.step ~= nil and f.step.train and f:IsShown() end, CraftRankLevelPanel)
+ASSERT(#btns == 2, "two training buttons in the plan list: " .. #btns)
+LASTPIN = nil
+btns[1]:Click()
+ASSERT(LASTPIN and LASTPIN.map == 12, "clicking the Train step pins the NPC")
+btns[1]._scripts.OnEnter(btns[1])
+local tip = plain(table.concat(TIPLINES, "\n"))
+ASSERT(tip:find("Train Expert at skill 150", 1, true) and tip:find("Character level needed", 1, true) and tip:find("Alli Smith", 1, true) and tip:find("Click: pin it on the map", 1, true), "its tooltip: " .. tip)
+btns[1]._scripts.OnLeave(btns[1])
+ASSERT(FindByText(CraftRankLevelPanel, "train Expert") ~= nil, "the step shows in the plan list")
+local box = FindAll(function(f) return f._kind == "EditBox" and f:IsShown() end, CraftRankLevelPanel)[1]
+ASSERT(box and box:GetText() == "260", "the target box shows 260, not the current cap")
+box:SetText("200"); box._scripts.OnEnterPressed(box); RunTimers()
+ASSERT(NS.db.settings.levelTarget == 200 and #trainsOf(LV.Compute().plan) == 1, "a target of 200 needs one Train step")
+box:SetText("149"); box._scripts.OnEnterPressed(box); RunTimers()
+ASSERT(#trainsOf(LV.Compute().plan) == 0 and LV.Compute().plan.trainCost == 0, "a target under the cap needs none")
+NS.db.settings.levelTarget = 260
+
+-- Horde: the Horde trainer, no Alliance book seller
+FACTION = "Horde"; LV.Forget()
+plan = LV.Compute().plan
+tr = trainsOf(plan)
+ASSERT(tr[1].info.how == "trainer" and tr[1].info.npcs[1] == 9101 and #tr[1].info.npcs == 1, "Horde: the Horde trainer")
+ASSERT(tr[2].info.how == nil and tr[2].info.blocked == "Alliance" and #(tr[2].info.where or {}) == 0, "Horde: the only book seller is Alliance, so no NPC at all")
+txt = plain(LV.StepText(tr[2]))
+ASSERT(not txt:find("Alli Books", 1, true) and txt:find("none for your faction", 1, true), "and the step says so: " .. txt)
+LASTPIN = nil
+before = #PRINTS
+ASSERT(TR.PinRank(tr[2].info) == false and LASTPIN == nil, "nothing is pinned for a step with no usable NPC")
+ASSERT(plain(table.concat(PRINTS, "\n", before + 1)):find("none for your faction", 1, true), "it tells why")
+ASSERT(plan.reached, "the plan still continues after the step")
+-- quest ranks: the quest giver of the right faction
+local qi = TR.RankInfo(998, 3)
+ASSERT(qi.how == "quest" and qi.quest.title == "Horde Artisan Quest" and qi.npcs[1] == 9104 and #qi.where == 1, "Horde: the Horde quest")
+FACTION = "Alliance"
+qi = TR.RankInfo(998, 3)
+ASSERT(qi.how == "quest" and qi.quest.title == "Alli Artisan Quest" and qi.npcs[1] == 9105, "Alliance: the Alliance quest")
+ASSERT(plain(TR.SourceText(qi)):find("Alli Questgiver", 1, true) and plain(TR.SourceText(qi)):find("Alli Artisan Quest", 1, true), "the quest text names the quest and its giver: " .. plain(TR.SourceText(qi)))
+LASTPIN = nil
+ASSERT(TR.PinRank(qi) and LASTPIN.map == 12, "the quest giver is pinned")
+TD.quests[9802] = nil
+qi = TR.RankInfo(998, 3)
+ASSERT(qi.how == nil and qi.blocked == "Horde", "only the Horde quest left: blocked for an Alliance character")
+
+-- recipes taught by quest: the giver, pinned
+TD.recipeQuest[9005] = { 9802 }
+TD.quests[9802] = { "Alli Artisan Quest", 30, "A", { 9105 }, nil }
+local qs = TR.RecipeQuests(9005)
+ASSERT(#qs == 1 and qs[1].title == "Alli Artisan Quest" and qs[1].npcs[1] == 9105, "RecipeQuests: the quest and its giver")
+LASTPIN = nil
+ASSERT(TR.PinQuest(qs[1]) and LASTPIN.map == 12, "PinQuest pins the giver")
+FACTION = "Horde"
+ASSERT(#TR.RecipeQuests(9005) == 0 and select(2, TR.RecipeQuests(9005)) == "Alliance", "an Alliance-only quest is not offered to the Horde")
+TD.recipeQuest[9005] = nil
+
+-- faction-only recipes: 9004 can only be learned from a Horde trainer
+FACTION = "Alliance"
+TD.craft[9004] = { 500, 70, 9101 }
+NS.recipeDB.trainer[9004] = nil
+NS.ClearFactionCache()
+ASSERT(NS.RecipeFactionOnly(9004) == "Horde", "an Alliance character: the Horde-only recipe is flagged")
+ASSERT(NS.RecipeFactionOnly(9001) == nil and NS.RecipeFactionOnly(9006) == nil, "other recipes are not")
+LV.Forget()
+local found
+for _, c in ipairs(LV.Compute().cands) do if c.recipeID == 9004 then found = c end end
+ASSERT(found and found.factionOnly == "Horde" and not found.learned and found.learnCost == nil, "the candidate is flagged and cannot be learned")
+local rows = LV.Compute().rows
+ASSERT(rows[#rows].recipeID == 9004, "it is ranked last: " .. tostring(rows[#rows].recipeID))
+NS.RefreshUI(); RunTimers()
+local lrows = FindAll(function(f) return f.cells ~= nil and f.data ~= nil and f.data.kind == "level" and f:IsShown() end, CraftRankLevelPanel)
+ASSERT(#lrows == 6 and lrows[6].data.recipeID == 9004 and lrows[6].cells.recipe:GetText():find("Horde only", 1, true), "the Leveling row says Horde only: " .. #lrows .. " " .. tostring(lrows[#lrows] and lrows[#lrows].cells.recipe:GetText()))
+ASSERT(FindByText(CraftRankLevelPanel, "Horde only") ~= nil, "the Leveling row says Horde only")
+for _, s2 in ipairs(LV.Compute().plan.steps) do ASSERT(s2.train or s2.recipeID ~= 9004, "and the plan never uses it") end
+FACTION = "Horde"
+ASSERT(NS.RecipeFactionOnly(9004) == nil, "a Horde character can learn it")
+FACTION = "Alliance"
+
+-- "Learn first" in the shopping list: a quest recipe names the quest and pins its giver; a faction-only one says so
+local function rowFor(id) for _, r in ipairs((NS.Rank())) do if r.recipeID == id then return r end end end
+TD.craft[9004] = nil; TD.recipeQuest[9004] = { 9802 }; NS.ClearFactionCache()
+local row4 = rowFor(9004)
+ASSERT(row4 and row4.learned == false, "the unlearned quest recipe is in the Crafts list")
+local acq = NS.RecipeAcquire(9004, row4.recipe)
+ASSERT(acq.quest and acq.quest.title == "Alli Artisan Quest" and acq.best == nil and acq.otherFaction == nil, "RecipeAcquire: a quest, no price")
+local learn = NS.ShoppingList(row4, 1).groups[1].items[1]
+ASSERT(learn.kind == "quest" and learn.pin and learn.pin.npcID == 9105, "Learn first: the quest, with its giver to pin")
+NS.ShowShoppingList(row4, CraftRankFrame)
+local qline
+for _, l in ipairs(FindAll(function(f) return f.cells ~= nil and f.learn ~= nil and f:IsShown() end, CraftRankShopFrame)) do qline = l end
+ASSERT(qline and plain(qline.cells.item:GetText()):find("quest: Alli Artisan Quest", 1, true) and qline.pinTarget and qline.pinTarget.npcID == 9105, "the shopping list line says quest and pins the giver")
+LASTPIN = nil
+qline:Click()
+ASSERT(LASTPIN and LASTPIN.map == 12, "a click pins the quest giver")
+TD.recipeQuest[9004] = nil; TD.craft[9004] = { 500, 70, 9101 }; NS.ClearFactionCache()
+local l2 = NS.ShoppingList(row4, 1).groups[1].items[1]
+ASSERT(l2.otherFaction == "Horde" and l2.kind == "unknown" and l2.pin == nil, "a Horde-only recipe: marked, nothing to pin")
+NS.ShowShoppingList(row4, CraftRankFrame)
+qline = nil
+for _, l in ipairs(FindAll(function(f) return f.cells ~= nil and f.learn ~= nil and f:IsShown() end, CraftRankShopFrame)) do qline = l end
+ASSERT(qline and plain(qline.cells.item:GetText()):find("Horde only", 1, true) and not qline.pinTarget, "its line says Horde only")
+before = #PRINTS
+qline:Click()
+ASSERT(plain(table.concat(PRINTS, "\n", before + 1)):find("Horde only", 1, true), "a click explains")
+""")
+print("\n".join(L28.eval("PRINTS").values()))
+
+# ---- the bundled training data: nothing of the other faction gets through, for either faction
+print("=== training data and faction, real data")
+L29 = mockenv.load()
+L29.execute(r"""
+Fire("ADDON_LOADED", "CraftRank")
+local TR, TD = NS.Training, NS.trainDB
+local n = 0
+for _ in pairs(TD.ranks) do n = n + 1 end
+ASSERT(n >= 12 and TD.caps[4] == 300 and TD.ranks[164][2].cost == 450 and TD.ranks[164][2].level == 10 and TD.ranks[164][2].skill == 50, "Data/Training.lua: ranks of " .. n .. " professions, Journeyman Blacksmithing 4s 50c at level 10")
+ASSERT(TD.ranks[185][3].books[1] and #TD.ranks[185][4].quests >= 1 and TD.ranks[129][3].books[1][1] == 16084, "Cooking Expert is a book, Artisan a quest, First Aid Expert is book 16084")
+-- every NPC the data names has a position the map pin can use
+local noPos = 0
+for id, e in pairs(TD.npcs) do if not ((e[3] and e[4] and e[5]) or (e[6] and e[7] and e[8])) then noPos = noPos + 1 end end
+ASSERT(noPos == 0, "every NPC of Data/Training.lua has a position")
+for _, mine in ipairs({ "Alliance", "Horde" }) do
+  local other = mine == "Alliance" and "Horde" or "Alliance"
+  FACTION = mine; NS.ClearFactionCache()
+  local checked, leaks = 0, {}
+  local function check(id, what) checked = checked + 1; if NS.VendorDB.Npc(id).faction == other then leaks[#leaks + 1] = what .. " " .. id end end
+  for line in pairs(TD.ranks) do
+    for idx = 2, 4 do
+      local i = TR.RankInfo(line, idx)
+      for _, id in ipairs(i.npcs or {}) do check(id, "rank npc") end
+      for _, w in ipairs(i.where or {}) do check(w.npcID, "rank where") end
+      ASSERT(i.how or i.blocked or not i.known, "a rank has a way for " .. mine .. " or says it is blocked: " .. line .. "/" .. idx)
+    end
+  end
+  for spell in pairs(TD.craft) do
+    local t = TR.CraftTrainers(spell)
+    for _, id in ipairs(t and t.npcs or {}) do check(id, "craft trainer") end
+  end
+  for spell in pairs(TD.recipeQuest) do
+    for _, q in ipairs(TR.RecipeQuests(spell)) do
+      for _, id in ipairs(q.npcs or {}) do check(id, "quest giver") end
+      ASSERT(q.faction ~= (mine == "Alliance" and "H" or "A"), "no quest of the other faction")
+    end
+  end
+  ASSERT(#leaks == 0 and checked > 300, mine .. ": no NPC of the " .. other .. " in ranks, trainers or quests (" .. checked .. " checked): " .. table.concat(leaks, ", "))
+end
+-- faction-only recipes, both ways
+local counts = {}
+for _, mine in ipairs({ "Alliance", "Horde" }) do
+  FACTION = mine; NS.ClearFactionCache()
+  local k = 0
+  for id in pairs(NS.recipeDB.all) do if NS.RecipeFactionOnly(id) then k = k + 1 end end
+  counts[mine] = k
+end
+ASSERT(counts.Alliance > 5 and counts.Horde > 5, "recipes only the other faction can teach exist for both: " .. counts.Alliance .. " / " .. counts.Horde)
+FACTION = "Alliance"; NS.ClearFactionCache()
+ASSERT(NS.RecipeFactionOnly(4096) == "Horde" and NS.RecipeFactionOnly(8367) == nil, "Raptor Hide Harness is Horde-only, Ironforge Breastplate is not (Alliance)")
+FACTION = "Horde"; NS.ClearFactionCache()
+ASSERT(NS.RecipeFactionOnly(8367) == "Alliance" and NS.RecipeFactionOnly(4096) == nil, "and the other way round (Horde)")
+-- the Crafts tab leaves them out
+PROFS = { { name = "Blacksmithing", line = 164, rank = 200, max = 225 }, { name = "Leatherworking", line = 165, rank = 200, max = 225 } }
+GetProfessions = function() return 1, 2 end
+GetProfessionInfo = function(i) local p = PROFS[i]; return p.name, 1, p.rank, p.max, 0, 0, p.line end
+C_SpellBook = { IsSpellKnown = function() return false end }
+-- the recipe items themselves are not on the auction house (when they are, the other faction's recipe can be bought there)
+local noAH = {}
+for _, rid in ipairs({ 4096, 5244, 8367 }) do local it = NS.RecipeItem(rid); if it then noAH[it] = true end end
+setmetatable(AH, { __index = function(_, id) if noAH[id] then return nil end return 100 end })
+local s = NS.db.settings
+s.mode = "crafts"; s.onlyProfitable = false; s.hideRare = false; s.includeUnlearned = true; s.useAlts = true; s.profFilter = ""
+local function ids() local t = {}; for _, r in ipairs((NS.Rank())) do t[r.recipeID] = true end; return t end
+FACTION = "Horde"; NS.ClearFactionCache(); NS.RefreshProfessions()
+local horde = ids()
+ASSERT(next(noAH) ~= nil and not horde[8367], "Horde: the Alliance-only recipe is not in the Crafts list")
+FACTION = "Alliance"; NS.ClearFactionCache(); NS.RefreshProfessions()
+local ally = ids()
+ASSERT(not ally[4096] and not ally[5244], "Alliance: the Horde-only recipes are not in the Crafts list")
+ASSERT(ally[8367] and horde[4096], "while the recipes of their own faction are (so the list is not simply empty)")
+""")
+print("\n".join(L29.eval("PRINTS").values()))
 
 # ---- settings migration (loads a second copy of Core.lua, so keep it last)
 L.globals().CORE_SRC = open(os.path.join(ROOT, "Core.lua")).read()
