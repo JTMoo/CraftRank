@@ -147,6 +147,7 @@ While the auction house is open (Buy tab), the Auction house header says "click 
 - `/crank minimap` show or hide the minimap button (drag it to move it)
 - `/crank options` open the options page
 - `/crank chars` list stored characters with their recipe counts and when each profession was last read (orange after 14 days), `/crank forget <name>` drops one
+- `/crank events` which holiday events CraftRank treats as on (and why: calendar, dates or unknown), the number of event vendors and the ones you saw this session
 - `/crank professions` what the client reports about your professions through each of the three routes (skill lines, the professions book, an open profession window) and what CraftRank made of it; `/crank chars` also shows the professions read per character and when. A character's professions can only be read while it is logged in, so log in once on each alt with this version for it to appear in the Leveling tab.
 - `/crank ahtab` where the CraftRank tab of the auction house sits next to the other addons' tabs (open the auction house first)
 - `/crank selftest` check the addon against this client, `/crank errors` show the last errors CraftRank caught, `/crank errors clear` wipes them
@@ -195,6 +196,7 @@ The **Vendor flips** tab lists items a vendor sells for less than the AH pays. I
 Filters on this tab (the search box, Only profitable and Hide rarely seen are shared with Crafts):
 
 - **Your faction only** is not a setting any more (0.20.0): vendors, trainers and quest givers of the other faction are never listed, pinned or routed to anywhere in CraftRank (neutral ones are fine). An item whose vendors are all of the other faction is hidden. A recipe that only the other faction can teach is left out of the Crafts tab and shown last as "Alliance only" / "Horde only" in the Leveling tab.
+- **Event vendors** (0.22.1): a vendor that only exists during a holiday (Lunar Festival, Hallow's End, Winter Veil, Harvest Festival, Children's Week, Darkmoon Faire) is never suggested while the event is off, in flips, shopping lists, Pin route, recipe sources, material costs and tooltips; its items then cost the AH price or an ordinary vendor's. While it is on, the vendor is named with the event ("Lhara (Darkmoon Faire)"). An event counts as on when the client calendar lists it today, otherwise by its yearly date (one day margin), and the Darkmoon Faire, the Lunar Festival and scripted events only through the calendar. A vendor you open is there for the rest of the session. `/crank events` shows what CraftRank thinks and why.
 - **My continent only** (default off): only vendors on the continent you are on (vendors with an unknown position stay).
 - **Min profit** (default 0 = off): hides flips that earn less per item. Type money like `1g 50s`, `30c` or `2g`; a plain number counts as silver (`50` is 50 silver), `0` turns it off.
 - **Min listed** (default 0 = off, its own setting, not the Crafts one): hides flips with fewer than that many listed on the AH. Flips without listing data stay.

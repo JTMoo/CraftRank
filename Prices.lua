@@ -250,13 +250,15 @@ local function scanMerchant()
         if not limited then ns.db.vendor[itemID] = unit end
         local old = ns.db.vendorItems[itemID]
         -- Keep the cheapest vendor; refresh the entry if it is the same vendor.
-        if type(old) ~= "table" or unit <= (old.price or math.huge) or old.vendor == npc then
+        -- (an old visit to an event vendor that is gone now never blocks a vendor that is here)
+        if type(old) ~= "table" or unit <= (old.price or math.huge) or old.vendor == npc or not ns.VendorDB.VisitOn(old, itemID) then
           ns.db.vendorItems[itemID] = { price = unit, vendor = npc, zone = zone, limited = limited,
             stock = limited and info.numAvailable or nil, npcID = npcID, map = pos and map, x = pos and pos.x, y = pos and pos.y }
         end
       end
     end
   end
+  if ns.Events then ns.Events.Seen(npcID, seen) end -- an event vendor you can open is there, whatever the dates say
   return seen
 end
 
