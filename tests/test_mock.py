@@ -515,7 +515,7 @@ local function hover(id, tip, owner)
 end
 -- crafted item
 local txt = hover(7)
-ASSERT(txt:find("CraftRank Craft | cost ", 1, true) and txt:find(", profit +", 1, true), "craftable item: cost and profit on one line: " .. txt)
+ASSERT(txt:find("Craft | cost ", 1, true) and txt:find(", profit +", 1, true), "craftable item: cost and profit on one line: " .. txt)
 -- vendor item with a vendor price and nearest vendor
 txt = hover(6)
 ASSERT(txt:find("Vendor | ", 1, true) and txt:find("Jon, Ironforge", 1, true), "vendor line names the nearest vendor and zone: " .. txt)
@@ -2803,7 +2803,7 @@ do
   local joined = function(t) local o = {}; for i, l in ipairs(t) do o[i] = plainOf(l) end return table.concat(o, " / ") end
   local two = hoverRaw(3)
   ASSERT(#two == 2, "craft and market: two lines, " .. #two)
-  ASSERT(plainOf(two[1]):find("^CraftRank Craft | cost ") and plainOf(two[2]):find("^Listed 30 | ~7/day$"), "fixed order: craft then market: " .. joined(two))
+  ASSERT(plainOf(two[1]):find("^Craft | cost ") and plainOf(two[2]):find("^Listed 30 | ~7/day$"), "fixed order: craft then market: " .. joined(two))
   for _, l in ipairs(two) do ASSERT(plainOf(l):find("%S"), "no spacer or empty lines") end
   -- a vendor flip outranks the market line; the vendor price line only shows with Shift
   NS.db.vendorItems[3] = { price = 20, vendor = "Jon", zone = "Ironforge", limited = false }

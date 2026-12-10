@@ -4,6 +4,7 @@ One section per version, newest first. The section of the version in `CraftRank.
 
 ## Unreleased
 
+- Item tooltip lines no longer start with a "CraftRank" label: just the line itself (e.g. "Craft | cost 1g, profit +45s").
 - New **Cooldowns** tab (4th tab, `/crank cooldowns`): the Alchemy transmutes (one shared cooldown), Mooncloth and the Salt Shaker ranked by profit per day, with who can use each, profit per use and when it is ready. Click opens the shopping list for one use; the menu pins the trainer, vendor, quest giver or drop of an unlearned recipe.
 - Cooldown timers are saved per character (spell cooldowns and the Salt Shaker item), so alts show the right time left after logout. Cooldown lengths come from the new `Data/Cooldowns.lua` (`tools/make_cooldown_data.py`).
 - The login cooldown note also considers the Cooldowns tab; `/crank selftest` checks the cooldown APIs; the market scan tracks the cooldown items; the tour has a Cooldowns step.

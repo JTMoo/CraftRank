@@ -418,7 +418,7 @@ local function ensureFallback(ahf)
     if page:IsShown() then hidePage() else showPage() end
     return "tab"
   end)
-  ns.OnHover(fallback, function(tt) tt:AddLine("CraftRank: scan the auction house, see what is listed.", 1, 1, 1, true) end, "ANCHOR_RIGHT")
+  ns.OnHover(fallback, function(tt) tt:AddLine("Click: scan the auction house, see what is listed.", 1, 1, 1, true) end, "ANCHOR_RIGHT")
   return fallback
 end
 
@@ -532,7 +532,7 @@ function T.Ensure()
         if page:IsShown() then hidePage() else showPage() end
         return "tab"
       end)
-      ns.OnHover(t, function(tt) tt:AddLine("CraftRank: scan the auction house, see what is listed.", 1, 1, 1, true) end, "ANCHOR_RIGHT")
+      ns.OnHover(t, function(tt) tt:AddLine("Click: scan the auction house, see what is listed.", 1, 1, 1, true) end, "ANCHOR_RIGHT")
     else
       templateErrors = why
       problem("auction house tab", "no tab could be created (" .. tostring(why) .. ").")
