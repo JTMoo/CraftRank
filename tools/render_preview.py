@@ -448,7 +448,7 @@ class Layout:
         self.uiparent = next((n["id"] for n in nodes if n.get("name") == "UIParent"), None)
         self.busy = set()
 
-    WINDOWS = ("CraftRankFrame", "CraftRankShopFrame", "CraftRankOptionsFrame")
+    WINDOWS = ("CraftRankFrame", "CraftRankShopFrame", "CraftRankSettingsFrame", "CraftRankOptionsFrame")
 
     def window_of(self, nid):
         """The window a node belongs to: the nearest ancestor that is a CraftRank window (attached panels count
@@ -1010,6 +1010,14 @@ def new_world():
     return L
 
 
+def new_fresh_world():
+    """A brand-new user: no saved variables, no scan, nothing read yet (the first-open states)."""
+    L = mockenv.load()
+    L.execute(DUMP)
+    L.execute(FRESH)
+    return L
+
+
 def dump(L):
     return lua_to_py(L.eval("PreviewDump()"))
 
@@ -1042,7 +1050,27 @@ def is_panel_tab(template):
     return any(t in (template or "") for t in PANEL_TAB_TEMPLATES)
 
 
+FRESH = r'''
+CraftRankDB = nil
+CRAFTRANK_RAISE = false
+AH = {}; SEEN = {}
+AucAdvanced = nil -- no price addon: the first screen of a user who has not scanned anything
+PROFESSION = "Blacksmithing"
+PROFS = { { name = "Blacksmithing", line = 164, rank = 40, max = 75 } }
+GetProfessions = function() return 1 end
+GetProfessionInfo = function(i) local p = PROFS[i]; return p.name, 1, p.rank, p.max, 0, 0, p.line end
+C_SpellBook = { IsSpellKnown = function() return false end }
+Fire("ADDON_LOADED", "CraftRank")
+Fire("PLAYER_LOGIN")
+RunTimers()
+'''
+
 STATES = []
+
+def fresh(fn):
+    fn.fresh = True
+    return fn
+
 HOVER_IDS = set()  # frames painted with their HIGHLIGHT textures (set by render_state)
 
 
@@ -1238,6 +1266,135 @@ def s_tour_final(L, ctx):
     # the mock minimap has no position: put its button where the real one sits, top right
     L.execute('''if CraftRankMinimapButton then CraftRankMinimapButton._points = { { "TOPRIGHT", UIParent, "TOPRIGHT", -60, -60 } }; CraftRankMinimapButton:SetSize(31, 31) end''')
     return {"roots": TOUR_ROOTS}
+
+
+# ---- First open of each tab by a brand-new user (before any scan): what the first impression is
+FIRST_PROFESSION_OPEN = "Fire('TRADE_SKILL_SHOW'); RunTimers(); NS.db.tourDone = true; "
+
+
+@state("first_login_chat", "A new user at login: the chat lines")
+@fresh
+def s_first_chat(L, ctx):
+    return {"roots": [], "chat": True}
+
+
+@state("first_crafts_empty", "First open, Crafts tab: no profession read yet (the user has not opened one)")
+@fresh
+def s_first_crafts_empty(L, ctx):
+    L.execute("NS.db.tourDone = true; SlashCmdList.CRAFTRANK('')")
+    return {"roots": ["CraftRankFrame"]}
+
+
+@state("first_crafts", "First open, Crafts tab: a profession was read, no prices yet")
+@fresh
+def s_first_crafts(L, ctx):
+    L.execute(FIRST_PROFESSION_OPEN + "SlashCmdList.CRAFTRANK('')")
+    return {"roots": ["CraftRankFrame"]}
+
+
+@state("first_flips", "First open, Vendor flips tab: nothing scanned")
+@fresh
+def s_first_flips(L, ctx):
+    L.execute(FIRST_PROFESSION_OPEN + "NS.db.settings.mode = 'flips'; SlashCmdList.CRAFTRANK('')")
+    return {"roots": ["CraftRankFrame"]}
+
+
+@state("first_level", "First open, Leveling tab: a new Blacksmith, nothing scanned")
+@fresh
+def s_first_level(L, ctx):
+    L.execute(FIRST_PROFESSION_OPEN + "SlashCmdList.CRAFTRANK('level'); RunTimers()")
+    return {"roots": ["CraftRankFrame"]}
+
+
+@state("first_cooldowns", "First open, Cooldowns tab: nothing known")
+@fresh
+def s_first_cooldowns(L, ctx):
+    L.execute(FIRST_PROFESSION_OPEN + "SlashCmdList.CRAFTRANK('cooldowns'); RunTimers()")
+    return {"roots": ["CraftRankFrame"]}
+
+
+# ---- The tour with other windows open (0.24.0): Blizzard panels (character, merchant, the game's settings) that were
+# already there, a panel that opens during the tour, the auction house, our own settings panel.
+OTHER_WINDOWS = r'''
+  local function other(name, title, w, h, point, x, y, strata)
+    local f = CreateFrame("Frame", name, UIParent, "BasicFrameTemplateWithInset")
+    f:SetSize(w, h)
+    f:SetPoint(point, UIParent, point, x, y)
+    f:SetFrameStrata(strata or "MEDIUM")
+    local t = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    t:SetPoint("TOP", 0, -5)
+    t:SetText(title)
+    f:Show()
+    return f
+  end
+  other("CharacterFrame", "Character", 340, 470, "LEFT", 60, 40)
+  other("MerchantFrame", "Merchant", 330, 440, "LEFT", 420, 60)
+  other("SettingsPanel", "Options", 520, 400, "CENTER", 300, -140, "HIGH")
+'''
+OTHER_ROOTS = ["CharacterFrame", "MerchantFrame", "SettingsPanel"]
+
+
+@state("tour_over_windows", "The tour starts with the character panel, a merchant and the game's options open: the callout is above all of them")
+def s_tour_windows(L, ctx):
+    L.execute(OTHER_WINDOWS + tour_at("The crafts list"))
+    return {"roots": OTHER_ROOTS + TOUR_ROOTS}
+
+
+@state("tour_panel_opens", "A Blizzard panel opens in the middle of the tour: the window and the callout stay (0.23.0 ended the tour here)")
+def s_tour_panel(L, ctx):
+    L.execute(tour_at("Listed and Min listed") + OTHER_WINDOWS + "OpenCenterPanel(); RunTimers()")
+    return {"roots": OTHER_ROOTS + TOUR_ROOTS}
+
+
+@state("tour_ah_open", "The tour with the auction house open: the Prices step points at the CraftRank tab")
+def s_tour_ah(L, ctx):
+    L.execute(AH_API + AH_WINDOW + """
+      AuctionHouseFrame:ClearAllPoints(); AuctionHouseFrame:SetPoint("LEFT", UIParent, "LEFT", 10, 20)
+      Fire("AUCTION_HOUSE_SHOW"); AuctionHouseFrame:Show(); RunTimers(); NS.AHTab.Ensure()
+      SlashCmdList.CRAFTRANK(""); local f = NS.UI.Frame(); f:ClearAllPoints(); f:SetPoint("RIGHT", UIParent, "RIGHT", -10, 0); f:Hide()""" + tour_at("Prices"))
+    return {"roots": ["AuctionHouseFrame"] + TOUR_ROOTS}
+
+
+@state("tour_from_leveling", "The window was on the Leveling tab when the tour started: it switches to Crafts first")
+def s_tour_level(L, ctx):
+    L.execute(LEVEL_LUA + """SlashCmdList.CRAFTRANK("level"); RunTimers()""" + tour_at("The crafts list"))
+    return {"roots": TOUR_ROOTS}
+
+
+@state("tour_tabs", "Guided tour: the three other tabs in one step")
+def s_tour_tabs(L, ctx):
+    L.execute(tour_at("More tabs"))
+    return {"roots": TOUR_ROOTS}
+
+
+@state("tour_settings", "Guided tour: the Settings button")
+def s_tour_settings(L, ctx):
+    L.execute(tour_at("Settings"))
+    return {"roots": TOUR_ROOTS}
+
+
+@state("tour_settings_open", "The tour starts with our settings panel open (the shopping list step takes its place)")
+def s_tour_settings_open(L, ctx):
+    L.execute("SlashCmdList.CRAFTRANK('settings'); RunTimers()" + tour_at("Shopping list"))
+    return {"roots": TOUR_ROOTS}
+
+
+@state("settings_panel", "Settings panel on the Crafts tab: every checkbox of the old page, the vendor flip and Leveling options")
+def s_settings(L, ctx):
+    L.execute('SlashCmdList.CRAFTRANK(""); NS.RefreshUI(); CraftRankSettingsButton:Click("LeftButton"); RunTimers()')
+    return {"roots": ["CraftRankFrame"]}
+
+
+@state("settings_panel_level", "Settings panel next to the Leveling tab (learned only, cheapest, budget live here now)")
+def s_settings_level(L, ctx):
+    L.execute(LEVEL_LUA + """SlashCmdList.CRAFTRANK("level"); RunTimers(); CraftRankSettingsButton:Click("LeftButton"); RunTimers()""")
+    return {"roots": ["CraftRankFrame"]}
+
+
+@state("flips_settings_panel", "Settings panel next to Vendor flips (Min profit, Min listed, My continent only)")
+def s_settings_flips(L, ctx):
+    L.execute('NS.db.settings.mode = "flips"; SlashCmdList.CRAFTRANK(""); NS.RefreshUI(); CraftRankSettingsButton:Click("LeftButton"); RunTimers()')
+    return {"roots": ["CraftRankFrame"]}
 
 
 @state("empty_checklist", "Empty list: the onboarding checklist")
@@ -2035,7 +2192,7 @@ def s_level_chat(L, ctx):
 
 
 def render_state(name, doc, fn, outdir):
-    L = new_world()
+    L = new_fresh_world() if getattr(fn, "fresh", False) else new_world()
     ctx = {}
     spec = fn(L, ctx) or {}
     nodes = dump(L)

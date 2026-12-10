@@ -48,6 +48,7 @@ local defaults = {
   errors = {},       -- last 20 caught errors, see /crank errors
   introSeen = false, -- true once the window was opened (stops the login hint)
   tourDone = false, -- the guided tour was finished or skipped once (the ? button and /crank tour replay it)
+  tourStarts = 0, -- automatic tour starts so far (a window closed before the end gets it again, up to 3 times)
   tourHint = false, -- one chat line about the tour is still to be shown (set once for users from before the tour)
   pricesAt = 0,      -- server time CraftRank last saw the AH prices change (0 = unknown)
   priceSig = 0,      -- fingerprint of the prices at that moment
@@ -547,10 +548,13 @@ SlashCmdList.CRAFTRANK = ns.Safe(function(msg)
     ns.Print("Recipes for this character cleared. Open your profession windows again.")
   elseif msg == "tour" then
     if ns.Tour then ns.Tour.Start() end
+  elseif msg == "settings" then
+    if ns.ShowSettings then ns.ShowSettings() end
   elseif msg == "help" then
     ns.Print("/crank - toggle window")
     ns.Print("/crank help - this list")
     ns.Print("/crank tour - the guided tour of the window (also the ? button in its title bar)")
+    ns.Print("/crank settings - the settings panel (also the Settings button in its title bar)")
     ns.Print("/crank top [n] - print top n crafts to chat")
     ns.Print("/crank flips [n] - print top n vendor flips to chat")
     ns.Print("/crank pin <n> - map pin on the vendor of flip n")

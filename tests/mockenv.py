@@ -105,6 +105,21 @@ def load(pre=None):
       end
       return found
     end
+    -- The Forever game menu: Escape runs the registered handlers in priority order (Blizzard_GameMenuEsc), the last one
+    -- is CloseAllWindows (CloseSpecialWindows). A "center" or "full" Blizzard panel calls CloseSpecialWindows when it opens
+    -- (UIParentPanelManager.lua CloseWindows), so does a loss of control or entering the world.
+    GameMenuEscPriority = { Dialog = 1, Menu = 2, Framework = 6, AddOn = 8, AddOnPost = 9 }
+    ESC_HANDLERS = {}
+    function RegisterGameMenuEscHandler(priority, fn)
+      table.insert(ESC_HANDLERS, { priority = priority, fn = fn, n = #ESC_HANDLERS })
+      table.sort(ESC_HANDLERS, function(a, b) if a.priority == b.priority then return a.n < b.n end return a.priority < b.priority end)
+    end
+    function PressEscape()
+      for _, h in ipairs(ESC_HANDLERS) do if h.fn() then return "handler" end end
+      if CloseSpecialWindows() then return "windows" end
+      return "menu"
+    end
+    function OpenCenterPanel() return CloseSpecialWindows() end
     -- A saved profile that already made its choices: the tests were written for crafts of scanned recipes only.
     -- New-user defaults and migrations are tested with an explicit CraftRankDB (or nil).
     CraftRankDB = { settingsVersion = 2, tourDone = true, settings = { includeUnlearned = false, unlearnedAll = false } }
@@ -113,7 +128,7 @@ def load(pre=None):
     ''')
     if pre:
         L.execute(pre)
-    FILES = ["Core.lua","Interact.lua","Data/Vendors.lua","Data/VendorKinds.lua","Data/Recipes.lua","Data/Training.lua","Data/Drops.lua","Data/Cooldowns.lua","Data/Gathering.lua","Data/Events.lua","Events.lua","VendorDB.lua","Training.lua","Drops.lua","Prices.lua","Recipes.lua","Bundled.lua","Market.lua","Calc.lua","Leveling.lua","Gathering.lua","AuctionHouse.lua","AHTab.lua","ShopUI.lua","Tooltip.lua","Options.lua","UI.lua","LevelUI.lua","Cooldowns.lua","CooldownUI.lua","Tour.lua","Minimap.lua","SelfTest.lua"]
+    FILES = ["Core.lua","Interact.lua","Data/Vendors.lua","Data/VendorKinds.lua","Data/Recipes.lua","Data/Training.lua","Data/Drops.lua","Data/Cooldowns.lua","Data/Gathering.lua","Data/Events.lua","Events.lua","VendorDB.lua","Training.lua","Drops.lua","Prices.lua","Recipes.lua","Bundled.lua","Market.lua","Calc.lua","Leveling.lua","Gathering.lua","AuctionHouse.lua","AHTab.lua","ShopUI.lua","Tooltip.lua","Options.lua","UI.lua","LevelUI.lua","Cooldowns.lua","CooldownUI.lua","SettingsUI.lua","Tour.lua","Minimap.lua","SelfTest.lua"]
     for f in FILES:
         src = open(os.path.join(ROOT, f)).read()
         L.execute("NS = NS or {}; local src, name = ...; local fn = assert(load(src, \"@\" .. name)); fn('CraftRank', NS)", src, f)

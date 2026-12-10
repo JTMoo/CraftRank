@@ -12,8 +12,15 @@ local _, ns = ...
 --     list step, selects the first craft (what a left-click does) so the panel exists.
 --   * A step anchors to a real frame. When there is none (auction house closed, no craft listed, no Leveling tab) it
 --     is either shown as a text-only callout at the window, or dropped (steps flagged `skip`).
---   * Escape ends the tour (the callout is the only CraftRank frame on the Escape list while it runs, see
---     ns.SyncEscape), so do Skip tour, Done and closing the window. Whatever way it ends, CraftRankDB.tourDone is set.
+--   * Escape ends the tour. It is taken through the game menu's handler list (RegisterGameMenuEscHandler, the
+--     Forever UI source: ToggleGameMenu runs the handlers, CloseAllWindows is the last one). While the tour runs
+--     NOTHING of ours is on UISpecialFrames (ns.SyncEscape): every Blizzard panel in the "center" or "full" area calls
+--     CloseWindows -> CloseSpecialWindows when it opens (UIParentPanelManager.lua), and so do control loss, entering the
+--     world and the UI being shown again. With the old design (the callout on UISpecialFrames) the first Settings,
+--     game menu or add-on list that opened hid the callout and the window and the tour ended at once, marked as seen.
+--     Without the handler API the callout is on the list as before (the fallback).
+--   * Skip tour, Done and Escape end it for good (CraftRankDB.tourDone). Closing the window ends it too but it is
+--     offered again (at most MAX_AUTO automatic starts), so a tour cut short is not lost.
 --   * First window open of a new user starts it (ns.Tour.MaybeStart from the window's OnShow). Users from before the
 --     tour get one chat line (Core.lua), the ? button in the title bar and /crank tour replay it.
 
@@ -25,7 +32,23 @@ local GOLD = { 1, 0.82, 0 }
 
 local callout, arrow, bars, glows
 local list, index = {}, 0
+local MAX_AUTO = 3 -- automatic starts for a user who closes the window before the end
 T.active = false
+
+-- Escape through the game menu's handler list (once). False when this client has no such list.
+local escRegistered, escTried = false, false
+local function registerEscape()
+  if escTried then return end
+  escTried = true
+  if type(RegisterGameMenuEscHandler) == "function" and type(GameMenuEscPriority) == "table" then
+    local ok = pcall(RegisterGameMenuEscHandler, GameMenuEscPriority.AddOn, ns.Safe(function()
+      if T.active then T.Stop(); return true end
+      return false
+    end, "tour escape"))
+    escRegistered = ok and true or false
+  end
+end
+function T.EscapeHandled() return escRegistered end
 
 -- One ring of 4 edge textures around `f`: `inset` px outside its edge (negative: inside), `thick` px wide.
 local function addRing(f, layer, inset, thick, r, g, b, a)
@@ -132,8 +155,8 @@ local function buildOverlay()
   ns.OnClick(callout.next, function()
     if index >= #list then T.Stop() else T.Go(index + 1, 1) end
   end)
-  -- Escape hides the callout (it is the only CraftRank frame on the Escape list while the tour runs).
-  ns.OnScript(callout, "OnHide", function() T.Stop() end)
+  -- Fallback without the game menu handler: Escape hides the callout, which is then on UISpecialFrames.
+  ns.OnScript(callout, "OnHide", function() if T.active and not escRegistered then T.Stop() end end)
 
   arrow = CreateFrame("Frame", "CraftRankTourArrow", UIParent)
   arrow:SetFrameStrata("DIALOG")
@@ -191,6 +214,23 @@ local function minListedTargets()
   if #out > 0 then return out end
 end
 
+local function tabTargets()
+  local out = {}
+  for i = 2, 4 do
+    local t = ns.UI.Tab(i)
+    if t then out[#out + 1] = t end
+  end
+  if #out > 0 then return out end
+end
+
+local function settingsText()
+  local text = "Filters and options live in Settings: Only profitable, Include unlearned (also ranks recipes you could still learn), Use sub-crafts, Mats in bags, vendor flip limits and the Leveling options."
+  if ns.db and ns.db.settings and not ns.db.settings.includeUnlearned then
+    text = text .. "\n\n|cffffd100Include unlearned is off right now.|r"
+  end
+  return text
+end
+
 local function finalTargets()
   local out = {}
   local w = win()
@@ -208,34 +248,25 @@ local STEPS = {
     text = "CraftRank ranks the crafts you can make by profit, using auction house prices. This short tour shows where everything is." },
   { id = "prices", title = "Prices", text = pricesText, targets = pricesTarget, side = "right" },
   { id = "crafts", title = "The crafts list",
-    text = "Each row is a craft. Cost is what the materials cost, Sells for is the AH price and Profit is what is left. Click a column header to sort.",
-    targets = function() local r = region("headers"); return r and { r } end, side = "below" },
+    text = "Each row is a craft: Cost is the materials, Sells for the AH price, Profit what is left. Click a header to sort. Left-click a row for its shopping list, right-click for more.",
+    targets = function() local r = region("list"); return r and { r } end, side = "below" },
   { id = "listed", title = "Listed and Min listed", text = ns.MIN_LISTED_HELP,
     targets = minListedTargets, side = "below" },
-  { id = "filters", title = "Filters", text = filtersText,
-    targets = function() local r = region("filters"); return r and { r } end, side = "below" },
-  { id = "rows", title = "Rows",
-    text = "Left-click a craft to select it and open its shopping list. Right-click opens a menu with more. Hover a row for details; hovering an item anywhere shows CraftRank's profit line.",
-    targets = function() local r = region("rows"); return r and { r } end, side = "below" },
   { id = "shopping", title = "Shopping list",
-    text = "This is what to buy, where, what it costs and what you make. Search next jumps to the next item at the auction house, and Pin route marks the vendors on your map.",
+    text = "What to buy, where, what it costs and what you make. Search next jumps to the next item at the auction house, Pin route marks the vendors on your map.",
     avail = function() return ns.UI.HasCraftRows() end, skip = true,
     prep = function()
       local was = CraftRankShopFrame and CraftRankShopFrame:IsShown()
       if ns.UI.OpenFirstShoppingList() and not was then T.openedList = true end
     end,
     targets = function() local p = _G.CraftRankShopFrame; if p and p:IsShown() then return { p } end end, side = "below" },
-  { id = "flips", title = "Vendor flips",
-    text = "The Vendor flips tab lists items a vendor sells for less than they fetch at the auction house. It has its own filters, including Min listed.",
-    targets = function() local t = ns.UI.Tab(2); return t and { t } end, skip = true, side = "below" },
-  { id = "level", title = "Leveling",
-    text = "The Leveling tab plans which crafts to make to raise a profession to a target skill, and what the materials cost.",
-    targets = function() local t = ns.UI.Tab(3); return t and { t } end, skip = true, side = "below" },
-  { id = "cooldowns", title = "Cooldowns",
-    text = "The Cooldowns tab ranks Transmutes, Mooncloth and the Salt Shaker by profit per day, and shows when each is ready.",
-    targets = function() local t = ns.UI.Tab(4); return t and { t } end, skip = true, side = "below" },
+  { id = "tabs", title = "More tabs",
+    text = "Vendor flips: items a vendor sells for less than they fetch at the auction house.\nLeveling: a plan to raise a profession (right-click a step for other recipes).\nCooldowns: Transmutes, Mooncloth and the Salt Shaker per day.",
+    targets = tabTargets, skip = true, side = "below" },
+  { id = "settings", title = "Settings", text = settingsText,
+    targets = function() local w = win(); return w and w.settingsBtn and { w.settingsBtn } end, skip = true, side = "above" },
   { id = "end", title = "That is it",
-    text = "Settings are on the options page (/crank options). The minimap button opens this window, and /crank help lists every command. Replay this tour any time with the ? button.",
+    text = "The minimap button opens this window and /crank help lists every command. Replay this tour any time with the ? button.",
     targets = finalTargets, side = "below" },
 }
 T.STEPS = STEPS
@@ -353,9 +384,11 @@ function T.Start()
   local w = win()
   if not w then return end
   buildOverlay()
+  registerEscape()
   T.active = true -- before the window opens: its OnShow must not start the tour a second time
   T.openedList = false
   if not w:IsShown() then w:Show() end
+  w:Raise() -- above another window that opened a moment ago (they are all HIGH, the callout is DIALOG)
   ns.UI.ShowCrafts()
   list = {}
   for _, s in ipairs(STEPS) do
@@ -366,11 +399,12 @@ function T.Start()
   T.Go(1, 1)
 end
 
--- Ends the tour (finished, skipped, Escape, window closed) and remembers that it was seen.
-function T.Stop()
+-- Ends the tour. `reason` "closed" = the window was closed: it is offered again. Anything else (Done, Skip tour,
+-- Escape, a call) counts as seen.
+function T.Stop(reason)
   if not T.active then return end
   T.active = false
-  if ns.db then ns.db.tourDone = true end
+  if ns.db and reason ~= "closed" then ns.db.tourDone = true end
   if glows then for _, g in ipairs(glows) do g:Hide() end end
   if arrow then arrow:Hide() end
   if callout then callout:Hide() end
@@ -381,13 +415,17 @@ function T.Stop()
   ns.SyncEscape()
 end
 
--- The first time the window opens for a user who has not seen the tour: start it a moment later.
+-- The first time the window opens for a user who has not seen the tour: start it a moment later (a window closed
+-- before the end gets it again, up to MAX_AUTO times).
 function T.MaybeStart()
-  if T.active or not ns.db or ns.db.tourDone then return end
+  if T.active or not ns.db or ns.db.tourDone or (ns.db.tourStarts or 0) >= MAX_AUTO then return end
   ns.After(0.4, function()
-    if T.active or not ns.db or ns.db.tourDone then return end
+    if T.active or not ns.db or ns.db.tourDone or (ns.db.tourStarts or 0) >= MAX_AUTO then return end
     local w = win()
-    if w and w:IsShown() then T.Start() end
+    if w and w:IsShown() then
+      ns.db.tourStarts = (ns.db.tourStarts or 0) + 1
+      T.Start()
+    end
   end, "tour start")
 end
 
