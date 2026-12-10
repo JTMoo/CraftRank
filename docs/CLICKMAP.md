@@ -1,0 +1,37 @@
+# Click map
+
+Every clickable thing highlights under the mouse and gives feedback when pressed: something changes on screen, or the click sound plays, or a short chat line says what happened. Disabled buttons say why in their tooltip. Nothing here buys, bids or posts.
+
+| Where | Hover | Click | Right-click |
+| --- | --- | --- | --- |
+| Item name or icon of a row | the item tooltip with CraftRank's lines | crafts: select the row and open its shopping list (again: close it); flips: pin the nearest vendor (again: the next) | menu |
+| Shift or Ctrl held | | Shift links the item in chat, Ctrl opens the dressing room | |
+| Vendor name or "<kind> vendor" (flips) | the three nearest sellers with distance | pin the nearest (again: the next) | menu |
+| Seen, Listed cells | what the number means and this item's scan data | as the row | menu |
+| AH tab: Scan automatically when the AH opens | what it does, the current gap and why the last auto-scan did or did not run | toggles it (the options page follows) | |
+| Row menu (craft) | | Shopping list, Search the AH (greyed out with the reason when the AH is closed), Link in chat, Hide this item | |
+| Row menu (flip) | | Pin vendor, Search the AH, Link in chat, Hide this item | |
+| Column header | what the column is, and how a click sorts | sort, again: reverse | |
+| Status line: "N skipped (no price)" | what skipped means | prints the first 10 and why | |
+| Status line: "N hidden (under N listed)" and other hidden counts | what hid them | shows them for now (click again to hide); closes with the tab or the window | |
+| Status line: prices, market scan, last scan, vendor data | the source and its age | explains it, or opens CraftRank's AH tab when the AH is open | |
+| Checklist steps (empty list) | what a click does | performs or explains the step | |
+| **?** button in the title bar | what it does | starts the guided tour again (also `/crank tour`) | |
+| **(?)** next to the Min listed box | what Listed and Min listed mean | | |
+| Tour: Back, Next / Done, Skip tour | what the button does | previous step, next step, end the tour (Escape ends it too) | |
+| Shopping list: AH line | "Click: search on the AH" (AH closed: "Open the AH to search") | search the AH while it is open, otherwise a note to open it | |
+| Shopping list: vendor header or line | "Click: pin vendor" | pin the vendor | |
+| Shopping list: craft step | the recipe | prints the recipe link | |
+| Shopping list: Learn first line | the recipe price and where (trainer, vendor, AH, quest, drops), then the click | pins the trainer, vendor, quest giver or the drop mob; an AH recipe is searched; a world drop or a recipe without a place explains itself in chat | |
+| Shopping list: "Already have" | the covered materials | lists them in chat | |
+| Shopping list: totals | the breakdown (buy, sell after the AH cut, profit) | | |
+| Leveling: row, or its Craft, Skill-up, Net/craft, Listed cells | the row summary, or that cell's details (chance and thresholds, net split, Listed), and for an unlearned recipe its price, where and the drops | select the row and open its shopping list (with the planned crafts); Shift links, Ctrl dresses | menu: Shopping list, Search the AH, Link in chat, Pin trainer / Pin quest giver / Pin drop, Link the recipe, Wowhead link (only when no source is known) |
+| Leveling: column header (Craft, Skill-up, Net/craft, Listed, Gray at) | what the column is | sort, again: reverse, a third time: the ranking | |
+| Leveling: plan step | crafts, chance falling over the step, net, step total | open that step's shopping list | |
+| Leveling: Train step (blue) | skill and level needed, cost, trainer / book seller / quest giver of your faction | pin that NPC on the map | |
+| Leveling: "and N more steps" | what it prints | Print to chat | |
+| Leveling: Shopping list, Print to chat | what they do (or why they are off) | the whole plan as one list, or six lines in chat | |
+| Leveling: profession dropdown, target box, Learned recipes only, Cheapest gold-wise | what each sets | pick the profession, apply the target with Enter, switch the filters | |
+| Leveling: status line (prices, without price, without skill data, estimated colours, market scan) | what it means | explains it (prints the first 10 crafts for the two counts) | |
+
+Hide this item hides it from the crafts and flips lists and from `/crank top` and `/crank flips` until you press Unhide all on the options page or type `/crank unhide`. The hidden items are saved. While some are hidden the status line says how many; click it to show them for now.
