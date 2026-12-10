@@ -1,0 +1,186 @@
+# GitHub release on every push to main (beta zips with installers for testers, plus the plain addon zip).
+#
+#   1. addon tests and installer tests
+#   2. version = CraftRank.toc
+#   3. release v<version> exists WITH assets: nothing to do (the version was not bumped)
+#   4. release exists WITHOUT assets (a hand-made one, or an earlier failed run): notes and assets are filled in
+#   5. no release: tag v<version> on the pushed commit and a release "CraftRank <version>" (prerelease below 1.0.0)
+#   Notes: the CHANGELOG.md section of that version, the install lines, and the commits since the previous release.
+#   Both zips are verified (tools/build_release.py --verify) before anything is uploaded.
+#
+# Run by hand (Actions, "Release", Run workflow) from main to re-run the same logic. From any other branch,
+# or with "dry run" ticked, it only builds and keeps the zips as a workflow artifact: no tag, no release.
+# The CurseForge workflow is separate and disabled (curseforge.yml.disabled).
+
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Build and verify only: no tag, no release, keep the zips as a workflow artifact"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write # create the tag and the release, upload the zips
+
+concurrency:
+  group: release
+  cancel-in-progress: false # a second push waits for the first one, so two runs never create the same release
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the release notes need the history since the previous release
+          fetch-tags: true
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install test tools
+        run: |
+          # lupa runs the addon, pillow and the DejaVu fonts are needed by the UI audit (tools/render_preview.py)
+          sudo apt-get update
+          sudo apt-get install -y fonts-dejavu-core
+          pip install lupa pillow
+          # PowerShell and shellcheck are preinstalled on ubuntu-latest. The script analyzer is optional.
+          pwsh -NoProfile -Command "Install-Module PSScriptAnalyzer -Scope CurrentUser -Force" || echo "PSScriptAnalyzer not available, lint skipped"
+
+      - name: Addon tests
+        run: python3 tests/test_mock.py
+
+      - name: Installer tests
+        run: python3 installer/test_installer.py
+
+      - name: Read the version
+        id: version
+        run: |
+          version=$(sed -n 's/^## Version:[[:space:]]*//p' CraftRank.toc | tr -d '\r' | head -n 1)
+          if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?$'; then
+            echo "::error::Cannot read a version like 1.2.3 from CraftRank.toc (got '$version')"
+            exit 1
+          fi
+          major=${version%%.*}
+          if [ "$major" -lt 1 ]; then prerelease=true; else prerelease=false; fi
+          {
+            echo "version=$version"
+            echo "tag=v$version"
+            echo "prerelease=$prerelease"
+          } >> "$GITHUB_OUTPUT"
+          echo "Version $version, tag v$version, prerelease=$prerelease"
+
+      - name: Decide what to do
+        id: decide
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+          DRY_RUN: ${{ github.event.inputs.dry_run }}
+        run: |
+          publish=true
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::notice::Not running on main ($GITHUB_REF): build and verify only, no release."
+            publish=false
+          elif [ "$DRY_RUN" = "true" ]; then
+            echo "::notice::Dry run: build and verify only, no release."
+            publish=false
+          fi
+
+          # Does the release exist, and does it have files? (REST API; a 404 means no release.)
+          if out=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" 2>err.txt); then
+            assets=$(printf '%s' "$out" | jq '.assets | length')
+            if [ "$assets" -gt 0 ]; then
+              action=skip
+              echo "::notice::Release $TAG already exists with $assets files: nothing to do. The version in CraftRank.toc was not bumped, so there is nothing new to release."
+            else
+              action=fill
+              echo "Release $TAG exists without files: its notes and zips will be filled in."
+            fi
+          elif grep -q "HTTP 404" err.txt; then
+            action=create
+            echo "No release $TAG yet: it will be created on $GITHUB_SHA."
+          else
+            cat err.txt
+            echo "::error::Could not look up the release $TAG"
+            exit 1
+          fi
+          echo "action=$action" >> "$GITHUB_OUTPUT"
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+
+      - name: Release notes
+        if: steps.decide.outputs.action != 'skip'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          python3 tools/release_notes.py --version "$VERSION" --ref "$GITHUB_SHA" > notes.md
+          cat notes.md
+          { echo '### Release notes'; echo; cat notes.md; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Build the zips
+        if: steps.decide.outputs.action != 'skip'
+        run: python3 tools/build_release.py
+
+      - name: Verify the zips
+        if: steps.decide.outputs.action != 'skip'
+        run: |
+          python3 tools/build_release.py --verify
+          { echo '### Zips'; echo '```'; ls -l dist; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Create the release
+        if: steps.decide.outputs.action == 'create' && steps.decide.outputs.publish == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          TAG: ${{ steps.version.outputs.tag }}
+          PRERELEASE: ${{ steps.version.outputs.prerelease }}
+        run: |
+          args=(--target "$GITHUB_SHA" --title "CraftRank $VERSION" --notes-file notes.md)
+          [ "$PRERELEASE" = "true" ] && args+=(--prerelease)
+          # An existing tag without a release is moved onto this commit: the zips are built from it.
+          if git rev-parse -q --verify "refs/tags/$TAG" > /dev/null && [ "$(git rev-parse "$TAG^{commit}")" != "$GITHUB_SHA" ]; then
+            echo "::warning::Tag $TAG pointed at $(git rev-parse --short "$TAG^{commit}") and had no release: moving it to ${GITHUB_SHA:0:7}."
+            git tag -f "$TAG" "$GITHUB_SHA"
+            git push -f origin "refs/tags/$TAG"
+          fi
+          # gh creates the tag on the pushed commit, then uploads the zips. If the upload fails, the next
+          # run finds the release without files and fills it in (step 4 above).
+          gh release create "$TAG" "dist/CraftRank-$VERSION.zip" "dist/CraftRank-$VERSION-beta.zip" "${args[@]}"
+
+      - name: Fill in the empty release
+        if: steps.decide.outputs.action == 'fill' && steps.decide.outputs.publish == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          TAG: ${{ steps.version.outputs.tag }}
+          PRERELEASE: ${{ steps.version.outputs.prerelease }}
+        run: |
+          # The zips are built from this commit. A release with no files has nothing to keep in step with an
+          # older tag, so the tag is moved when it points elsewhere.
+          if [ "$(git rev-parse "$TAG^{commit}")" != "$GITHUB_SHA" ]; then
+            echo "::warning::Tag $TAG pointed at $(git rev-parse --short "$TAG^{commit}") and its release had no files: moving it to ${GITHUB_SHA:0:7}."
+            git tag -f "$TAG" "$GITHUB_SHA"
+            git push -f origin "refs/tags/$TAG"
+          fi
+          gh release edit "$TAG" --title "CraftRank $VERSION" --notes-file notes.md --prerelease="$PRERELEASE" --draft=false
+          gh release upload "$TAG" "dist/CraftRank-$VERSION.zip" "dist/CraftRank-$VERSION-beta.zip" --clobber
+
+      - name: Show the release
+        if: steps.decide.outputs.action != 'skip' && steps.decide.outputs.publish == 'true'
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          url=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq .html_url)
+          echo "Release: $url"
+          echo "Release: $url" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the zips (no release made)
+        if: steps.decide.outputs.action != 'skip' && steps.decide.outputs.publish != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: CraftRank-release-zips
+          path: dist/*.zip

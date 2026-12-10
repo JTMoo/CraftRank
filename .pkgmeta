@@ -5,6 +5,7 @@ ignore:
   - tests
   - tools
   - installer
+  - docs
   - dist
   - CLAUDE.md
   - RELEASING.md

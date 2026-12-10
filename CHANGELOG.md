@@ -1,0 +1,69 @@
+# Changelog
+
+One section per version, newest first. The section of the version in `CraftRank.toc` is the body of that version's GitHub release (`tools/release_notes.py`). Add a line here with every change that alters behaviour; when the version is bumped, rename `Unreleased` to the new version and date.
+
+## Unreleased
+
+- Every push to `main` now publishes a GitHub release (tests, both zips, verified contents, notes from this file). Replaces the manual beta workflow.
+- `tools/build_release.py --verify` checks the zips (toc version, every file listed in the toc present, no developer files, installers only in the beta zip, executable `.command`).
+- The UI audit and preview tool stop with a clear message when Pillow or the DejaVu fonts are missing.
+- README cut to one screen; the long guide moved to `docs/` (usage, click map, market numbers, data).
+
+## 0.21.0 (2026-12-10)
+
+- Leveling tab decluttered: the Mats, Recipe and Crafts/pt columns and the intro text are gone, the Craft column gets the width, unlearned recipes have a greyed icon, clickable plan lines look clickable.
+- Shopping list and Print to chat show only what to buy, how many, where, the cost and the profit. Every line's tooltip names its click (search on the AH, pin vendor, pin trainer, quest giver or drop mob). With the AH closed it says "Open the AH to search".
+- One-double-click beta installers for Windows and macOS (`installer/`) and a release build (`tools/build_release.py`): `CraftRank-<version>-beta.zip` for testers, `CraftRank-<version>.zip` for the addon alone.
+- Recipe drop sources: where recipes drop (`Data/Drops.lua`, from the cMaNGOS loot tables). Named drops list the best mobs of your faction with their chance, world drops show the mob level range. Shown in craft and Leveling tooltips, Learn first, recipe item tooltips and the row menu (Pin drop, Wowhead link).
+
+## 0.20.0 (2026-12-10)
+
+- Faction awareness: vendors, trainers and quest givers of the other faction are never listed, pinned or routed to. Recipes only the other faction teaches are left out of Crafts and ranked last in Leveling ("Alliance only" / "Horde only").
+- Leveling plans past the profession cap up to 300 and inserts training steps (Journeyman, Expert, Artisan) with the cost, skill and level needed and the nearest trainer, book seller or quest giver; click a step to pin the NPC. Quest recipes show and pin their quest.
+- The CraftRank AH tab is placed next to the right-most tab, behind other addons' tabs (Auctionator), with a plain button as the fallback. `/crank ahtab` prints the measured layout.
+
+## 0.19.0 (2026-12-10)
+
+- Scan automatically when the auction house opens (on by default, at most every 15 minutes; `/crank autoscan on|off|<minutes>`, checkbox on the AH tab and the options page). The tab says why a scan did or did not run.
+- Sell-through estimate from auction fingerprints and time-left bands: "Sells: ~4/day, 62% sell-through" in row and item tooltips. Info only, it does not change the ranking.
+
+## 0.18.0 (2026-12-09)
+
+- Guided tour: a step-by-step overlay over the real window (prices, crafts list, Listed and Min listed, filters, rows, shopping list, tabs, options). Starts once on first use, replay with the **?** button or `/crank tour`.
+
+## 0.17.1 (2026-12-09)
+
+- Fix: professions are now found on WoW Forever (skill lines, the professions book and the open profession window are combined, never matched by name).
+- `/crank professions` shows what the client reports; the Leveling tab explains when an alt's professions have not been read yet.
+
+## 0.17.0 (2026-12-09)
+
+- New Leveling tab (`/crank level [skill]`): pick a profession and a target skill, get a plan with skill-up chances, crafts per skill point, net gold and a shopping list. Ranks by fewest crafts per point (orange, yellow, green), then profit; "Cheapest gold-wise" ranks by gold per point instead.
+- Skill thresholds (yellow, green, gray) for 437 bundled crafts from TylesserData, estimated for the rest.
+
+## 0.16.0 (2026-12-09)
+
+- Every click does something visible and every control explains itself: craft rows select and open the shopping list, right-click opens a menu (shopping list, search the AH, link, hide this item), cells, headers, status line parts and checklist steps respond, disabled buttons say why.
+- `/crank unhide` and an Unhide all button for hidden items. Click map added to the docs. `tools/audit_ui.py` checks the mouse handling in the test run.
+
+## 0.15.0 (2026-12-09)
+
+- CraftRank scans the auction house itself (CraftRank tab at the AH, `/crank scanmarket`) and uses the scan as a price source ("CraftRank scan"); `/crank source scan|addon` picks which source comes first.
+- An item missing from a scan counts as 0 listed instead of "?".
+
+## 0.14.0 (2026-12-09)
+
+- Vendor flips are their own tab with their own columns, sorting and filters (My continent only, Min profit, Min listed).
+- Common vendor items (thread, flux, water) are named by kind of vendor ("Trade Supplies vendor") instead of one vendor; shopping lists group them into `Any <kind> vendor`.
+- `tools/render_preview.py`: HTML and PNG previews of the UI for developers.
+
+## 0.13.0 (2026-12-09)
+
+- Min listed filter and a Listed column replace Gold/day and Hide low volume (`/crank minlisted <n>`, default 100).
+- All professions and all recipes are listed by default.
+- Shorter item tooltips (two CraftRank lines at most, Shift shows all), a redesigned shopping list panel and a five-line chat print.
+- The installed version shows in the window title, options, minimap tooltip and `/crank version`.
+
+## 0.12.0 (2026-12-09)
+
+- Market volume: a scan of the whole auction house (`/crank scanmarket`) records how many of each item are listed and estimates sales per day; your own sold and expired auction mails give a sell-through.
