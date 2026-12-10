@@ -211,7 +211,7 @@ local function addMarketLine(d)
   end
 end
 
--- What an unlearned craft needs, in two lines at most: skill and where it stands, then the recipe cost.
+-- What an unlearned craft needs: the skill and where it stands, then the recipe (price, where, drops: ns.AddAcquireLines).
 local function addLearnLines(d)
   local sk = d.skill
   if sk and sk.need then
@@ -229,21 +229,7 @@ local function addLearnLines(d)
   elseif sk and sk.have == nil then
     GameTooltip:AddLine("No character has this profession.", 1, 0.5, 0.25, true)
   end
-  local acq = ns.RecipeAcquire(d.recipeID, d.recipe)
-  local where = acq.plain and acq.plain ~= "" and (acq.plain:gsub("\n", ", ")) or nil
-  if acq.cost then
-    GameTooltip:AddDoubleLine("Recipe " .. ns.Money(acq.cost), where or ns.DescribeAcquire(acq.best), 1, 0.82, 0, 0.7, 0.9, 1)
-    local n = ns.PaysOffAfter(acq.cost, d.profit)
-    if n then GameTooltip:AddLine(("Pays off after %d craft%s."):format(n, n == 1 and "" or "s"), 0.4, 1, 0.4) end
-  else
-    GameTooltip:AddLine("Recipe: " .. (where or "no gold price known"), 0.7, 0.7, 0.7, true)
-  end
-  if acq.otherFaction then
-    GameTooltip:AddLine(("%s: every vendor, trainer and quest giver that has this recipe belongs to that faction."):format(ns.FactionOnlyText(acq.otherFaction)), 1, 0.4, 0.4, true)
-  elseif acq.quest then
-    local w = ns.Training.Where(acq.quest.npcs)[1]
-    GameTooltip:AddLine("Quest: " .. (ns.Training.QuestText(acq.quest, w) or "?"), 1, 0.82, 0, true)
-  end
+  ns.AddAcquireLines(GameTooltip, ns.RecipeAcquire(d.recipeID, d.recipe), d.profit)
 end
 
 local TOP_MATS = 3

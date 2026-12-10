@@ -433,7 +433,8 @@ end
 -- Where and for how much an unlearned recipe can be had:
 -- { itemID, options = { {kind, cost, ...} }, best = cheapest option or nil, cost = best cost or nil, text, plain,
 --   quest = the first quest of your faction that teaches it (ns.Training.Quest), quests, otherFaction }
--- Kinds: "vendor" (limited = true when the stock is limited), "ah" (rare = seen under the limit), "trainer".
+-- Kinds: "vendor" (limited = true when the stock is limited), "ah" (rare = seen under the limit), "trainer". `drop` (ns.Drops.Get: no price,
+-- so never `best`) says where it drops; a named drop counts as a way to get it (not "other faction only"), a world drop does not.
 -- Only sources you can use: vendors, trainers and quest givers of the other faction are left out. `otherFaction` is "Alliance"
 -- or "Horde" when the recipe has sources but every one belongs to that faction (and the AH does not have it): such a
 -- recipe is not learnable for this character. Without a price anywhere (drops, quests) there is no best: the client's
@@ -473,11 +474,15 @@ function ns.RecipeAcquire(recipeID, recipe)
   res.quests, qBlocked = ns.Training.RecipeQuests(recipeID)
   res.quest = res.quests[1]
   blocked = blocked or qBlocked
+  local dBlocked
+  if itemID then res.drop, dBlocked = ns.Drops.Get(itemID) end -- mobs, chests and containers that drop it (Data/Drops.lua), world drops
+  blocked = blocked or dBlocked
   for _, o in ipairs(res.options) do
     if not res.best or o.cost < res.best.cost then res.best = o end
   end
   res.cost = res.best and res.best.cost
-  if blocked and #res.options == 0 and not res.quest and not res.trainer then res.otherFaction = blocked end
+  local named = res.drop and res.drop.class == "named"
+  if blocked and #res.options == 0 and not res.quest and not res.trainer and not named then res.otherFaction = blocked end
   return res
 end
 
@@ -507,6 +512,10 @@ function ns.RecipeFactionOnly(recipeID, recipe)
     if t then usableSource = true else blocked = blocked or tBlocked end
     local qs, qBlocked = ns.Training.RecipeQuests(recipeID)
     if #qs > 0 then usableSource = true else blocked = blocked or qBlocked end
+    if itemID then
+      local d, dBlocked = ns.Drops.Get(itemID)
+      if d and d.class == "named" then usableSource = true else blocked = blocked or dBlocked end
+    end
     if blocked and not usableSource then c = blocked end
     cache[recipeID] = c
   end
@@ -516,12 +525,70 @@ function ns.RecipeFactionOnly(recipeID, recipe)
   return c
 end
 
--- "vendor, limited stock", "auction house, rarely seen", "trainer Name": how the cheapest option is bought.
+-- "vendor, limited stock", "auction house, rarely seen", "trainer Name": how the cheapest option is bought; for a drop
+-- (acq.drop) "Drop: Mob (Zone, 4%)" or "World drop (mob levels 7-20)".
 function ns.DescribeAcquire(opt)
   if not opt then return "no price known" end
+  if opt.kind == "drop" then return ns.Drops.Text(opt) or "drop" end
   if opt.kind == "vendor" then return opt.limited and "vendor, limited stock" or "vendor" end
   if opt.kind == "ah" then return opt.rare and "auction house, rarely seen" or "auction house" end
   return "trainer" .. (opt.name and (" " .. opt.name) or "")
+end
+
+-- "Bob, Elwynn Forest, ~300 yd" for the nearest of a list of map entries (nil when there is none).
+local function nearestText(w)
+  if not w then return end
+  local place = ns.VendorDB.Place(w, ", ")
+  return (w.name or "?") .. (place and (", " .. place) or "")
+end
+
+-- The recipe lines of a tooltip, as short as they can be: what it costs and where, then where it drops. `acq` is a
+-- ns.RecipeAcquire result, `tt` the tooltip, `profit` (optional) the profit per craft for the "pays off" line.
+-- Returns the number of lines added.
+function ns.AddAcquireLines(tt, acq, profit)
+  local n = 0
+  local function line(...) tt:AddLine(...); n = n + 1 end
+  local function double(...) tt:AddDoubleLine(...); n = n + 1 end
+  if acq.otherFaction then
+    line(ns.FactionOnlyText(acq.otherFaction), 1, 0.4, 0.4)
+    return n
+  end
+  local best = acq.best
+  if best then
+    local how = ns.DescribeAcquire(best)
+    if best.kind == "vendor" then
+      local at = nearestText(ns.VendorDB.Where(best.info)[1])
+      if at then how = how .. ", " .. at end
+    elseif best.kind == "trainer" then
+      local at = nearestText(best.npcs and ns.Training.Where(best.npcs)[1])
+      if at then how = "trainer " .. at end
+    elseif best.kind == "ah" then
+      local m = ns.Market and acq.itemID and ns.Market.Info(acq.itemID)
+      if m and m.listed and m.listed > 0 then how = how .. (", %d listed"):format(m.listed) end
+    end
+    double("Recipe " .. ns.Money(acq.cost), how, 1, 0.82, 0, 0.7, 0.9, 1)
+    local pays = ns.PaysOffAfter(acq.cost, profit)
+    if pays then line(("Pays off after %d craft%s."):format(pays, pays == 1 and "" or "s"), 0.4, 1, 0.4) end
+  end
+  if acq.quest then
+    line("Quest: " .. (ns.Training.QuestText(acq.quest, ns.Training.Where(acq.quest.npcs)[1]) or "?"), 1, 0.82, 0, true)
+  end
+  if not best and not acq.quest and acq.trainer then
+    line("Trainer: " .. (nearestText(ns.Training.Where(acq.trainer.npcs)[1]) or "?"), 0.7, 0.9, 1, true)
+  end
+  -- a drop is only worth a line when nothing surer (vendor, trainer, quest) teaches the recipe
+  if acq.drop and not acq.quest and not (best and best.kind ~= "ah") then
+    for _, text in ipairs(ns.Drops.Lines(acq.drop)) do line(text, 1, 0.82, 0, true) end
+    if not best then
+      local ah = ns.Drops.AHText(acq.itemID)
+      if ah then line(ah, 0.7, 0.7, 0.7) end
+    end
+  end
+  if n == 0 then
+    local plain = acq.plain and acq.plain ~= "" and (acq.plain:gsub("\n", ", ")) or nil
+    line("Recipe: " .. (plain or "no source known"), 0.7, 0.7, 0.7, true)
+  end
+  return n
 end
 
 -- Crafts needed before the recipe has paid for itself, or nil when the craft makes no profit or the cost is unknown.
@@ -715,7 +782,7 @@ local function learnEntry(row)
   local best = acq.best
   local L = { recipe = true, recipeID = row.recipeID, name = ns.RecipeName(r), itemID = acq.itemID, acq = acq,
               kind = best and best.kind or "unknown", cost = acq.cost, plain = acq.plain, profession = r.profession,
-              need = 0, have = 0, buy = 0 }
+              drop = acq.drop, need = 0, have = 0, buy = 0 }
   -- where to go: the trainer or quest giver of your faction (a click on the line pins it)
   if best and best.kind == "trainer" and best.npcs then
     L.pin = ns.Training.Where(best.npcs)[1]
@@ -726,9 +793,17 @@ local function learnEntry(row)
     elseif acq.trainer then
       L.kind = "trainer"
       L.pin = ns.Training.Where(acq.trainer.npcs)[1]
+    elseif acq.drop then
+      L.kind = "drop"
+      local _, w = ns.Drops.PinSource(acq.drop)
+      L.pin = w
     elseif acq.otherFaction then
       L.otherFaction = acq.otherFaction
     end
+  end
+  if acq.itemID and L.kind == "drop" then
+    L.have = ownedCount(acq.itemID) -- a dropped recipe has no price to pay: only whether you already hold it
+    L.done = L.have >= 1
   end
   if acq.itemID and (L.kind == "vendor" or L.kind == "ah") then
     L.need, L.have = 1, ownedCount(acq.itemID)
@@ -1001,20 +1076,29 @@ function ns.PrintShoppingList(list)
     ns.Print("Craft first: " .. table.concat(parts, ", "))
   end
   for i, learn in ipairs(learns or {}) do
-    if i > 3 then ns.Print(("+%d more recipe%s to learn"):format(#learns - 3, #learns - 3 == 1 and "" or "s")); break end
+    if i > 3 then ns.Print(("+%d more recipe%s"):format(#learns - 3, #learns - 3 == 1 and "" or "s")); break end
     if not learn.done then
-      local how
-      if learn.kind == "vendor" then
-        local w = learn.mat and learn.mat.where and learn.mat.where[1]
-        how = "at vendor " .. (w and w.name or "?")
-      elseif learn.kind == "ah" then how = "from the auction house"
-      elseif learn.kind == "trainer" then how = "from any " .. (learn.profession or "") .. " trainer"
-      elseif learn.kind == "quest" then how = "from the quest " .. (ns.Training.QuestText(learn.quest, learn.pin) or "?")
-      elseif learn.otherFaction then how = "(" .. ns.FactionOnlyText(learn.otherFaction) .. ")"
-      else how = (learn.plain or ""):match("^[^\n]+") or "source unknown" end
-      ns.Print(("Learn: %s %s%s"):format(learn.name, how, learn.cost and (" " .. ns.Money(learn.cost)) or ""))
+      ns.Print(("Learn: %s, %s%s"):format(learn.name, learn.cost and (ns.Money(learn.cost) .. " ") or "", ns.LearnHow(learn)))
     end
   end
+end
+
+-- How a "Learn first" recipe is had, in a few words: "AH", "vendor Bob", "trainer Bob", "quest Title", "Drop: Mob (Zone, 4%)",
+-- "World drop (mob levels 7-20)", "Alliance only". A recipe bought at the AH that also drops says where ("AH; Drop: ...").
+function ns.LearnHow(learn)
+  local how
+  if learn.kind == "vendor" then
+    local w = learn.mat and learn.mat.where and learn.mat.where[1]
+    how = "vendor " .. (w and w.name or "?")
+  elseif learn.kind == "ah" then
+    how = "AH"
+    if learn.drop then how = how .. "; " .. ns.Drops.Text(learn.drop) end
+  elseif learn.kind == "trainer" then how = "trainer" .. ((learn.pin and learn.pin.name) and (" " .. learn.pin.name) or "")
+  elseif learn.kind == "quest" then how = "quest " .. ((learn.quest and learn.quest.title) or "?")
+  elseif learn.kind == "drop" then how = ns.Drops.Text(learn.drop) or "drop"
+  elseif learn.otherFaction then how = ns.FactionOnlyText(learn.otherFaction)
+  else how = (learn.plain or ""):match("^[^\n]+") or "source unknown" end
+  return how
 end
 
 -- Short buying advice for a flip row: the stock when you saw it, else half the sightings (at most 20).

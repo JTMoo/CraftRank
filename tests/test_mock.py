@@ -1274,10 +1274,16 @@ local function printed(fn) local b = #PRINTS; fn(); return table.concat(PRINTS, 
 -- closed: nothing happens, with a hint
 ASSERT(not NS.AH.IsOpen(), "auction house starts closed")
 ASSERT(printed(function() click(ln("Bronze Bar")) end):find("Open the auction house first", 1, true) and #SEARCHES == 0, "clicking an AH line while closed does not search")
+local function hover(l) l._scripts.OnEnter(l); local t = table.concat(TIPLINES, "\\n"); l._scripts.OnLeave(l); return t end
+ASSERT(hover(ln("Bronze Bar")):find("Open the AH to search", 1, true) and not hover(ln("Bronze Bar")):find("Click: search", 1, true), "AH line tooltip, AH closed: Open the AH to search")
+ASSERT(hover(ln("Auction house")):find("Open the AH to search", 1, true), "AH head tooltip, AH closed: Open the AH to search")
+ASSERT(hover(ln("Thread")):find("Click: pin vendor", 1, true) or hover(ln("Thread")):find("Click: pin", 1, true), "vendor line tooltip: pin vendor")
 -- open
 Fire("AUCTION_HOUSE_SHOW"); AuctionHouseFrame:Show(); RunTimers()
 ASSERT(NS.AH.IsOpen(), "AUCTION_HOUSE_SHOW plus a visible frame means open")
-ASSERT(ln("Auction house").cells.item:GetText():find("click a line to search", 1, true), "the AH header offers search while the AH is open")
+ASSERT(not ln("Auction house").cells.item:GetText():find("click", 1, true), "the AH header carries no prose, the lines explain themselves")
+ASSERT(hover(ln("Bronze Bar")):find("Click: search on the AH", 1, true) and not hover(ln("Bronze Bar")):find("Open the AH", 1, true), "AH line tooltip, AH open: Click: search on the AH")
+ASSERT(hover(ln("Auction house")):find("Click: search the next item", 1, true), "AH head tooltip, AH open: search the next item")
 ASSERT(ln("Bronze Bar").searchItem and not ln("Thread").searchItem, "AH lines can be searched, vendor lines not")
 click(ln("Bronze Bar"))
 ASSERT(#SEARCHES == 1 and SEARCHES[1] == "Bronze Bar", "clicking an AH line searches by item name")
@@ -1319,7 +1325,7 @@ Fire("BAG_UPDATE_DELAYED"); RunTimers()
 ASSERT(printed(function() NS.ShopSearchNext() end):find("Nothing left to buy", 1, true) and #SEARCHES == 1, "nothing left: Search next says so")
 ASSERT(not btn("Search next"):IsEnabled(), "nothing left: the button is disabled")
 btn("Search next")._scripts.OnEnter(btn("Search next"))
-ASSERT(table.concat(TIPLINES, "\\n"):find("Nothing is left to buy", 1, true), "and its tooltip says why")
+ASSERT(table.concat(TIPLINES, "\\n"):find("Nothing left to buy at the AH", 1, true), "and its tooltip says why")
 local out = printed(function() btn("Print to chat"):Click() end)
 ASSERT(not out:find("link5", 1, true) and out:find("buy ", 1, true), "print to chat leaves out the filled lines: " .. out)
 
@@ -1626,7 +1632,7 @@ before = #PRINTS
 Fire("MERCHANT_SHOW"); RunTimers()
 UnitGUID = origGUID
 ASSERT(LASTPIN.map == 20, "opening the pinned vendor pins the next stop")
-ASSERT(table.concat(PRINTS, "\n", before + 1):find("Visited Mid. Next stop: Far.", 1, true), "chat names the next stop")
+ASSERT(table.concat(PRINTS, "\n", before + 1):find("Mid done. Next: Far.", 1, true), "chat names the next stop")
 -- a vendor that is not on the route changes nothing
 LASTPIN = nil
 Fire("MERCHANT_SHOW"); RunTimers()
@@ -1991,7 +1997,7 @@ ASSERT(rf, "the unlearned craft is listed")
 ASSERT(rf.data.profit == rf.data.net - rf.data.cost.total, "recipe cost is not subtracted from the profit")
 rf._scripts.OnEnter(rf)
 local tip = table.concat(TIPLINES, "\n")
-ASSERT(tip:find("Vendor: Bob, Stormwind", 1, true), "tooltip says where to get it: " .. tip)
+ASSERT(tip:find("| trainer", 1, true), "tooltip says where to get it: " .. tip:gsub("\n", " # "))
 ASSERT(tip:find("Recipe 0g25s00c |", 1, true), "tooltip shows the recipe cost")
 local n = math.ceil(2500 / rf.data.profit)
 ASSERT(tip:find("Pays off after " .. n .. " craft", 1, true), "tooltip shows the payoff")
@@ -2041,17 +2047,19 @@ ASSERT(list.payoff == math.ceil(3000 / row.profit), "pays off after " .. tostrin
 local before = #PRINTS
 NS.PrintShoppingList(list)
 local out = table.concat(PRINTS, "\n", before + 1)
-ASSERT(out:find("Learn: Fancy Potion at vendor Bob 0g30s00c", 1, true), "chat names the recipe and where to get it: " .. out)
+ASSERT(out:find("Learn: Fancy Potion, 0g30s00c vendor Bob", 1, true), "chat names the recipe and where to get it: " .. out)
 ASSERT(not out:find("link11", 1, true) and select(2, out:gsub("\n", "")) + 1 <= 6, "the recipe is not listed twice and the print stays short: " .. out)
 
 NS.ShowShoppingList(row, CraftRankFrame)
 local panel = CraftRankShopFrame
 local l = findLearn()
 ASSERT(l and plain(l.cells.item:GetText()) == "Fancy Potion (vendor)" and plain(l.cells.cost:GetText()) == "0g30s00c", "panel line shows how to get it and the cost: " .. plain(l.cells.item:GetText()))
-ASSERT(panel.tRecipe:IsShown() and panel.tRecipe:GetText():find("+ recipe 0g30s00c, pays off after", 1, true), "the totals show the recipe separately: " .. panel.tRecipe:GetText())
+ASSERT(panel.tRecipe:IsShown() and panel.tRecipeLabel:IsShown() and panel.tRecipe:GetText() == "0g30s00c", "the totals show the recipe separately: " .. panel.tRecipe:GetText())
+panel.zRecipe._scripts.OnEnter(panel.zRecipe)
+ASSERT(table.concat(TIPLINES, "\n"):find("Pays off after", 1, true), "the recipe figure says when it pays off")
 l._scripts.OnEnter(l)
 local tip = table.concat(TIPLINES, "\n")
-ASSERT(tip:find("Learn: Fancy Potion", 1, true) and tip:find("Vendor: Bob, Stormwind", 1, true) and tip:find("Recipe cost | 0g30s00c (vendor, limited stock)", 1, true), "line tooltip: " .. tip)
+ASSERT(tip:find("Fancy Potion", 1, true) and tip:find("Recipe 0g30s00c | vendor, limited stock, Bob, ZB", 1, true) and tip:find("Click: pin vendor", 1, true), "line tooltip: " .. tip)
 l:Click("LeftButton")
 ASSERT(LASTPIN and LASTPIN.map == 1, "clicking the vendor line pins the vendor")
 panel.pinRoute:Click()
@@ -2082,7 +2090,7 @@ BAGS[11] = 1
 NS.RefreshUI()
 NS.ShowShoppingList(rowFor(110), CraftRankFrame)
 l = findLearn()
-ASSERT(plain(l.cells.item:GetText()):find("[x]", 1, true) and panel.tRecipe:GetText() == "+ recipe in your bags", "the recipe in your bags is checked off")
+ASSERT(plain(l.cells.item:GetText()):find("[x]", 1, true) and panel.tRecipe:GetText() == "in bags", "the recipe in your bags is checked off")
 ASSERT(NS.ShoppingList(rowFor(110), 1).recipeCost == nil, "and costs nothing more")
 BAGS[11] = nil
 
@@ -2091,15 +2099,15 @@ NS.recipeDB.trainer[110] = { 2500, 0, 77, "Trainer Tom" }
 AH[11] = nil; NS.Prices.ClearCache()
 NS.ShowShoppingList(rowFor(110), CraftRankFrame)
 l = findLearn()
-ASSERT(plain(l.cells.item:GetText()):find("(any Testing trainer)", 1, true) and plain(l.cells.cost:GetText()) == "0g25s00c", "trainer line: any <profession> trainer and the cost")
+ASSERT(plain(l.cells.item:GetText()):find("(trainer)", 1, true) and plain(l.cells.cost:GetText()) == "0g25s00c", "trainer line: trainer and the cost")
 l._scripts.OnEnter(l)
-ASSERT(table.concat(TIPLINES, "\n"):find("Any Testing trainer teaches it.", 1, true), "trainer tooltip")
+ASSERT(table.concat(TIPLINES, "\n"):find("Recipe 0g25s00c | trainer", 1, true), "trainer tooltip: " .. table.concat(TIPLINES, "\n"))
 -- nothing known
 NS.recipeDB.trainer[110] = nil
 NS.ShowShoppingList(rowFor(110), CraftRankFrame)
 l = findLearn()
 ASSERT(plain(l.cells.item:GetText()):find("(Vendor: Bob)", 1, true) and plain(l.cells.cost:GetText()) == "-", "drop or quest: the source text is shown, no price")
-ASSERT(panel.tRecipe:GetText():find("price unknown", 1, true), "totals say the price is unknown")
+ASSERT(panel.tRecipe:GetText():find("no price", 1, true), "totals say there is no price")
 -- learned craft: no group
 local known = rowFor(101)
 local kl = NS.ShoppingList(known, 1)
@@ -2326,7 +2334,7 @@ end
 ASSERT(rf, "listed")
 rf._scripts.OnEnter(rf)
 local tip = table.concat(TIPLINES, "\n")
-ASSERT(tip:find("Feine Lederstiefel", 1, true) and tip:find("Vendor: Bob, Orgrimmar", 1, true), "tooltip: " .. tip)
+ASSERT(tip:find("Feine Lederstiefel", 1, true) and tip:find("vendor, Bob, Orgrimmar", 1, true) and not tip:find("World drop", 1, true), "tooltip: " .. tip:gsub("\n", " # "))
 ASSERT(tip:find("Recipe 0g05s00c |", 1, true) and tip:find("Pays off after", 1, true), "cost and payoff in the tooltip")
 
 -- recipe item tooltip works without Include unlearned
@@ -3487,7 +3495,7 @@ end
 ASSERT(head and plain(head.cells.item:GetText()) == "Any Alpha Supplies vendor (nearest: ~350 yd)", "panel heading")
 head._scripts.OnEnter(head)
 local ptip = table.concat(TIPLINES, "\n")
-ASSERT(ptip:find("Any Alpha Supplies vendor (nearest: ~350 yd)", 1, true) and ptip:find("map pin to the nearest (Ally Near)", 1, true), "heading tooltip: the nearest only in the pin hint: " .. ptip)
+ASSERT(ptip:find("Any Alpha Supplies vendor (nearest: ~350 yd)", 1, true) and ptip:find("Click: pin the nearest vendor (Ally Near)", 1, true), "heading tooltip: the nearest only in the pin hint: " .. ptip)
 NS.VendorDB.Pin = function(w, label) pins[#pins + 1] = w.name .. "/" .. tostring(label) end
 pins = {}
 head._scripts.OnClick(head, "LeftButton")
@@ -4889,9 +4897,13 @@ local function levelRows() return FindAll(function(f) return f.cells ~= nil and 
 local rows = levelRows()
 ASSERT(#rows == 5 and rows[1].data.recipeID == 9006 and rows[1].cells.item:GetText():find("Foxtrot Robe", 1, true), "five rows, the best first: " .. #rows .. " " .. tostring(rows[1].data.recipeID) .. " " .. tostring(rows[1].cells.item:GetText()) .. " | " .. order(LV.Compute().rows))
 ASSERT(rows[3].cells.chance:GetText():find("Green", 1, true) and rows[3].cells.chance:GetText():find("50%%"), "colour and chance: " .. rows[3].cells.chance:GetText())
-ASSERT(rows[1].cells.crafts:GetText() == "1.0" and rows[3].cells.crafts:GetText() == "2.0" and rows[4].cells.crafts:GetText() == "1.2", "Crafts/pt column: 1.0, 2.0, 1.2")
-ASSERT(rows[1].cells.recipe:GetText():find("trainer", 1, true) and rows[2].cells.recipe:GetText():find("learned", 1, true), "learned or the cost and where: " .. rows[1].cells.recipe:GetText())
-ASSERT(rows[5].cells.recipe:GetText():find("drop or quest", 1, true), "a recipe with no source says so")
+ASSERT(rows[1].cells.crafts == nil and rows[1].cells.mats == nil and rows[1].cells.recipe == nil, "no Mats, Recipe or Crafts/pt column any more")
+ASSERT(rows[1].cells.craft and rows[1].cells.listed and rows[1].cells.gray, "the columns left: Craft, Skill-up, Net/craft, Listed, Gray at")
+local function rowHover(r) r._scripts.OnEnter(r); local t = table.concat(TIPLINES, "\n"); r._scripts.OnLeave(r); return t end
+local t1, t2, t5 = rowHover(rows[1]), rowHover(rows[2]), rowHover(rows[5])
+ASSERT(t1:find("trainer", 1, true), "an unlearned recipe's tooltip says where to learn it: " .. t1)
+ASSERT(t2:find("Click: shopping list", 1, true) and t2:find("Right-click: menu", 1, true), "the row tooltip says what a click does: " .. t2)
+ASSERT(t5:find("no source known", 1, true), "a recipe with no source says so: " .. t5)
 ASSERT(FindByText(CraftRankFrame, "Skill 100 / 150") and FindByText(CraftRankFrame, "Plan: Testing Craft 100 to 125"), "skill and plan title")
 local function allText(root)
   local out = {}
@@ -4900,15 +4912,18 @@ local function allText(root)
 end
 ASSERT(allText(CraftRankLevelPanel):find("x Bravo Belt", 1, true), "plan steps listed")
 -- hover tooltip: chance and gold per point
-rows[3]._scripts.OnEnter(rows[3])
-local tip = table.concat(TIPLINES, "\n")
-ASSERT(tip:find("Skill-up chance", 1, true) and tip:find("gray - your skill", 1, true) and tip:find("Crafts per skill point", 1, true) and tip:find("Gold per skill point", 1, true) and tip:find("For information", 1, true) and tip:find("classic approximation", 1, true), "the row tooltip explains chance and gold per point")
-ASSERT(tip:find("half of what is listed", 1, true), "and the Listed cap")
-rows[3]._scripts.OnLeave(rows[3])
-for _, key in ipairs({ "chance", "crafts", "craft", "listed", "recipe" }) do
-  local z = rows[1].zones[key]
-  if z then z._scripts.OnEnter(z); ASSERT(#TIPLINES > 0, "zone tooltip: " .. key); z._scripts.OnLeave(z) end
-end
+local function zoneTip(r, key) local z = r.zones[key]; z._scripts.OnEnter(z); local t = table.concat(TIPLINES, "\n"); z._scripts.OnLeave(z); return t end
+local tip = rowHover(rows[3])
+ASSERT(tip:find("Skill-up", 1, true) and tip:find("Net per craft", 1, true) and tip:find("Listed", 1, true) and tip:find("Click: shopping list", 1, true), "the row tooltip is short: skill-up, net, listed, the click: " .. tip)
+tip = zoneTip(rows[3], "chance")
+ASSERT(tip:find("gray from", 1, true) and tip:find("Crafts per skill point", 1, true) and tip:find("Click: shopping list", 1, true), "the Skill-up zone explains the chance: " .. tip)
+tip = zoneTip(rows[3], "craft")
+ASSERT(tip:find("Net per craft", 1, true) and tip:find("materials", 1, true) and tip:find("Right-click: menu", 1, true), "the Net zone: " .. tip)
+tip = zoneTip(rows[3], "listed")
+ASSERT(tip:find("Listed", 1, true) and tip:find("Click: shopping list", 1, true), "the Listed zone: " .. tip)
+tip = zoneTip(rows[3], "item")
+ASSERT(tip:find("Click: shopping list", 1, true), "the item zone ends with the click: " .. tip)
+for _, key in ipairs({ "item", "chance", "craft", "listed" }) do ASSERT(rows[1].zones[key], "zone " .. key) end
 -- click: shopping list of that craft, row selected
 rows[2]:Click(); RunTimers()
 ASSERT(CraftRankShopFrame:IsShown() and rows[2].sel:IsShown() and not rows[1].sel:IsShown(), "a click opens that craft's shopping list and marks the row")
@@ -4926,7 +4941,7 @@ MenuEntry("Link the recipe").cb()
 MenuEntry("Shopping list").cb()
 -- sort
 local arrows = FindAll(function(f) return f.arrow ~= nil end, CraftRankLevelPanel)
-ASSERT(#arrows >= 6, "sortable headers")
+ASSERT(#arrows == 5, "five sortable headers: " .. #arrows)
 local byText = {}
 for _, h in ipairs(arrows) do byText[h.text:GetText()] = h end
 byText["Listed"]:Click()
@@ -4969,20 +4984,23 @@ cg:SetChecked(false); cg:Click(); RunTimers()
 ASSERT(not NS.db.settings.levelCheapest and levelRows()[1].data.recipeID == 9006, "off again")
 cg._scripts.OnEnter(cg)
 ASSERT(table.concat(TIPLINES, " "):find("fewest crafts", 1, true), "its tooltip explains both modes")
--- Crafts/pt column: ascending first, shows 1 / chance
-local cpt = byText["Crafts/pt"]
-cpt:Click()
-ASSERT(NS.db.settings.levelSortKey == "crafts" and NS.db.settings.levelSortDesc == false and levelRows()[1].data.crafts == 1, "Crafts/pt sorts fewest first")
-cpt:Click(); cpt:Click()
+-- Craft column: A to Z first
+local cname = byText["Craft"]
+ASSERT(cname and byText["Skill-up"] and byText["Net/craft"] and byText["Gray at"] and not byText["Crafts/pt"] and not byText["Mats"] and not byText["Recipe"], "headers: Craft, Skill-up, Net/craft, Listed, Gray at")
+cname:Click()
+ASSERT(NS.db.settings.levelSortKey == "item" and NS.db.settings.levelSortDesc == false, "Craft sorts A to Z first")
+cname:Click(); cname:Click()
 ASSERT(NS.db.settings.levelSortKey == nil, "third click: the ranking again")
-ASSERT(FindByText(CraftRankFrame, "37 crafts in 2 steps"), "the plan summary leads with the crafts")
+cname._scripts.OnEnter(cname)
+ASSERT(table.concat(TIPLINES, " "):find("A third time: the ranking", 1, true) or table.concat(TIPLINES, " "):find("third time", 1, true), "the header tooltip says what clicks do: " .. table.concat(TIPLINES, " | "))
+ASSERT(allText(CraftRankLevelPanel):find("37 crafts   net", 1, true), "the plan summary: crafts, net: " .. allText(CraftRankLevelPanel):sub(1, 600))
 
 -- plan steps: hover explains, click opens that step's shopping list with its crafts
 local sbs = FindAll(function(f) return f.step ~= nil and f:IsShown() end, CraftRankLevelPanel)
 ASSERT(#sbs == 2 and sbs[1].step.recipeID == 9002, "one button per plan step")
 sbs[1]._scripts.OnEnter(sbs[1])
 tip = table.concat(TIPLINES, "\n")
-ASSERT(tip:find("Crafts (expected)", 1, true) and tip:find("Skill-up chance", 1, true) and tip:find("Click: shopping list for this step", 1, true), "step tooltip: crafts, chance, step total")
+ASSERT(tip:find("Crafts", 1, true) and tip:find("Skill-up", 1, true) and tip:find("Step total", 1, true) and tip:find("Click: shopping list for this step", 1, true), "step tooltip: crafts, chance, step total: " .. tip)
 sbs[1]._scripts.OnLeave(sbs[1])
 CraftRankShopFrame:Hide()
 sbs[2]:Click(); RunTimers()
@@ -5293,7 +5311,7 @@ ASSERT(tr[2].info.how == "book" and tr[2].info.book.itemID == 9500 and tr[2].inf
 ASSERT(plan.trainCost == 104500 and plan.net == plan.gold - plan.learnCost - plan.trainCost, "the training is part of the cost: " .. plan.trainCost)
 ASSERT(plan.craftSteps == #plan.steps - 2, "craft steps exclude the training steps")
 local txt = plain(LV.StepText(tr[1]))
-ASSERT(txt:find("At 150: train Expert", 1, true) and txt:find("level 20", 1, true) and txt:find("Alli Smith", 1, true) and txt:find("skill 125", 1, true) and not txt:find("Hort", 1, true), "step text: rank, cost, level, the Alliance trainer: " .. txt)
+ASSERT(txt:find("At 150: train Expert", 1, true) and txt:find("0g45s00c", 1, true) and txt:find("Alli Smith", 1, true) and not txt:find("level 20", 1, true) and not txt:find("Hort", 1, true), "step text: rank, cost, the Alliance trainer: " .. txt)
 ASSERT(plain(LV.StepText(tr[2])):find("book", 1, true) and plain(LV.StepText(tr[2])):find("Alli Books", 1, true), "the book step names the seller")
 ASSERT(not tr[1].levelShort, "level 60 is enough for level 20")
 PLAYER_LEVEL = 10; NS.Leveling.Forget()
@@ -5325,7 +5343,7 @@ btns[1]:Click()
 ASSERT(LASTPIN and LASTPIN.map == 12, "clicking the Train step pins the NPC")
 btns[1]._scripts.OnEnter(btns[1])
 local tip = plain(table.concat(TIPLINES, "\n"))
-ASSERT(tip:find("Train Expert at skill 150", 1, true) and tip:find("Character level needed", 1, true) and tip:find("Alli Smith", 1, true) and tip:find("Click: pin it on the map", 1, true), "its tooltip: " .. tip)
+ASSERT(tip:find("Train Expert at skill 150", 1, true) and tip:find("level 20", 1, true) and tip:find("skill 125", 1, true) and tip:find("Alli Smith", 1, true) and tip:find("Click: pin it", 1, true), "its tooltip: " .. tip)
 btns[1]._scripts.OnLeave(btns[1])
 ASSERT(FindByText(CraftRankLevelPanel, "train Expert") ~= nil, "the step shows in the plan list")
 local box = FindAll(function(f) return f._kind == "EditBox" and f:IsShown() end, CraftRankLevelPanel)[1]
@@ -5388,8 +5406,10 @@ local rows = LV.Compute().rows
 ASSERT(rows[#rows].recipeID == 9004, "it is ranked last: " .. tostring(rows[#rows].recipeID))
 NS.RefreshUI(); RunTimers()
 local lrows = FindAll(function(f) return f.cells ~= nil and f.data ~= nil and f.data.kind == "level" and f:IsShown() end, CraftRankLevelPanel)
-ASSERT(#lrows == 6 and lrows[6].data.recipeID == 9004 and lrows[6].cells.recipe:GetText():find("Horde only", 1, true), "the Leveling row says Horde only: " .. #lrows .. " " .. tostring(lrows[#lrows] and lrows[#lrows].cells.recipe:GetText()))
-ASSERT(FindByText(CraftRankLevelPanel, "Horde only") ~= nil, "the Leveling row says Horde only")
+lrows[6]._scripts.OnEnter(lrows[6])
+local htip = table.concat(TIPLINES, "\n")
+lrows[6]._scripts.OnLeave(lrows[6])
+ASSERT(#lrows == 6 and lrows[6].data.recipeID == 9004 and htip:find("Horde only", 1, true), "the Leveling row tooltip says Horde only: " .. #lrows .. " " .. htip)
 for _, s2 in ipairs(LV.Compute().plan.steps) do ASSERT(s2.train or s2.recipeID ~= 9004, "and the plan never uses it") end
 FACTION = "Horde"
 ASSERT(NS.RecipeFactionOnly(9004) == nil, "a Horde character can learn it")
@@ -5407,7 +5427,11 @@ ASSERT(learn.kind == "quest" and learn.pin and learn.pin.npcID == 9105, "Learn f
 NS.ShowShoppingList(row4, CraftRankFrame)
 local qline
 for _, l in ipairs(FindAll(function(f) return f.cells ~= nil and f.learn ~= nil and f:IsShown() end, CraftRankShopFrame)) do qline = l end
-ASSERT(qline and plain(qline.cells.item:GetText()):find("quest: Alli Artisan Quest", 1, true) and qline.pinTarget and qline.pinTarget.npcID == 9105, "the shopping list line says quest and pins the giver")
+ASSERT(qline and plain(qline.cells.item:GetText()):find("(quest)", 1, true) and qline.pinTarget and qline.pinTarget.npcID == 9105, "the shopping list line says quest and pins the giver: " .. (qline and plain(qline.cells.item:GetText()) or "nil"))
+qline._scripts.OnEnter(qline)
+local qtip = table.concat(TIPLINES, "\n")
+qline._scripts.OnLeave(qline)
+ASSERT(qtip:find("Alli Artisan Quest", 1, true) and qtip:find("Click: pin", 1, true), "the tooltip names the quest and what a click does: " .. qtip)
 LASTPIN = nil
 qline:Click()
 ASSERT(LASTPIN and LASTPIN.map == 12, "a click pins the quest giver")
@@ -5497,6 +5521,269 @@ ASSERT(not ally[4096] and not ally[5244], "Alliance: the Horde-only recipes are 
 ASSERT(ally[8367] and horde[4096], "while the recipes of their own faction are (so the list is not simply empty)")
 """)
 print("\n".join(L29.eval("PRINTS").values()))
+
+# ---- drop sources of recipes (Drops.lua, Data/Drops.lua): classification, faction filter, pins, tooltips, Learn first
+print("=== drops: classes, factions, pins, tooltips, real data")
+L30 = mockenv.load()
+L30.execute(r"""
+Fire("ADDON_LOADED", "CraftRank")
+CRAFTRANK_RAISE = true
+local D = NS.Drops
+-- a map: every open-world spawn lands on map 1429 at 50/40, the dungeon entrances come with their own map
+C_Map.GetMapInfo = function(m) return { name = "Zone" .. m, mapID = m, mapType = 3 } end
+C_Map.GetMapPosFromWorldPos = function() return 1429, { x = 0.5, y = 0.4 } end
+C_Map.GetMapInfoAtPosition = function() return nil end
+C_Map.CanSetUserWaypointOnMap = function() return true end
+function CreateVector2D(x, y) return { x = x, y = y } end
+LASTPIN = nil
+C_Map.SetUserWaypoint = function(p) LASTPIN = p end
+UiMapPoint = { CreateFromCoordinates = function(m, x, y) return { map = m, x = x, y = y } end }
+FACTION = "Alliance"; NS.ClearFactionCache()
+
+-- the data itself
+local nItems, nNamed, nWorld, bad = 0, 0, 0, {}
+for id, e in pairs(NS.dropDB.items) do
+  nItems = nItems + 1
+  if e[1] == "w" then nWorld = nWorld + 1; if #e[5] > 0 then bad[#bad + 1] = id end
+  else nNamed = nNamed + 1; if #e[5] == 0 then bad[#bad + 1] = id end end
+  for _, s in ipairs(e[5]) do
+    ASSERT(s[3] >= 1 and s[3] <= 10000, "a chance in hundredths of a percent: " .. id)
+    if s[1] == "c" or s[1] == "p" then ASSERT(NS.dropDB.mobs[s[2]], "the mob of item " .. id .. " is in the data: " .. s[2]) end
+    if s[1] == "o" then ASSERT(NS.dropDB.mobs[-s[2]], "the object of item " .. id .. " is in the data") end
+  end
+end
+ASSERT(#bad == 0, "a world drop names no source, a named drop has at least one: " .. table.concat(bad, ","))
+ASSERT(nItems >= 400 and nNamed >= 150 and nWorld >= 150, "Data/Drops.lua: " .. nItems .. " items, " .. nNamed .. " named, " .. nWorld .. " world drops")
+local noPlace = 0
+for id, m in pairs(NS.dropDB.mobs) do
+  ASSERT(m[1] and m[1] ~= "", "every mob has a name: " .. id)
+  if not (m[3] or m[6]) and not m[11] then noPlace = noPlace + 1 end
+end
+ASSERT(noPlace == 0, "every mob outside a dungeon has a spawn: " .. noPlace)
+
+-- a named drop in a dungeon: the entrance pins it
+local d = D.Get(9214)
+ASSERT(d and d.class == "named" and d.sources[1].name == "Scarshield Warlock" and d.sources[1].dungeon == "Blackrock Spire", "9214 drops from a mob of Blackrock Spire")
+ASSERT(D.Text(d):find("^Drop: Scarshield Warlock %(Blackrock Spire, 4%.%d%%%)$"), "the line: " .. D.Text(d))
+local s, w = D.PinSource(d)
+ASSERT(s and s.id == 9257 and w.map == 1428, "the pin source is that mob at the dungeon entrance")
+ASSERT(D.ClickText(d):find("^Click: pin "), "the click text: " .. tostring(D.ClickText(d)))
+ASSERT(D.Pin(d, "Scarshield Warlock") == true and LASTPIN and LASTPIN.map == 1428, "Pin sets the map pin")
+
+-- a world drop: a summary, no source, nothing to pin
+local wd = D.Get(2555)
+ASSERT(wd and wd.class == "world" and #wd.sources == 0, "2555 is a world drop")
+ASSERT(D.Text(wd):find("^World drop %(mob levels? [%d?-]+%)$"), "its line: " .. D.Text(wd))
+ASSERT(D.PinSource(wd) == nil and D.ClickText(wd) == nil, "nothing to pin")
+PRINTS = {}
+LASTPIN = nil
+ASSERT(D.Pin(wd) == false and LASTPIN == nil and table.concat(PRINTS, " "):find("no place to go", 1, true), "a click on a world drop says so")
+ASSERT(D.Get(1) == nil, "an item without data has no drop")
+
+-- pickpocketing in the open world: the map position comes from the world spawn
+local pp = D.Get(2598)
+ASSERT(pp.sources[1].kind == "pickpocket" and D.Text(pp):find("^Pickpocket: Burly Rockjaw Trogg %(Zone1429, "), "pickpocket line: " .. D.Text(pp))
+LASTPIN = nil
+ASSERT(D.Pin(pp) == true and LASTPIN.map == 1429 and math.abs(LASTPIN.x - 0.5) < 0.001 and math.abs(LASTPIN.y - 0.4) < 0.001, "an open-world mob pins on its zone map")
+
+-- a container and a chest
+local ct = D.Get(11827)
+ASSERT(ct.sources[1].kind == "container" or ct.sources[2].kind == "container", "11827 has a container source")
+local ob = D.Get(12827)
+ASSERT(ob.sources[1].kind == "object" and D.Text(ob):find("^Drop: "), "an object source reads like a drop: " .. D.Text(ob))
+
+-- factions: a mob of the other faction is never named, never pinned
+FACTION = "Horde"; NS.ClearFactionCache()
+local h = D.Get(5771)
+ASSERT(#h.sources == 1 and h.sources[1].name == "Defias Looter", "Horde: the Alliance mob is hidden: " .. #h.sources)
+FACTION = "Alliance"; NS.ClearFactionCache()
+local a = D.Get(5771)
+ASSERT(#a.sources == 2, "Alliance: both are named")
+local h4 = (function() FACTION = "Alliance"; NS.ClearFactionCache(); return D.Get(4350) end)()
+for _, src in ipairs(h4.sources) do ASSERT(src.name ~= "Tor'gan" and src.name ~= "Zaruk", "Alliance: no Horde mob in 4350") end
+FACTION = "Horde"; NS.ClearFactionCache()
+local h4h = D.Get(4350)
+local hasTorgan = false
+for _, src in ipairs(h4h.sources) do if src.name == "Tor'gan" then hasTorgan = true end end
+ASSERT(hasTorgan, "Horde: Tor'gan is named")
+-- a named drop whose every source is of the other faction: nothing, and the faction
+local onlyOther = 900001 -- (no bundled item has only Alliance mobs: a made-up one)
+NS.dropDB.items[onlyOther] = { "d", 1, 14, 15, { { "c", 3530, 110 } } }
+FACTION = "Horde"; NS.ClearFactionCache()
+local none, fac = D.Get(onlyOther)
+ASSERT(none == nil and fac == "Alliance", "Horde: an Alliance-only drop is nothing, and says which faction: " .. tostring(fac))
+FACTION = "Alliance"; NS.ClearFactionCache()
+ASSERT(D.Get(onlyOther) ~= nil, "Alliance: the same drop is named")
+
+-- chances, levels
+ASSERT(D.Percent(0.0475) == "4.8%" or D.Percent(0.0475) == "4.7%", "Percent of 4.75%")
+ASSERT(D.Percent(0.2) == "20%" and D.Percent(0.005) == "<0.1%" or D.Percent(0.005) == "0.5%", "Percent: " .. D.Percent(0.005))
+ASSERT(D.Levels(7, 20) == "7-20" and D.Levels(40, 40) == "40" and D.Levels(50, 63) == "50-??" and D.Levels(0, 0) == nil, "Levels")
+
+-- the AH line
+NS.Market.Info = function(id) if id == 14485 then return { listed = 3 } end if id == 14486 then return { listed = 0, zero = true } end end
+AH[14485] = 120000
+ASSERT(D.AHText(14485) == "On the AH: " .. NS.Money(120000) .. ", 3 listed", "AH text: " .. tostring(D.AHText(14485)))
+ASSERT(D.AHText(14486) == "Not on the AH now", "a scan that did not see it says so")
+ASSERT(D.AHText(14490) == nil, "no data: nothing")
+
+-- AddAcquireLines for a drop recipe (spell 18421 teaches item 14485)
+local function lines(acq, profit) TIPLINES = {}; local n = NS.AddAcquireLines(GameTooltip, acq, profit); return table.concat(TIPLINES, "\n"), n end
+AH[14485] = nil; AH[14486] = nil; NS.Prices.ClearCache()
+local acq = NS.RecipeAcquire(18421, { name = "x" })
+ASSERT(acq.drop and acq.drop.class == "named" and acq.best == nil, "RecipeAcquire carries the drop: " .. tostring(acq.drop) .. " " .. tostring(acq.best and acq.best.kind) .. " " .. tostring(acq.itemID))
+local t = lines(acq, 500)
+ASSERT(t:find("Drop: Dark Summoner", 1, true) and not t:find("Recipe 0g", 1, true), "a recipe that only drops: the drop line, no price: " .. t)
+ASSERT(NS.DescribeAcquire(acq.drop):find("Dark Summoner", 1, true), "DescribeAcquire names it: " .. NS.DescribeAcquire(acq.drop))
+AH[14485] = 120000; NS.Prices.ClearCache()
+acq = NS.RecipeAcquire(18421, { name = "x" })
+t = lines(acq, 40000)
+ASSERT(acq.best and acq.best.kind == "ah" and t:find("Recipe 12g00s00c", 1, true) and t:find("auction house, 3 listed", 1, true) and t:find("Drop: Dark Summoner", 1, true), "on the AH and dropping: the price and the drop: " .. t)
+ASSERT(t:find("Pays off after 3 crafts", 1, true), "payoff: " .. t)
+AH[14485] = nil; NS.Prices.ClearCache()
+-- the other faction's drop is not shown to the wrong faction
+FACTION = "Horde"; NS.ClearFactionCache()
+NS.recipeDB.items[880001] = onlyOther
+acq = NS.RecipeAcquire(880001, { name = "y" })
+ASSERT(acq.drop == nil and acq.otherFaction == "Alliance" or acq.drop == nil, "Horde: no Alliance-only drop on the recipe: " .. tostring(acq.drop))
+FACTION = "Alliance"; NS.ClearFactionCache()
+
+-- the recipe item's own tooltip: Teaches, then where it drops
+C_Item.GetItemInfoInstant = function(id) return id, "Recipe", "Leather", "", 1, 9, 0 end
+NS.TipInfoClear = NS.TipInfoClear
+NS.db.settings.tooltipLines = true
+TIPLINES = {}
+NS.AddItemTooltipLines(GameTooltip, 14485)
+t = table.concat(TIPLINES, "\n")
+ASSERT(t:find("Source", 1, true) and t:find("Drop: Dark Summoner", 1, true), "the recipe item tooltip names the drop: " .. t)
+
+-- the URL and its popup
+ASSERT(NS.WowheadURL(14485) == "https://www.wowhead.com/classic/item=14485", "the Wowhead Classic link")
+NS.ShowURL("Wowhead Classic", NS.WowheadURL(14485))
+local uf = CraftRankURLFrame
+ASSERT(uf and uf:IsShown(), "the popup opens")
+local eb = FindAll(function(f) return f._kind == "EditBox" end, uf)[1]
+ASSERT(eb and eb:GetText() == "https://www.wowhead.com/classic/item=14485", "with the link in a box to copy")
+""")
+print("\n".join(L30.eval("PRINTS").values()))
+
+# ---- drops in "Learn first", the shopping list, Print to chat and the row menu of the Leveling tab
+print("=== drops: learn first")
+L31 = mockenv.load()
+L31.execute(r"""
+Fire("ADDON_LOADED", "CraftRank")
+CRAFTRANK_RAISE = true
+local R = NS.recipeDB
+PROFS = { { name = "Lederverarbeitung", line = 165, rank = 90, max = 150 } }
+GetProfessions = function() return 1 end
+GetProfessionInfo = function(i) local p = PROFS[i]; return p.name, 1, p.rank, p.max, 0, 0, p.line end
+C_SpellBook = { IsSpellKnown = function(id) return false end }
+AH[2307] = 5000; AH[2318] = 100; AH[2320] = 100; R.trainer[2158] = nil
+NAMES[2307] = "Feine Lederstiefel"; NAMES[2318] = "Leichtes Leder"; NAMES[2320] = "Grober Faden"
+NAMES[2406] = "Muster: Feine Lederstiefel"
+C_Item.GetItemInfoInstant = function(id) return id, "Recipe", "Leather", "", 1, (id == 2406) and 9 or 0, 0 end
+C_TradeSkillUI.GetRecipeSourceText = function(id) end
+C_Map.GetMapInfo = function(m) return { name = "Zone" .. m, mapID = m, mapType = 3 } end
+C_Map.GetMapPosFromWorldPos = function() return 1429, { x = 0.5, y = 0.4 } end
+C_Map.GetMapInfoAtPosition = function() return nil end
+C_Map.CanSetUserWaypointOnMap = function() return true end
+function CreateVector2D(x, y) return { x = x, y = y } end
+LASTPIN = nil
+C_Map.SetUserWaypoint = function(p) LASTPIN = p end
+UiMapPoint = { CreateFromCoordinates = function(m, x, y) return { map = m, x = x, y = y } end }
+FACTION = "Alliance"; NS.ClearFactionCache()
+local s = NS.db.settings
+s.mode = "crafts"; s.onlyProfitable = false; s.hideRare = false; s.includeUnlearned = true; s.profFilter = ""
+NS.RefreshProfessions()
+local function rowFor(id) for _, r in ipairs((NS.Rank())) do if r.recipeID == id then return r end end end
+local function learnLine()
+  local found
+  for _, l in ipairs(FindAll(function(f) return f.cells ~= nil and f.learn ~= nil and f:IsShown() end, CraftRankShopFrame)) do found = l end
+  return found
+end
+local function hover(f) TIPLINES = {}; f._scripts.OnEnter(f); local t = table.concat(TIPLINES, "\n"); f._scripts.OnLeave(f); return t end
+local function plain(t) return (t:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|A:[^|]*|a", "")) end
+
+-- a world drop: no price, no place
+local row = rowFor(2158)
+ASSERT(row and not row.learned, "the recipe is in the list")
+local acq = NS.RecipeAcquire(2158, row.recipe)
+ASSERT(acq.drop and acq.drop.class == "world" and acq.best == nil, "RecipeAcquire: a world drop, no price")
+local learn = NS.ShoppingList(row, 1).groups[1].items[1]
+ASSERT(learn.kind == "drop" and learn.pin == nil and learn.drop.class == "world", "Learn first: a world drop, nothing to pin: " .. tostring(learn.kind))
+ASSERT(NS.LearnHow(learn):find("World drop", 1, true), "its words: " .. NS.LearnHow(learn))
+NS.ShowShoppingList(row, CraftRankFrame)
+local line = learnLine()
+local txt = plain(line.cells.item:GetText())
+ASSERT(txt:find("Feine Lederstiefel", 1, true) and txt:find("(world drop)", 1, true) and not line.pinTarget, "the line says world drop: " .. txt)
+local tip = hover(line)
+ASSERT(tip:find("World drop (mob levels", 1, true) and not tip:find("Click: pin", 1, true), "the tooltip says it and offers no click: " .. tip)
+PRINTS = {}
+NS.PrintShoppingList(NS.ShoppingList(row, 1))
+local chat = plain(table.concat(PRINTS, "\n"))
+ASSERT(chat:find("Learn: Feine Lederstiefel", 1, true) and chat:find("World drop", 1, true), "Print to chat: " .. chat)
+
+-- a named drop: the line pins the mob
+NS.dropDB.items[2406] = { "d", 1, 40, 41, { { "c", 590, 300 }, { "c", 3530, 200 } } }
+NS.ClearFactionCache()
+acq = NS.RecipeAcquire(2158, row.recipe)
+ASSERT(acq.drop and acq.drop.class == "named" and acq.drop.sources[1].name == "Defias Looter", "a named drop")
+learn = NS.ShoppingList(row, 1).groups[1].items[1]
+ASSERT(learn.kind == "drop" and learn.pin and learn.pin.npcID == 590, "Learn first: the mob to pin")
+NS.ShowShoppingList(row, CraftRankFrame)
+line = learnLine()
+txt = plain(line.cells.item:GetText())
+ASSERT(txt:find("(drop)", 1, true) and line.pinTarget and line.pinTarget.npcID == 590, "the line says drop and holds the pin: " .. txt)
+tip = hover(line)
+ASSERT(tip:find("Drop: Defias Looter (", 1, true) and tip:find("Click: pin Defias Looter", 1, true), "tooltip: the drop and the click, the same words as the vendors: " .. tip:gsub("\n", " # "))
+LASTPIN = nil
+line:Click()
+ASSERT(LASTPIN and LASTPIN.map == 1429, "a click pins the mob")
+PRINTS = {}
+NS.PrintShoppingList(NS.ShoppingList(row, 1))
+chat = plain(table.concat(PRINTS, "\n"))
+ASSERT(chat:find("Learn: Feine Lederstiefel", 1, true) and chat:find("Drop: Defias Looter", 1, true), "Print to chat names the mob: " .. chat)
+-- on the AH too: both
+AH[2406] = 90000; NS.Prices.ClearCache()
+acq = NS.RecipeAcquire(2158, row.recipe)
+ASSERT(acq.best and acq.best.kind == "ah" and acq.drop, "the recipe on the AH and dropping")
+learn = NS.ShoppingList(row, 1).groups[1].items[1]
+ASSERT(NS.LearnHow(learn):find("AH", 1, true) and NS.LearnHow(learn):find("Defias Looter", 1, true), "LearnHow says both: " .. NS.LearnHow(learn))
+AH[2406] = nil; NS.Prices.ClearCache()
+
+-- the Leveling row menu: Pin drop and the Wowhead link only where they apply
+SlashCmdList.CRAFTRANK(""); RunTimers()
+CraftRankFrameTab3:Click(); RunTimers()
+NS.Leveling.Forget(); NS.RefreshUI(true); RunTimers()
+local rows = FindAll(function(f) return f.cells ~= nil and f.data ~= nil and f.data.kind == "level" and f:IsShown() end, CraftRankLevelPanel)
+local target
+for _, r in ipairs(rows) do if r.data.recipeID == 2158 then target = r end end
+ASSERT(target, "the drop recipe is a Leveling row")
+MENU = nil
+target:Click("RightButton")
+ASSERT(MENU and MenuEntry("Pin drop: Defias Looter"), "right-click: Pin drop with the mob's name")
+LASTPIN = nil
+MenuEntry("Pin drop: Defias Looter").cb()
+ASSERT(LASTPIN and LASTPIN.map == 1429, "it pins")
+ASSERT(not MenuEntry("Wowhead link"), "a recipe with a source needs no link")
+-- the tooltip of the row names the drop
+target._scripts.OnEnter(target)
+local rt = table.concat(TIPLINES, "\n")
+target._scripts.OnLeave(target)
+ASSERT(rt:find("Drop: Defias Looter", 1, true), "the row tooltip names the drop: " .. rt)
+-- no source at all: the Wowhead link
+NS.dropDB.items[2406] = nil; NS.ClearFactionCache()
+NS.Leveling.Forget(); NS.RefreshUI(true); RunTimers()
+rows = FindAll(function(f) return f.cells ~= nil and f.data ~= nil and f.data.kind == "level" and f:IsShown() end, CraftRankLevelPanel)
+for _, r in ipairs(rows) do if r.data.recipeID == 2158 then target = r end end
+MENU = nil
+target:Click("RightButton")
+ASSERT(MenuEntry("Wowhead link") and not MenuEntry("Pin drop: Defias Looter"), "no source known: the Wowhead link, no pin")
+CraftRankURLFrame = nil
+MenuEntry("Wowhead link").cb()
+ASSERT(CraftRankURLFrame and CraftRankURLFrame:IsShown(), "the link opens its popup")
+""")
+print("\n".join(L31.eval("PRINTS").values()))
 
 # ---- settings migration (loads a second copy of Core.lua, so keep it last)
 L.globals().CORE_SRC = open(os.path.join(ROOT, "Core.lua")).read()

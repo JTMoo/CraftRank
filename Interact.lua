@@ -139,3 +139,46 @@ function ns.ResetTempShow()
   wipe(ns.tempShow)
   return had
 end
+
+-- ---- A link to copy (the client cannot open a browser): a small window with the address selected, Ctrl+C copies it.
+-- Reached from the Leveling row menu for a recipe the data has no source for, never shown on its own.
+
+function ns.WowheadURL(itemID)
+  return ("https://www.wowhead.com/classic/item=%d"):format(tonumber(itemID) or 0)
+end
+
+local urlFrame
+function ns.ShowURL(title, url)
+  if not urlFrame then
+    local f = CreateFrame("Frame", "CraftRankURLFrame", UIParent, "BasicFrameTemplateWithInset")
+    f:SetSize(380, 74)
+    f:SetPoint("CENTER", 0, 120)
+    f:SetFrameStrata("DIALOG")
+    f:EnableMouse(true)
+    f.title = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    f.title:SetPoint("TOP", 0, -5)
+    local box = CreateFrame("EditBox", nil, f, "InputBoxTemplate")
+    box:SetSize(340, 22)
+    box:SetPoint("TOP", 0, -34)
+    box:SetAutoFocus(false)
+    box:SetMaxLetters(200)
+    ns.OnScript(box, "OnEditFocusGained", function(self) self:HighlightText() end, "url focus")
+    ns.OnScript(box, "OnTextChanged", function(self, user) -- the address is not editable: a typed change is put back
+      if user and f.url and self:GetText() ~= f.url then self:SetText(f.url); self:HighlightText() end
+    end, "url text")
+    ns.OnScript(box, "OnEscapePressed", function() f:Hide() end, "url escape")
+    ns.OnScript(box, "OnEnterPressed", function(self) self:HighlightText() end, "url enter")
+    ns.OnHover(box, function(tt) tt:AddLine("Ctrl+C: copy. Esc: close.", 1, 1, 1) end, "ANCHOR_BOTTOM")
+    f.box = box
+    urlFrame = f
+  end
+  urlFrame.url = url
+  urlFrame.title:SetText(title or "Link")
+  urlFrame.box:SetText(url or "")
+  urlFrame:Show()
+  urlFrame.box:SetFocus()
+  urlFrame.box:HighlightText()
+end
+
+-- The frame (tests).
+function ns.URLFrame() return urlFrame end
