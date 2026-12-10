@@ -13,12 +13,22 @@ Skill thresholds: TylesserData's recipes carry the skill at which a craft turns 
 (mediumAt, easyAt, trivialAt, or a colour-by-skill table). They are written as ns.recipeDB.skill[id] = { y, g, t }
 (0 = that edge unknown); the Leveling tab estimates what is missing.
 
+Classic crafts that TylesserData lacks (0.22.1): TylesserData only knows what Forever players opened, so it has no Alchemy
+at all. tools/classic_crafts.py finds every craft of the classic database (trainer rows, recipe items, a few starters) and the
+ones missing here are added: spell, product, yield and reagents from spell_template, the learn skill from the trainers (an
+estimate, negative: Forever may differ), the recipe items through the exact learn-spell route. Crafts that TylesserData has keep
+its values (it is Forever's own data); the classic data only fills what it lacks: crafts, recipe items (exact, not by name) and
+the learn skill of crafts with no exact one.
+
 Usage: python3 make_recipe_data.py <ClassicDB_*.sql.gz> <TylesserData folder> <output Recipes.lua>
 Rerun together with make_vendor_data.py when TylesserData updates.
 """
 import collections, re, sys
 import lupa
+import os
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import make_vendor_data as base
+import classic_crafts
 
 # Profession name in TylesserData -> skill line ID (what GetProfessionInfo returns as skillLine, the
 # same in every language).
@@ -85,12 +95,14 @@ def load_tylesser_recipes(folder):
 
 
 def learn_skill(sid, recipe, trainer, items_skill):
-    """Skill needed to learn a craft: positive when exact (trainer or recipe item), negative when only
-    estimated from the lowest skill the recipe was seen orange at, 0 when unknown."""
+    """Skill needed to learn a craft: positive when exact (a trainer Forever players saw, or the recipe item), negative when
+    estimated (the classic trainers' skill, else the lowest skill the recipe was seen orange at), 0 when unknown."""
     if sid in trainer and trainer[sid][1] > 0:
         return trainer[sid][1]
     if items_skill.get(sid, 0) > 0:
         return items_skill[sid]
+    if recipe.get("classic_skill"):
+        return -recipe["classic_skill"]
     return -recipe["orange"] if recipe["orange"] else 0
 
 
@@ -99,17 +111,37 @@ def lua_str(s):
 
 
 def main(classic_path, tyl_folder, out_path):
-    rows = base.load_classic(classic_path, {"item_template"})
+    rows = base.load_classic(classic_path, {"item_template", "spell_template", "npc_trainer", "npc_trainer_template"})
     items = [r for r in rows["item_template"] if r["class"] == 9]
     recipes, trainer, date = load_tylesser_recipes(tyl_folder)
+    # classic crafts: the learn skill of the ones TylesserData has, and the ones it lacks (Alchemy)
+    classic = classic_crafts.find_crafts(rows)
+    added = collections.Counter()
+    for sid, c in classic.items():
+        if sid in recipes:
+            recipes[sid]["classic_skill"] = classic_crafts.most_common(c["skills"]) or classic_crafts.most_common(c["recipe_skills"])
+            continue
+        if c["enchant"]:
+            continue  # no item and the addon cannot price them: not worth the bytes until a view uses them
+        recipes[sid] = {"name": c["name"], "profession": classic_crafts.LINES[c["line"]], "product": c["product"], "min": c["min"],
+                        "max": c["max"], "reagents": c["reagents"], "orange": 0, "edges": (0, 0, 0),
+                        "classic_skill": classic_crafts.most_common(c["skills"]) or classic_crafts.most_common(c["recipe_skills"]),
+                        "classic": True}
+        added[classic_crafts.LINES[c["line"]]] += 1
+    print("crafts added from classic-db:", dict(added))
     by_name = collections.defaultdict(list)
     for sid, r in recipes.items():
         by_name[r["name"].lower()].append(sid)
 
     teaches = collections.defaultdict(list)   # spellID -> [itemID]
     loose = collections.defaultdict(list)     # lowercase craft name -> [itemID] for crafts Forever data lacks
+    exact_items = set()
+    for sid, c in classic.items():
+        if sid in recipes and c["items"]:
+            teaches[sid] = list(c["items"])  # the exact route: item -> learn spell -> craft spell
+            exact_items.update(c["items"])
     for it in sorted(items, key=lambda r: r["entry"]):
-        if ":" not in it["name"]:
+        if ":" not in it["name"] or it["entry"] in exact_items:
             continue
         craft = it["name"].split(":", 1)[1].strip().lower()
         cands = by_name.get(craft, [])

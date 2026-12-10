@@ -4,6 +4,13 @@ One section per version, newest first. The section of the version in `CraftRank.
 
 ## Unreleased
 
+## 0.22.1 (2026-12-10)
+
+- Fixed: nothing showed for **Alchemy**. The bundled recipes came from TylesserData only, which has no Alchemy. `Data/Recipes.lua` now also holds the 114 classic Alchemy crafts (spell, product, count, reagents, recipe item, learn skill, trainer rows) built from the classic database by the new `tools/classic_crafts.py`; transmutes match the Cooldowns tab. Their skill colours are estimated (the classic database has none) until a scan sees them. Learn skills from the classic database are marked as estimates, because Forever changed many. Also added: Poisons +1, First Aid +1, Cooking +1 craft that Forever players never saw. Enchants stay product-less and unranked; rods, oils and wands rank as items.
+- Fixed: nothing showed for **Herbalism**. It makes nothing, so the Leveling tab's profession dropdown now lists **Herbalism** and **Mining ore** (Mining keeps its smelting crafts under its own name): the herbs or ores you can pick at your skill, dearest first, with the skill a node needs, the skill-up chance (orange, yellow, green, gray), AH price and Listed, a plan by skill range, and the three best zones in the tooltip. A click pins the nearest spot, else searches the AH; the menu pins each zone. Data in `Data/Gathering.lua` (28 herbs, 9 ores, from `tools/make_gather_data.py`).
+- The Crafts tab filtered to Herbalism says where its herbs are instead of showing an empty table.
+- `VendorDB.lua` gained two small helpers (`WorldToMap`, `SortNear`) for the gathering view. Not done yet: Skinning and Fishing gathering views, Alchemy colour thresholds, enchant skill-up planning.
+
 ## 0.22.0 (2026-12-10)
 
 - Item tooltip lines no longer start with a "CraftRank" label: just the line itself (e.g. "Craft | cost 1g, profit +45s").

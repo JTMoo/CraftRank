@@ -113,7 +113,7 @@ def load(pre=None):
     ''')
     if pre:
         L.execute(pre)
-    FILES = ["Core.lua","Interact.lua","Data/Vendors.lua","Data/VendorKinds.lua","Data/Recipes.lua","Data/Training.lua","Data/Drops.lua","Data/Cooldowns.lua","VendorDB.lua","Training.lua","Drops.lua","Prices.lua","Recipes.lua","Bundled.lua","Market.lua","Calc.lua","Leveling.lua","AuctionHouse.lua","AHTab.lua","ShopUI.lua","Tooltip.lua","Options.lua","UI.lua","LevelUI.lua","Cooldowns.lua","CooldownUI.lua","Tour.lua","Minimap.lua","SelfTest.lua"]
+    FILES = ["Core.lua","Interact.lua","Data/Vendors.lua","Data/VendorKinds.lua","Data/Recipes.lua","Data/Training.lua","Data/Drops.lua","Data/Cooldowns.lua","Data/Gathering.lua","VendorDB.lua","Training.lua","Drops.lua","Prices.lua","Recipes.lua","Bundled.lua","Market.lua","Calc.lua","Leveling.lua","Gathering.lua","AuctionHouse.lua","AHTab.lua","ShopUI.lua","Tooltip.lua","Options.lua","UI.lua","LevelUI.lua","Cooldowns.lua","CooldownUI.lua","Tour.lua","Minimap.lua","SelfTest.lua"]
     for f in FILES:
         src = open(os.path.join(ROOT, f)).read()
         L.execute("NS = NS or {}; local src, name = ...; local fn = assert(load(src, \"@\" .. name)); fn('CraftRank', NS)", src, f)
