@@ -39,9 +39,29 @@ local SORT = {
   gray = function(d) return d.c.colors.gray end,
 }
 local SORT_ASC = { item = true }
+-- Herbs and ores (Gathering.lua): the same columns, other meaning. craft = AH price, gray = skill the node needs.
+local GCOLS = {
+  item = { "Herb", "Ore" }, chance = { "Skill-up", "Skill-up" }, craft = { "AH price", "AH price" }, listed = { "Listed", "Listed" },
+  gray = { "Needs", "Needs" },
+}
+local GHELP = {
+  item = "What the node gives. Ranked by AH price.",
+  chance = "Colour at your skill and the chance one node raises it (an approximation of the client's rule).",
+  craft = "What one sells for on the AH (your price source).",
+  listed = "Listed on the AH in your latest CraftRank scan.",
+  gray = "The skill the node needs. It stops giving skill-ups 100 skill above that.",
+}
+local GSORT = {
+  item = function(d) return (ns.ItemName(d.itemID) or ""):lower() end,
+  chance = function(d) return d.chance end,
+  craft = function(d) return d.price end,
+  listed = function(d) return d.listed end,
+  gray = function(d) return d.needs end,
+}
 
 local panel, rowFrames, headerBtns = nil, {}, {}
 local state -- the last L.Compute result
+local function sorters() return state and state.gather and GSORT or SORT end
 local view = {} -- state.rows in the order shown
 local offset = 0
 local selID -- recipe ID of the selected row
@@ -77,6 +97,7 @@ end
 local function printPlan()
   local plan = state and state.plan
   if not plan then return false end
+  if state.gather then return ns.Gathering.PrintPlan(state.pick, plan) end
   local pr = planRow()
   L.PrintPlan(plan, title(), pr and ns.ShoppingList(pr, 1) or nil)
 end
@@ -128,6 +149,7 @@ local function rowLeft(row)
   local d = row.data
   if not d then return false end
   if modifiedClick(d) then return end
+  if d.gather then return ns.Gathering.Go(d.e) end
   if selID == d.recipeID then
     selID = nil
     paintSelection()
@@ -144,9 +166,39 @@ local function recipeLink(d)
   end
 end
 
+-- Herbs and ores: pin the nearest spot or one of the best zones, search the AH, link the item.
+local function gatherMenu(row)
+  local d = row.data
+  local G = ns.Gathering
+  local function build(_, root)
+    root:CreateTitle(ns.ItemName(d.itemID))
+    local near = G.Nearest(d.e)
+    local pin = root:CreateButton("Pin the nearest spot" .. (near and near.zone and (": " .. near.zone) or ""), function() G.Pin(d.e) end)
+    if not near then
+      pin:SetEnabled(false)
+      pin:SetTooltip(function(tt) tt:AddLine("No place known for this one.", 1, 0.5, 0.25, true) end)
+    end
+    for _, z in ipairs(G.Zones(d.e, 3)) do
+      root:CreateButton(("Pin %s (%d%%)"):format(z.zone or "?", math.floor(z.share * 100 + 0.5)), function()
+        ns.VendorDB.Pin({ name = ns.ItemName(d.itemID), zone = z.zone, map = z.map, x = z.x, y = z.y }, d.e.line == 186 and "ore" or "herb")
+      end)
+    end
+    local search = root:CreateButton("Search the AH", function() ns.AH.Search(d.itemID) end)
+    if not ns.AH.IsOpen() then
+      search:SetEnabled(false)
+      search:SetTooltip(function(tt) tt:AddLine("Open the auction house first.", 1, 0.5, 0.25, true) end)
+    end
+    root:CreateButton("Link in chat", function() ns.InsertLink(d.itemID) end)
+  end
+  local ok = MenuUtil and MenuUtil.CreateContextMenu and pcall(MenuUtil.CreateContextMenu, row, build)
+  if ok then return false end
+  return ns.Gathering.Go(d.e)
+end
+
 local function rowMenu(row)
   local d = row.data
   if not d then return false end
+  if d.gather then return gatherMenu(row) end
   selID = d.recipeID
   paintSelection()
   local function build(_, root)
@@ -226,7 +278,20 @@ local function chanceText(d)
   return ("%s%s|r %d%%%s"):format(COLOR_CODE[d.color], COLOR_NAME[d.color], math.floor(d.chance * 100 + 0.5), q == "data" and "" or " |cff808080~|r")
 end
 
+local function fillGatherRow(row, d, idx)
+  local c = row.cells
+  c.rank:SetText(idx)
+  row.icon:SetTexture(C_Item.GetItemIconByID(d.itemID))
+  if row.icon.SetDesaturated then row.icon:SetDesaturated(false) end
+  c.item:SetText("|c" .. ns.ItemColor(d.itemID) .. ns.ItemName(d.itemID) .. "|r")
+  c.chance:SetText(("%s%s|r %d%%"):format(COLOR_CODE[d.color], COLOR_NAME[d.color], math.floor(d.chance * 100 + 0.5)))
+  c.craft:SetText(d.price and ns.Money(d.price) or "|cff808080?|r")
+  c.listed:SetText(d.listed == nil and "|cff808080?|r" or tostring(d.listed))
+  c.gray:SetText(tostring(d.needs))
+end
+
 local function fillRow(row, d, idx)
+  if d.gather then return fillGatherRow(row, d, idx) end
   local c = row.cells
   c.rank:SetText(idx)
   row.icon:SetTexture(C_Item.GetItemIconByID(d.itemID))
@@ -305,7 +370,62 @@ local function recipeSourceLines(tt, d)
   ns.AddAcquireLines(tt, d.c.acq, d.perCraft)
 end
 
+-- ---- Herbs and ores: tooltips (what a click does depends on whether a hotspot is known)
+
+local function gatherClickLines(tt, d)
+  local near = ns.Gathering.Nearest(d.e)
+  if near then
+    local place = ns.VendorDB.Place(near, ", ")
+    tt:AddLine("Click: pin the nearest spot" .. (place and (" (" .. place .. ")") or ""), GREEN[1], GREEN[2], GREEN[3])
+  else
+    tt:AddLine(ns.AH.IsOpen() and "Click: search on the AH" or "Click: search on the AH (open it first)", GREEN[1], GREEN[2], GREEN[3])
+  end
+  tt:AddLine("Right-click: menu", 0.6, 0.6, 0.6)
+end
+
+local function gatherZoneLines(tt, d)
+  local zones, total = ns.Gathering.Zones(d.e, 3)
+  if #zones == 0 then
+    tt:AddLine("No place known for this one.", 0.8, 0.8, 0.8, true)
+    return
+  end
+  tt:AddLine("Most common in", 1, 0.82, 0)
+  for _, z in ipairs(zones) do
+    tt:AddDoubleLine("  " .. (z.zone or "?"), ("%d%%"):format(math.floor(z.share * 100 + 0.5)), 1, 1, 1, 0.8, 0.8, 0.8)
+  end
+end
+
+local function gatherChanceLines(tt, d)
+  tt:AddDoubleLine("Skill-up", ("%s%s|r %d%%"):format(COLOR_CODE[d.color], COLOR_NAME[d.color], math.floor(d.chance * 100 + 0.5)), 1, 0.82, 0, 1, 1, 1)
+  local G = ns.Gathering
+  tt:AddLine(("Needs skill %d. Yellow from %d, green from %d, gray from %d."):format(d.needs, d.needs + G.YELLOW_AT, d.needs + G.GREEN_AT, d.needs + G.GRAY_AT), 0.8, 0.8, 0.8, true)
+  tt:AddLine("Orange 100%, yellow 75%, green 25%, gray 0%: the usual rule, not the client's own number.", 0.6, 0.6, 0.6, true)
+end
+
+local function gatherPriceLines(tt, d)
+  tt:AddDoubleLine("AH price", d.price and ns.Money(d.price) or "no price", 1, 0.82, 0, 1, 1, 1)
+  local src = ns.Prices.SourceText(d.itemID)
+  if src then tt:AddLine(src, 0.7, 0.7, 0.7, true) end
+end
+
+local function gatherRowTip(tt, d)
+  tt:AddLine(("|c%s%s|r"):format(ns.ItemColor(d.itemID), ns.ItemName(d.itemID)))
+  gatherChanceLines(tt, d)
+  gatherPriceLines(tt, d)
+  tt:AddDoubleLine("Listed", d.listed == nil and "no scan data" or tostring(d.listed), 1, 0.82, 0, 1, 1, 1)
+  gatherZoneLines(tt, d)
+  gatherClickLines(tt, d)
+end
+
+local GZONES = {
+  item = function(tt, d) tt:SetItemByID(d.itemID); gatherZoneLines(tt, d); gatherClickLines(tt, d) end,
+  chance = function(tt, d) gatherChanceLines(tt, d); gatherClickLines(tt, d) end,
+  craft = function(tt, d) gatherPriceLines(tt, d); gatherClickLines(tt, d) end,
+  listed = function(tt, d) listedLines(tt, d); gatherClickLines(tt, d) end,
+}
+
 local function rowTip(tt, d)
+  if d.gather then return gatherRowTip(tt, d) end
   tt:AddLine(("|c%s%s|r"):format(ns.ItemColor(d.itemID), ns.ItemName(d.itemID)))
   tt:AddDoubleLine("Skill-up", chanceText(d), 1, 0.82, 0, 1, 1, 1)
   tt:AddDoubleLine("Net per craft", money(d.perCraft), 1, 0.82, 0, 1, 1, 1)
@@ -364,7 +484,7 @@ local function sortRows()
   view = {}
   for i, d in ipairs(state.rows or {}) do view[i] = d end
   local key = ns.db.settings.levelSortKey
-  local fn = key and SORT[key]
+  local fn = key and sorters()[key]
   if not fn then return end
   local desc = ns.db.settings.levelSortDesc ~= false
   local ranked = {}
@@ -430,7 +550,18 @@ local function trainTip(tt, st)
   if info.where and info.where[1] then tt:AddLine("Click: pin it", GREEN[1], GREEN[2], GREEN[3]) end
 end
 
+local function gatherStepTip(tt, st)
+  local d = { e = st.e, itemID = st.itemID }
+  tt:AddLine(("|c%s%s|r"):format(ns.ItemColor(st.itemID), ns.ItemName(st.itemID)), 1, 1, 1)
+  tt:AddDoubleLine("Skill", ("%d to %d"):format(st.from, st.to), 1, 0.82, 0, 1, 1, 1)
+  tt:AddDoubleLine("Nodes", ("about %d"):format(math.ceil(st.nodes - 0.001)), 1, 0.82, 0, 1, 1, 1)
+  tt:AddDoubleLine("Skill-up", ("%s%s|r %d%%"):format(COLOR_CODE[st.color], COLOR_NAME[st.color], math.floor(st.chance * 100 + 0.5)), 1, 0.82, 0, 1, 1, 1)
+  gatherZoneLines(tt, d)
+  gatherClickLines(tt, d)
+end
+
 local function stepTip(tt, st)
+  if st.e then return gatherStepTip(tt, st) end
   if st.train then return trainTip(tt, st) end
   tt:AddLine(("%d-%d: %s"):format(st.from, st.to, ns.RecipeName(st.c.recipe)), 1, 0.82, 0)
   local p1 = ns.SkillChance(st.c.colors, st.from)
@@ -446,6 +577,7 @@ end
 
 local function stepClick(b)
   local st = b.step
+  if st and st.e then return ns.Gathering.Go(st.e) end
   if st and st.train then
     ns.Training.PinRank(st.info)
     return
@@ -469,6 +601,41 @@ local function updatePlan()
   pl.list:SetEnabled(false); pl.print:SetEnabled(false)
   pl.list.reason, pl.print.reason = nil, nil
   pl.sum:SetText("")
+  if state.gather and pick then
+    -- herbs and ores: the route by skill, no shopping list (nothing to buy)
+    pl.list.reason = "Nothing to buy: you pick these yourself."
+    if not plan then
+      pl.title:SetText(("%s is at its maximum (%d)"):format(pick.name, pick.rank))
+      pl.print.reason = "Nothing to plan: the skill is at its maximum."
+      return
+    end
+    pl.title:SetText(("Plan: %s %d to %d"):format(pick.name, plan.from, plan.target))
+    if #plan.steps == 0 then
+      pl.sum:SetText(("Nothing to pick gives skill-ups at skill %d."):format(plan.from))
+      pl.print.reason = "Nothing gives skill-ups at this skill."
+      return
+    end
+    local text = ("about %s nodes"):format(ns.FormatCount(math.ceil(plan.nodes - 0.001)))
+    if plan.valued > 0 then text = text .. ("   they sell for about %s"):format(ns.Money(math.floor(plan.value))) end
+    if not plan.reached then text = text .. ("\n|cffff9933Stops at %d: nothing gives skill-ups from there.|r"):format(plan.to) end
+    pl.sum:SetText(text)
+    local shown = #plan.steps > STEP_LINES and STEP_LINES - 1 or #plan.steps
+    for i = 1, STEP_LINES do
+      local b = pl.lines[i]
+      local st = plan.steps[i]
+      if i <= shown and st then
+        b.step = st
+        b.text:SetText(LINK .. ns.Gathering.StepText(st) .. "|r")
+        b:Show()
+      elseif i == shown + 1 and #plan.steps > shown then
+        b.more = true
+        b.text:SetText(("%s+%d more steps|r"):format(LINK, #plan.steps - shown))
+        b:Show()
+      end
+    end
+    pl.print:SetEnabled(true)
+    return
+  end
   if not pick then
     pl.title:SetText("Plan")
     pl.sum:SetText("No profession detected. Type /crank professions.")
@@ -527,6 +694,19 @@ end
 local function statusParts()
   local parts = {}
   local function add(text, titleText, body, hint, click) parts[#parts + 1] = { text = text, title = titleText, body = body, hint = hint, click = click } end
+  if state.gather then
+    add(("%d to pick at skill %d"):format(#state.rows, state.skill), "At your skill", "Everything you can pick now, dearest first.")
+    local src = ns.Prices.SourceName()
+    add("prices: " .. (src or "|cffff4040no prices yet|r"), "Prices", src and ("Read from " .. src .. ".") or "No price source found.", "Click: where the prices come from", ns.UI.actPrices)
+    local nx = state.nextNode
+    if nx then
+      add(("next: %s at %d"):format(ns.ItemName(nx.itemID), nx.skill), "Next", ("%s needs skill %d."):format(ns.ItemName(nx.itemID), nx.skill))
+    end
+    local ms = ns.Market.Stats()
+    add(ms.last and ("market scan " .. ns.FormatAge(ns.Now() - ms.last)) or "no market scan yet", "Market scan",
+      "Listed counts come from the latest CraftRank scan of the auction house.", ns.AH.IsOpen() and "Click: open CraftRank's AH tab" or "Click: when and how to scan", ns.UI.actMarket)
+    return parts
+  end
   add(("%d crafts give skill-ups"):format(#state.rows))
   local src = ns.Prices.SourceName()
   add("prices: " .. (src or "|cffff4040no prices yet|r"), "Prices", src and ("Read from " .. src .. ".") or "No price source found.", "Click: where the prices come from", ns.UI.actPrices)
@@ -609,8 +789,9 @@ local function header(col, x)
   b.text, b.arrow = text, arrow
   ns.OnClick(b, function() sortBy(col.key); return "tab" end)
   ns.OnHover(b, function(tt)
-    tt:AddLine(col.title, 1, 1, 1)
-    tt:AddLine(HELP[col.key], 0.8, 0.8, 0.8, true)
+    local gather = state and state.gather
+    tt:AddLine(gather and GCOLS[col.key][state.pick.line == 186 and 2 or 1] or col.title, 1, 1, 1)
+    tt:AddLine((gather and GHELP or HELP)[col.key], 0.8, 0.8, 0.8, true)
     tt:AddLine("Click: sort. Again: reverse. A third time: the ranking.", 0.4, 1, 0.4, true)
   end, "ANCHOR_TOP")
   headerBtns[col.key] = b
@@ -771,7 +952,7 @@ local function build()
       ns.OnHover(z, function(tt)
         local d = row.data
         if not d then return false end
-        ZONES[key](tt, d)
+        (d.gather and GZONES or ZONES)[key](tt, d)
       end, "ANCHOR_RIGHT", row)
       row.zones[key] = z
     end
@@ -860,6 +1041,15 @@ function ns.LevelRefresh()
   if panel.cycle then panel.cycle:SetText(p and p.label or "No profession") end
   panel.learnedOnly:SetChecked(state.learnedOnly and true or false)
   panel.cheapest:SetChecked(ns.db.settings.levelCheapest and true or false)
+  -- herbs and ores: other column titles, and the two craft options have nothing to do
+  local gather = state.gather and true or false
+  panel.learnedOnly:SetShown(not gather)
+  panel.cheapest:SetShown(not gather)
+  local mi = (p and p.line == 186) and 2 or 1
+  for _, col in ipairs(COLS) do
+    local b = headerBtns[col.key]
+    if b then b.text:SetText(gather and GCOLS[col.key][mi] or col.title) end
+  end
   if p then
     panel.skill:SetText(("Skill %d / %d"):format(p.rank, p.max))
     if not panel.target:HasFocus() then panel.target:SetText(tostring(state.target or "")) end
@@ -875,6 +1065,9 @@ function ns.LevelRefresh()
       local text = ("No profession detected for %s. Press Refresh, or open a profession window once. If it stays empty, type /crank professions: it prints what the client reports about your professions."):format(ns.CharKey())
       if state.unread and #state.unread > 0 then text = text .. "\n" .. unreadText(state.unread) end
       panel.empty:SetText(text)
+    elseif gather then
+      panel.empty:SetText(state.plan == nil and ("%s is at its maximum skill (%d): nothing left to level."):format(p.name, p.rank)
+        or ("Nothing to pick at %s skill %d."):format(p.name, p.rank))
     elseif state.plan == nil then
       panel.empty:SetText(("%s is at its maximum skill (%d): nothing left to level."):format(p.name, p.rank))
     else

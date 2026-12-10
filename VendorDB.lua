@@ -335,6 +335,11 @@ function ns.VendorDB.Place(w, sep)
   return w.zone or away
 end
 
+-- For spots that are no NPC (gathering nodes, Gathering.lua): the deepest map at a classic world position and the same
+-- nearest-first ordering the vendors use. Entries need map, x, y and i (their position in the list).
+function ns.VendorDB.WorldToMap(continent, wx, wy) return worldToMap(continent, wx, wy) end
+function ns.VendorDB.SortNear(list) sortByDistance(list, ns.PlayerFaction()) end
+
 -- Vendors for an item, best first: the same continent by distance (when your position is known; otherwise your own
 -- visit, same zone, same continent), then other continents. NPCs of the other faction are left out.
 -- { { npcID, name, faction, map, x, y, zone, dist or continentName }, ... }

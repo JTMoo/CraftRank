@@ -812,7 +812,9 @@ end
 -- Why an empty list is empty (the line under the checklist).
 local function emptyReason(flips, raw, skipped, hidden, missing, quiet, cut)
   local why
-  if raw > 0 then why = "No match. Clear the search or pick All professions."
+  local note = not flips and ns.Gathering and ns.Gathering.CraftsNote(ns.db.settings.profFilter) -- Herbalism, Skinning: nothing to craft
+  if note then why = note
+  elseif raw > 0 then why = "No match. Clear the search or pick All professions."
   elseif skipped > 0 then
     why = ("%d %s skipped because a price is missing. Scan the AH for those items."):format(skipped,
       flips and "items were" or "recipes were")

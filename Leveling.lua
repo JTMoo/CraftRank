@@ -112,8 +112,8 @@ end
 
 -- ---- Professions and skills
 
--- What you can level: { key, who, line, name, rank, max, mine, label } for every profession of every pooled
--- character that has crafts in the data. Yours first. The current skill of yours is read from the client, and what the
+-- What you can level: { key, who, line, name, rank, max, mine, label, gather } for every profession of every pooled
+-- character that has crafts in the data (0.22.1: or nodes to gather: Herbalism, Mining ore, `gather = true`). Yours first. The current skill of yours is read from the client, and what the
 -- client reports now is used even when nothing was stored yet (login, first run).
 function L.Professions()
   local out = {}
@@ -134,14 +134,22 @@ function L.Professions()
       for _, line in ipairs(liveLines) do if not have[line] then list[#list + 1] = live[line] end end
     end
     for _, p in ipairs(list) do
-      if #ns.BundledLine(p.line) > 0 then
-        local lv = key == me and live[p.line] or nil
+      local lv = key == me and live[p.line] or nil
+      local function entry(gather)
         local e = { key = key, who = who, line = p.line, name = lv and lv.name or p.name or ns.ProfessionName(p.line),
                     rank = tonumber(lv and lv.rank or p.rank) or 0, max = tonumber(lv and lv.max or p.max) or 0, mine = key == me }
         e.id = key .. "#" .. p.line
+        if gather then
+          -- the nodes of a profession that also has crafts (Mining: smelting) are a second entry: "Mining ore"
+          e.gather = true
+          e.id = e.id .. "g"
+          if #ns.BundledLine(p.line) > 0 then e.name = e.name .. " ore" end
+        end
         e.label = e.name .. (e.mine and " (yours)" or (" (" .. who .. ")"))
         out[#out + 1] = e
       end
+      if #ns.BundledLine(p.line) > 0 then entry(false) end
+      if ns.Gathering and ns.Gathering.Has(p.line) then entry(true) end
     end
   end
   add(me)
@@ -498,6 +506,7 @@ function L.Compute(replan)
   pick, profs = L.Pick()
   local st = { professions = profs, pick = pick, rows = {}, unread = L.Unread() }
   if not pick then return st end
+  if pick.gather then return ns.Gathering.Compute(pick, profs, st.unread) end -- herbs and ores: Gathering.lua
   st.skill, st.target = pick.rank, L.Target(pick)
   st.learnedOnly = ns.db.settings.levelLearnedOnly and true or false
   local sig = pick.id .. "|" .. tostring(ns.Prices.Epoch()) .. "|" .. tostring(ns.db.settings.useSubCrafts) .. "|" .. tostring(ns.db.settings.maxDepth)

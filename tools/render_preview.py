@@ -1699,6 +1699,96 @@ def s_cooldowns_learn(L, ctx):
     return {"roots": ["CraftRankFrame"], "tip": True}
 
 
+# 0.22.1: Alchemy (bundled from classic-db) and the gathering view of Herbalism. Jon: Alchemy 118 and Herbalism 118; the item names
+# are the real ones, the prices made up (herbs by the skill they need, potions by what they cost to make).
+ALCHEMY_LUA = """
+local AN = {[118]="Minor Healing Potion",[765]="Silverleaf",[785]="Mageroyal",[858]="Lesser Healing Potion",[929]="Healing Potion",[1288]="Large Venom Sac",[1710]="Greater Healing Potion",[2447]="Peacebloom",[2449]="Earthroot",[2450]="Briarthorn",[2452]="Swiftthistle",[2453]="Bruiseweed",[2454]="Elixir of Lion's Strength",[2455]="Minor Mana Potion",[2456]="Minor Rejuvenation Potion",[2457]="Elixir of Minor Agility",[2458]="Elixir of Minor Fortitude",[2459]="Swiftness Potion",[2460]="Elixir of Tongues (NYI)",[2770]="Copper Ore",[2771]="Tin Ore",[2772]="Iron Ore",[2775]="Silver Ore",[2776]="Gold Ore",[3164]="Discolored Worg Heart",[3355]="Wild Steelbloom",[3356]="Kingsblood",[3357]="Liferoot",[3358]="Khadgar's Whisker",[3369]="Grave Moss",[3371]="Empty Vial",[3372]="Leaded Vial",[3382]="Weak Troll's Blood Potion",[3383]="Elixir of Wisdom",[3384]="Minor Magic Resistance Potion",[3385]="Lesser Mana Potion",[3386]="Elixir of Poison Resistance",[3387]="Limited Invulnerability Potion",[3388]="Strong Troll's Blood Potion",[3389]="Elixir of Defense",[3390]="Elixir of Lesser Agility",[3391]="Elixir of Ogre's Strength",[3575]="Iron Bar",[3577]="Gold Bar",[3818]="Fadeleaf",[3819]="Wintersbite",[3820]="Stranglekelp",[3821]="Goldthorn",[3823]="Lesser Invisibility Potion",[3824]="Shadow Oil",[3825]="Elixir of Fortitude",[3826]="Mighty Troll's Blood Potion",[3827]="Mana Potion",[3828]="Elixir of Detect Lesser Invisibility",[3829]="Frost Oil",[3858]="Mithril Ore",[3860]="Mithril Bar",[3928]="Superior Healing Potion",[4342]="Purple Dye",[4402]="Small Flame Sac",[4596]="Discolored Healing Potion",[4623]="Lesser Stoneshield Potion",[4625]="Firebloom",[5631]="Rage Potion",[5632]="Cowardly Flight Potion",[5633]="Great Rage Potion",[5634]="Free Action Potion",[5635]="Sharp Claw",[5636]="Delicate Feather",[5637]="Large Fang",[5996]="Elixir of Water Breathing",[5997]="Elixir of Minor Defense",[6037]="Truesilver Bar",[6048]="Shadow Protection Potion",[6049]="Fire Protection Potion",[6050]="Frost Protection Potion",[6051]="Holy Protection Potion",[6052]="Nature Protection Potion",[6149]="Greater Mana Potion",[6358]="Oily Blackmouth",[6359]="Firefin Snapper",[6370]="Blackmouth Oil",[6371]="Fire Oil",[6372]="Swim Speed Potion",[6373]="Elixir of Firepower",[6522]="Deviate Fish",[6662]="Elixir of Giant Growth",[7067]="Elemental Earth",[7068]="Elemental Fire",[7069]="Elemental Air",[7070]="Elemental Water",[7076]="Essence of Earth",[7077]="Heart of Fire",[7078]="Essence of Fire",[7080]="Essence of Water",[7082]="Essence of Air",[7911]="Truesilver Ore",[7972]="Ichor of Undeath",[8153]="Wildvine",[8827]="Elixir of Water Walking",[8831]="Purple Lotus",[8836]="Arthas' Tears",[8838]="Sungrass",[8839]="Blindweed",[8845]="Ghost Mushroom",[8846]="Gromsblood",[8925]="Crystal Vial",[8949]="Elixir of Agility",[8951]="Elixir of Greater Defense",[8956]="Oil of Immolation",[9030]="Restorative Potion",[9036]="Magic Resistance Potion",[9061]="Goblin Rocket Fuel",[9088]="Gift of Arthas",[9144]="Wildvine Potion",[9149]="Philosopher's Stone",[9154]="Elixir of Detect Undead",[9155]="Arcane Elixir",[9172]="Invisibility Potion",[9179]="Elixir of Greater Intellect",[9187]="Elixir of Greater Agility",[9197]="Elixir of Dream Vision",[9206]="Elixir of Giants",[9210]="Ghost Dye",[9224]="Elixir of Demonslaying",[9233]="Elixir of Detect Demon",[9260]="Volatile Rum",[9262]="Black Vitriol",[9264]="Elixir of Shadow Power",[10286]="Heart of the Wild",[10592]="Catseye Elixir",[10620]="Thorium Ore",[11176]="Dream Dust",[11370]="Dark Iron Ore",[12190]="Dreamless Sleep Potion",[12359]="Thorium Bar",[12360]="Arcanite Bar",[12363]="Arcane Crystal",[12803]="Living Essence",[12808]="Essence of Undeath",[13422]="Stonescale Eel",[13423]="Stonescale Oil",[13442]="Mighty Rage Potion",[13443]="Superior Mana Potion",[13444]="Major Mana Potion",[13445]="Elixir of Superior Defense",[13446]="Major Healing Potion",[13447]="Elixir of the Sages",[13452]="Elixir of the Mongoose",[13453]="Elixir of Brute Force",[13454]="Greater Arcane Elixir",[13455]="Greater Stoneshield Potion",[13456]="Greater Frost Protection Potion",[13457]="Greater Fire Protection Potion",[13458]="Greater Nature Protection Potion",[13459]="Greater Shadow Protection Potion",[13460]="Greater Holy Protection Potion",[13461]="Greater Arcane Protection Potion",[13462]="Purification Potion",[13463]="Dreamfoil",[13464]="Golden Sansam",[13465]="Mountain Silversage",[13466]="Plaguebloom",[13467]="Icecap",[13468]="Black Lotus",[13503]="Alchemists' Stone",[13506]="Flask of Petrification",[13510]="Flask of the Titans",[13511]="Flask of Distilled Wisdom",[13512]="Flask of Supreme Power",[13513]="Flask of Chromatic Resistance",[17708]="Elixir of Frost Power",[18253]="Major Rejuvenation Potion",[18256]="Imbued Vial",[18294]="Elixir of Greater Water Breathing",[20002]="Greater Dreamless Sleep Potion",[20004]="Major Troll's Blood Potion",[20007]="Mageblood Potion",[20008]="Living Action Potion",[21546]="Elixir of Greater Firepower"}
+for id, n in pairs(AN) do NAMES[id] = n end
+PROFS = { { name = "Alchemy", line = 171, rank = 118, max = 150 }, { name = "Herbalism", line = 182, rank = 118, max = 150 } }
+GetProfessions = function() return 1, 2 end
+local me = NS.CharKey()
+NS.RefreshProfessions(); RunTimers()
+local cd = NS.db.chars[me]
+cd.known = {}
+local ids = {}
+for id, a in pairs(NS.recipeDB.all) do if a[1] == 171 and a[2] ~= 0 then ids[#ids + 1] = id end end
+table.sort(ids)
+local nknown = 0
+for _, id in ipairs(ids) do
+  local learn = math.abs(NS.recipeDB.all[id][5])
+  if learn > 0 and learn <= 118 and nknown < 12 then cd.known[id] = true; nknown = nknown + 1 end
+end
+C_SpellBook = { IsSpellKnown = function(id) return cd.known[id] == true end }
+-- herbs: price grows with the skill they need
+local skillOf = {}
+for _, e in ipairs(NS.Gathering.List(182)) do skillOf[e.itemID] = e.skill; AH[e.itemID] = 18 + math.floor(e.skill * e.skill / 38) end
+local listed, tracked = {}, {}
+for _, e in ipairs(NS.Gathering.List(182)) do listed[e.itemID] = { n = 6, q = 20 + (e.itemID * 17) % 220, ns = 3, low = AH[e.itemID], sellers = { A = 10 } }; tracked[e.itemID] = true end
+for _, id in ipairs(ids) do
+  local a = NS.recipeDB.all[id]
+  local cost = 0
+  local flat = a[7]
+  for i = 1, #flat - 1, 2 do
+    local item = flat[i]
+    if not AH[item] then AH[item] = 30 + (item * 7919) % 260 end
+    cost = cost + AH[item] * flat[i + 1]
+  end
+  local out = a[2]
+  AH[out] = math.floor(cost * (0.7 + ((out * 31) % 90) / 100)) + 20
+  if (out * 13) % 6 ~= 0 then listed[out] = { n = 5, q = 8 + (out * 13) % 160, ns = 3, low = AH[out], sellers = { A = 10 } }; tracked[out] = true end
+end
+NS.db.settings.includeUnlearned = true; NS.db.settings.unlearnedAll = true; NS.db.settings.minListed = 0; NS.db.settings.hideRare = false
+NS.Market.Ingest(listed, tracked, 1000000 - 3600)
+NS.Prices.ClearCache()
+NS.RefreshProfessions(); RunTimers()
+"""
+
+
+@state("crafts_alchemy", "Crafts tab filtered to Alchemy (bundled from classic-db): Alchemy 118, learned and unlearned recipes")
+def s_crafts_alchemy(L, ctx):
+    L.execute(ALCHEMY_LUA + """NS.db.settings.profFilter = "Alchemy"; NS.db.settings.mode = "crafts"; NS.db.settings.minListed = 0
+      SlashCmdList.CRAFTRANK(""); NS.RefreshUI(); RunTimers()""")
+    return {"roots": ["CraftRankFrame"]}
+
+
+@state("leveling_alchemy", "Leveling tab: Alchemy 118, plan to 143")
+def s_level_alchemy(L, ctx):
+    L.execute(ALCHEMY_LUA + """NS.db.settings.levelPick = NS.CharKey() .. "#171"; NS.db.settings.levelTarget = nil
+      SlashCmdList.CRAFTRANK("level"); RunTimers()""")
+    return {"roots": ["CraftRankFrame"]}
+
+
+HERB_MAP_LUA = """
+C_Map.GetMapInfo = function(m) return { name = m == 1429 and "Elwynn Forest" or m == 1436 and "Westfall" or m == 1422 and "Western Plaguelands" or ("Map" .. m), mapID = m, mapType = 3 } end
+C_Map.GetMapPosFromWorldPos = function(cont, v) return (cont == 0 and (v.x < -9000 and 1429 or v.x < -8000 and 1436 or 1422) or 1411), { x = 0.45, y = 0.55 } end
+C_Map.GetMapInfoAtPosition = function() return nil end
+function CreateVector2D(x, y) return { x = x, y = y } end
+"""
+
+
+@state("herbalism", "Leveling tab for Herbalism 118: the herbs you can pick, dearest first, skill-up colour, plan by herb")
+def s_herbalism(L, ctx):
+    L.execute(ALCHEMY_LUA + HERB_MAP_LUA + """NS.db.settings.levelPick = NS.CharKey() .. "#182g"; NS.db.settings.levelTarget = nil
+      SlashCmdList.CRAFTRANK("level"); RunTimers()""")
+    return {"roots": ["CraftRankFrame"]}
+
+
+@state("herbalism_row_tooltip", "Hovering a herb: skill needed, price, the best zones and what a click does")
+def s_herbalism_tip(L, ctx):
+    L.execute(ALCHEMY_LUA + HERB_MAP_LUA + """NS.db.settings.levelPick = NS.CharKey() .. "#182g"; NS.db.settings.levelTarget = nil
+      SlashCmdList.CRAFTRANK("level"); RunTimers()
+      local rows = FindAll(function(f) return f.cells ~= nil and f.data ~= nil and f.data.gather and f:IsShown() end, CraftRankLevelPanel)
+      rows[1]._scripts.OnEnter(rows[1])""")
+    return {"roots": ["CraftRankFrame"], "tip": True}
+
+
+@state("crafts_herbalism_empty", "Crafts tab filtered to Herbalism: nothing to craft, the note says where the herbs are")
+def s_crafts_herbalism(L, ctx):
+    L.execute(ALCHEMY_LUA + """NS.db.settings.profFilter = "Herbalism"; NS.db.settings.mode = "crafts"
+      SlashCmdList.CRAFTRANK(""); NS.RefreshUI(); RunTimers()""")
+    return {"roots": ["CraftRankFrame"]}
+
+
 @state("cooldowns_menu", "Right-click menu of a cooldown nobody has learned (pin the recipe vendor)")
 def s_cooldowns_menu(L, ctx):
     L.execute(COOLDOWN_LUA + """MOON_KNOWN = false; NS.RefreshProfessions(); SlashCmdList.CRAFTRANK("cooldowns"); RunTimers()
