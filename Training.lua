@@ -47,7 +47,8 @@ local function usable(ids)
   local keep, dropped = {}, nil
   for _, id in ipairs(ids or {}) do
     local f = ns.VendorDB.Npc(id).faction
-    if ns.FactionAllows(f) then keep[#keep + 1] = id else dropped = dropped or f end
+    if not ns.FactionAllows(f) then dropped = dropped or f
+    elseif not ns.Events or ns.Events.NpcOn(id) then keep[#keep + 1] = id end -- an event NPC only while its event is on
   end
   return keep, (#keep == 0) and dropped or nil
 end

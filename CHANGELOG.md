@@ -4,6 +4,8 @@ One section per version, newest first. The section of the version in `CraftRank.
 
 ## Unreleased
 
+- Fixed: CraftRank no longer sends you to a vendor that is not there. Event vendors (Lunar Festival, Hallow's End, Winter Veil, Harvest Festival, Children's Week, Darkmoon Faire) count only while their event is on, and the items an ordinary vendor sells only during an event (the Love is in the Air items) likewise. This covers vendor flips, shopping list stops, Pin route, recipe sources, the cheapest cost of a material (falls back to the AH or an ordinary vendor) and item tooltips. The event is "on" when the client calendar lists it, else by its yearly date, and always when you opened that vendor this session; an event vendor is named with its event, e.g. "Lhara (Darkmoon Faire)". New `Data/Events.lua` (`tools/make_event_data.py`) and `/crank events`, which shows which events are on and why.
+
 ## 0.22.0 (2026-12-10)
 
 - Item tooltip lines no longer start with a "CraftRank" label: just the line itself (e.g. "Craft | cost 1g, profit +45s").
