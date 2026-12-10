@@ -1915,6 +1915,49 @@ def s_level_menu(L, ctx):
     return {"roots": ["CraftRankFrame"], "menu": True}
 
 
+@state("leveling_alternatives", "Right-click a plan step: the other recipes for that skill range (crafts, total cost, why they rank lower), never use, reset")
+def s_level_alts(L, ctx):
+    L.execute(LEVEL_LUA + """SlashCmdList.CRAFTRANK("level"); RunTimers()
+      local steps = FindAll(function(f) return f.step ~= nil and f.step.c ~= nil and f:IsShown() end, CraftRankLevelPanel)
+      steps[1]:Click("RightButton")""")
+    return {"roots": ["CraftRankFrame"], "menu": True}
+
+
+@state("leveling_alt_tip", "Hovering an alternative of a step in the menu: crafts, materials, recipe, reagent sources, why it ranks lower")
+def s_level_alt_tip(L, ctx):
+    L.execute(LEVEL_LUA + """SlashCmdList.CRAFTRANK("level"); RunTimers()
+      local steps = FindAll(function(f) return f.step ~= nil and f.step.c ~= nil and f:IsShown() end, CraftRankLevelPanel)
+      steps[1]:Click("RightButton")
+      local alt
+      for _, e in ipairs(MENU.entries) do if e.kind == "button" and e.tooltip then alt = e; break end end
+      GameTooltip:ClearLines(); alt.tooltip(GameTooltip)""")
+    return {"roots": ["CraftRankFrame"], "tip": True}
+
+
+@state("leveling_chosen", "A chosen alternative: the step says (your pick), the next steps were planned again, Reset path is on")
+def s_level_chosen(L, ctx):
+    L.execute(LEVEL_LUA + """SlashCmdList.CRAFTRANK("level"); RunTimers()
+      local steps = FindAll(function(f) return f.step ~= nil and f.step.c ~= nil and f:IsShown() end, CraftRankLevelPanel)
+      steps[1]:Click("RightButton")
+      for _, e in ipairs(MENU.entries) do if e.kind == "button" and e.tooltip then e.cb(); break end end
+      RunTimers()""")
+    return {"roots": ["CraftRankFrame"]}
+
+
+@state("leveling_pricey", "An expensive reagent: the craft is marked pricey and last, the plan uses cheaper recipes, every step shows its materials")
+def s_level_pricey(L, ctx):
+    L.execute(LEVEL_LUA + """SlashCmdList.CRAFTRANK("level"); RunTimers()
+      local top = NS.Leveling.Compute().rows[1]
+      local item = top.row.cost.parts[1].itemID
+      AH[item] = 600000
+      NS.Prices.ClearCache(); NS.Leveling.Forget()
+      NS.db.settings.levelBudget = 0
+      SlashCmdList.CRAFTRANK("level"); RunTimers()
+      NS.RefreshUI(true); RunTimers()
+      CraftRankLevelPanel._scripts.OnMouseWheel(CraftRankLevelPanel, -1000); RunTimers()""")
+    return {"roots": ["CraftRankFrame"]}
+
+
 @state("leveling_max", "Leveling tab for a profession at its maximum skill")
 def s_level_max(L, ctx):
     L.execute(LEVEL_LUA + """PROFS[1].rank = 150; NS.RefreshProfessions(); RunTimers()

@@ -4,6 +4,11 @@ One section per version, newest first. The section of the version in `CraftRank.
 
 ## Unreleased
 
+- Leveling: **alternatives for every plan step**. Right-click a step to see the other recipes that cover its skill range (crafts needed, total cost, a short reason they rank lower; hover one for its reagents and where to get them). Click one to use it for that range: the steps after it are planned again from there. The shopping list and Print to chat follow your path.
+- Leveling: **Never use** a recipe (plan step menu or row menu; excluded rows sit last and are marked) and **Reset path** to go back to the suggestion. Your choices are saved per character and profession. `/crank level reset`.
+- Leveling: **affordability**. A craft whose materials cost over 4x the cheapest option per skill point (and over 1g) is marked pricey and ranked after the others, in the table and in the plan, whatever its colour. The new **Budget** box (`/crank level budget 5g`) sets the most one craft's materials may cost instead. Every plan step and the plan summary show their materials cost.
+- Leveling: reagents that only a long-cooldown craft makes (Refined Deeprock Salt from the Salt Shaker, Mooncloth) or that have 1-2 listed count three times their price when crafts are compared, and cap how many crafts of that recipe the plan makes. Fixes **Cured Rugged Hide** being planned for a low-level Leatherworker: it was 100% orange, and the plan ranked fewest crafts per point above price, so a 50g salt per craft still won.
+
 ## 0.22.1 (2026-12-10)
 
 - Fixed: nothing showed for **Alchemy**. The bundled recipes came from TylesserData only, which has no Alchemy. `Data/Recipes.lua` now also holds the 114 classic Alchemy crafts (spell, product, count, reagents, recipe item, learn skill, trainer rows) built from the classic database by the new `tools/classic_crafts.py`; transmutes match the Cooldowns tab. Their skill colours are estimated (the classic database has none) until a scan sees them. Learn skills from the classic database are marked as estimates, because Forever changed many. Also added: Poisons +1, First Aid +1, Cooking +1 craft that Forever players never saw. Enchants stay product-less and unranked; rods, oils and wands rank as items.
