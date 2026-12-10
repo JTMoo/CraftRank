@@ -508,7 +508,10 @@ local function build(parent)
   panel:SetFrameStrata("HIGH")
   panel:EnableMouse(true)
   -- Escape closes this panel first, then the main window (see ns.SyncEscape in UI.lua).
-  ns.OnScript(panel, "OnShow", function() ns.SyncEscape() end)
+  ns.OnScript(panel, "OnShow", function()
+    if ns.HideSettings then ns.HideSettings() end -- the settings panel sits in the same spot
+    ns.SyncEscape()
+  end)
   ns.OnScript(panel, "OnHide", function() ns.ClearSelection(); ns.SyncEscape() end)
 
   local title = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")

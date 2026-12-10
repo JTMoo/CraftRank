@@ -25,7 +25,7 @@ More: [usage](docs/USAGE.md), [click map](docs/CLICKMAP.md), [market numbers](do
 | `/crank top 10`, `/crank flips 10` | print the best crafts or flips |
 | `/crank level [skill]` | open the Leveling tab |
 | `/crank cooldowns` | open the Cooldowns tab |
-| `/crank options` | options page |
+| `/crank settings`, `/crank options` | filters panel, options page |
 | `/crank selftest`, `/crank debug` | check the addon against this client |
 
 ## Contributing

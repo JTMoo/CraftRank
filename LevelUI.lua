@@ -103,6 +103,9 @@ local function printPlan()
   L.PrintPlan(plan, title(), pr and ns.ShoppingList(pr, 1) or nil)
 end
 
+-- The counts of the last Leveling computation (nil before the tab was used): /crank debug prints the "no skill data" ones.
+function ns.LevelStats() return state and state.stats end
+
 function ns.LevelPrint()
   if not state then state = L.Compute() end
   local plan = state.plan
@@ -500,23 +503,6 @@ local function commitTarget(box)
   box:ClearFocus()
 end
 
-local function budgetText()
-  local b = L.Budget()
-  return b and ns.MoneyInput(b) or "auto"
-end
-
-local function commitBudget(box)
-  local text = (box:GetText() or ""):lower():gsub("%s+", "")
-  local n
-  if text == "" or text == "auto" or text == "0" then n = 0 else n = ns.ParseMoney(text) end
-  if n then
-    ns.db.settings.levelBudget = n
-    if n ~= (tonumber(state and state.budget) or 0) then ns.LevelPathChanged() end
-  end
-  box:SetText(budgetText())
-  box:ClearFocus()
-end
-
 local function updateProfessionList()
   if not (panel and panel.dropdown and panel.dropdown.SetupMenu) then return end
   local parts = {}
@@ -747,11 +733,7 @@ local function updatePlan()
   pl.list:SetEnabled(false); pl.print:SetEnabled(false)
   pl.list.reason, pl.print.reason = nil, nil
   local hasPath = pick and not state.gather and L.HasPath(pick)
-  pl.reset:SetEnabled(hasPath and true or false)
-  pl.reset.reason = not hasPath and "Nothing chosen or excluded: this is the suggested path." or nil
-  pl.budget:SetShown(not state.gather)
-  pl.budgetLabel:SetShown(not state.gather)
-  if not pl.budget:HasFocus() then pl.budget:SetText(budgetText()) end
+  pl.reset:SetShown(hasPath and true or false) -- only once there is a path of your own to go back from
   pl.sum:SetText("")
   if state.gather and pick then
     -- herbs and ores: the route by skill, no shopping list (nothing to buy)
@@ -862,7 +844,9 @@ local function statusParts()
   local src = ns.Prices.SourceName()
   add("prices: " .. (src or "|cffff4040no prices yet|r"), "Prices", src and ("Read from " .. src .. ".") or "No price source found.", "Click: where the prices come from", ns.UI.actPrices)
   local st = state.stats
-  if st and st.noprice > 0 then
+  -- before the first scan (and with no price addon) "without price" only repeats "no market scan yet"
+  local early = not ns.Market.Stats().last and ns.Prices.AddonName() == nil
+  if st and st.noprice > 0 and not early then
     add(("%d without price"):format(st.noprice), "Without price",
       "Crafts of this profession with a material or a result nobody has a price for. They cannot be ranked.", "Click: the first 10",
       function()
@@ -873,19 +857,6 @@ local function statusParts()
           ns.Print("  " .. (a and a[6] or tostring(st.nopriceIDs[i])))
         end
         ns.Print("Scan the auction house with CraftRank (its tab at the AH) to price them.")
-      end)
-  end
-  if st and st.nodata > 0 then
-    add(("%d without skill data"):format(st.nodata), "Without skill data",
-      "Crafts whose learn skill and colours nobody has recorded yet. They are left out of the table and the plan.", "Click: the first 10",
-      function()
-        table.sort(st.nodataIDs)
-        ns.Print(("%d crafts have no skill data. First %d:"):format(st.nodata, math.min(10, #st.nodataIDs)))
-        for i = 1, math.min(10, #st.nodataIDs) do
-          local a = ns.recipeDB and ns.recipeDB.all[st.nodataIDs[i]]
-          ns.Print("  " .. (a and a[6] or tostring(st.nodataIDs[i])))
-        end
-        ns.Print("Open the profession window with that recipe learned: CraftRank reads the colour the client shows.")
       end)
   end
   local est = 0
@@ -1005,42 +976,6 @@ local function build()
     tt:AddLine("The plan levels up to this skill (300 at most). Above your current maximum it adds a Train step. Press Enter to apply.", 0.8, 0.8, 0.8, true)
   end, "ANCHOR_TOP")
   panel.target = box
-
-  local cb = CreateFrame("CheckButton", nil, panel, "UICheckButtonTemplate")
-  cb:SetSize(24, 24)
-  cb:SetPoint("TOPLEFT", 500, TOP + 2)
-  local cl = cb:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  cl:SetPoint("LEFT", cb, "RIGHT", 2, 0)
-  cl:SetText("Learned recipes only")
-  ns.OnClick(cb, function(self)
-    ns.db.settings.levelLearnedOnly = self:GetChecked() and true or false
-    offset = 0
-    ns.RefreshUI(true)
-    return self:GetChecked() and "select" or "off"
-  end)
-  ns.OnHover(cb, function(tt)
-    tt:AddLine("Learned recipes only", 1, 1, 1)
-    tt:AddLine("Off: recipes you could still learn are in the table and the plan, with their price. On: only what the character knows.", 0.8, 0.8, 0.8, true)
-  end, "ANCHOR_TOP")
-  panel.learnedOnly = cb
-
-  local cg = CreateFrame("CheckButton", nil, panel, "UICheckButtonTemplate")
-  cg:SetSize(24, 24)
-  cg:SetPoint("TOPLEFT", 650, TOP + 2)
-  local cgl = cg:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  cgl:SetPoint("LEFT", cg, "RIGHT", 2, 0)
-  cgl:SetText("Cheapest gold-wise")
-  ns.OnClick(cg, function(self)
-    ns.db.settings.levelCheapest = self:GetChecked() and true or false
-    offset = 0
-    ns.RefreshUI(true)
-    return self:GetChecked() and "select" or "off"
-  end)
-  ns.OnHover(cg, function(tt)
-    tt:AddLine("Cheapest gold-wise", 1, 1, 1)
-    tt:AddLine("Off: the fewest crafts per skill point first, the best net inside each. On: the most gold per skill point (net per craft / chance), even from a craft that rarely raises the skill.", 0.8, 0.8, 0.8, true)
-  end, "ANCHOR_TOP")
-  panel.cheapest = cg
 
   -- Headers and rows
   local x = 14
@@ -1171,26 +1106,6 @@ local function build()
     L.Reset(pick)
     ns.LevelPathChanged()
   end, "Forget the recipes you chose or excluded: back to the suggested path.")
-  -- Budget: the most the materials of one craft may cost; empty or auto = automatic
-  local bl = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  bl:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -100, PLAN_Y - 118)
-  bl:SetText("Budget")
-  local bb = CreateFrame("EditBox", nil, panel, "InputBoxTemplate")
-  bb:SetSize(70, 20)
-  bb:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -24, PLAN_Y - 114)
-  bb:SetAutoFocus(false)
-  bb:SetMaxLetters(14)
-  ns.OnScript(bb, "OnEnterPressed", commitBudget)
-  ns.OnScript(bb, "OnEditFocusLost", commitBudget)
-  ns.OnScript(bb, "OnEscapePressed", function(self)
-    self:SetText(budgetText())
-    self:ClearFocus()
-  end)
-  ns.OnHover(bb, function(tt)
-    tt:AddLine("Budget per craft", 1, 1, 1)
-    tt:AddLine("The most the materials of one craft may cost, like 5g or 50s. Dearer crafts rank last. auto: over 4x the cheapest craft per skill point, and over 1g. Press Enter to apply.", 0.8, 0.8, 0.8, true)
-  end, "ANCHOR_LEFT")
-  pl.budget, pl.budgetLabel = bb, bl
   panel.plan = pl
   local pz = CreateFrame("Frame", nil, panel)
   pz:EnableMouse(true)
@@ -1216,12 +1131,8 @@ local function refresh(replan)
   local p = state.pick
   if panel.dropdown then updateProfessionList() end
   if panel.cycle then panel.cycle:SetText(p and p.label or "No profession") end
-  panel.learnedOnly:SetChecked(state.learnedOnly and true or false)
-  panel.cheapest:SetChecked(ns.db.settings.levelCheapest and true or false)
-  -- herbs and ores: other column titles, and the two craft options have nothing to do
+  -- herbs and ores: other column titles
   local gather = state.gather and true or false
-  panel.learnedOnly:SetShown(not gather)
-  panel.cheapest:SetShown(not gather)
   local mi = (p and p.line == 186) and 2 or 1
   for _, col in ipairs(COLS) do
     local b = headerBtns[col.key]
@@ -1239,7 +1150,7 @@ local function refresh(replan)
   offset = math.max(0, math.min(offset, math.max(0, #view - ROWS)))
   if #view == 0 then
     if not p then
-      local text = ("No profession detected for %s. Press Refresh, or open a profession window once. If it stays empty, type /crank professions: it prints what the client reports about your professions."):format(ns.CharKey())
+      local text = ("No profession detected for %s. Open a profession window once. If it stays empty, type /crank professions: it prints what the client reports about your professions."):format(ns.CharKey())
       if state.unread and #state.unread > 0 then text = text .. "\n" .. unreadText(state.unread) end
       panel.empty:SetText(text)
     elseif gather then
@@ -1248,7 +1159,7 @@ local function refresh(replan)
     elseif state.plan == nil then
       panel.empty:SetText(("%s is at its maximum skill (%d): nothing left to level."):format(p.name, p.rank))
     else
-      panel.empty:SetText(("No craft of %s gives skill-ups at skill %d that CraftRank can price. Scan the auction house (its CraftRank tab), tick off Learned recipes only, or open the profession window so it can read the recipes."):format(p.name, p.rank))
+      panel.empty:SetText(("No craft of %s gives skill-ups at skill %d that CraftRank can price. Scan the auction house (its CraftRank tab), tick off Learned recipes only (Settings), or open the profession window so it can read the recipes."):format(p.name, p.rank))
     end
     panel.empty:Show()
   else
@@ -1260,6 +1171,8 @@ local function refresh(replan)
 end
 
 function ns.LevelRefresh() refresh(false) end
+-- The settings panel changed a Leveling option: show the table from the top again.
+function ns.LevelResetScroll() offset = 0 end
 
 -- The user's path (choices, exclusions) or the budget changed: the plan is recomputed from the stored prices, the shopping list
 -- of the old plan is closed.

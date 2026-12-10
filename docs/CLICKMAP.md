@@ -14,11 +14,17 @@ Every clickable thing highlights under the mouse and gives feedback when pressed
 | Column header | what the column is, and how a click sorts | sort, again: reverse | |
 | Status line: "N skipped (no price)" | what skipped means | prints the first 10 and why | |
 | Status line: "N hidden (under N listed)" and other hidden counts | what hid them | shows them for now (click again to hide); closes with the tab or the window | |
-| Status line: prices, market scan, last scan, vendor data | the source and its age | explains it, or opens CraftRank's AH tab when the AH is open | |
+| Status line: prices, market scan, vendor data | the source and its age | explains it, or opens CraftRank's AH tab when the AH is open | |
 | Checklist steps (empty list) | what a click does | performs or explains the step | |
+| Crafts tab before any prices: **Show crafts anyway** (grey line under the checklist) | why the list waits | lists the crafts anyway until the tab changes or the window closes | |
 | **?** button in the title bar | what it does | starts the guided tour again (also `/crank tour`) | |
+| **Settings** button in the title bar | what the panel holds | opens or closes the Settings panel beside the window (also `/crank settings`); it replaces the shopping list while open | |
+| Settings panel: Only profitable, Hide rarely seen, Use sub-crafts, Include unlearned, Unlearned: all professions, Use alts' recipes, Mats in bags, My continent only, Learned recipes only, Cheapest gold-wise | what it does, and the slash command or options entry | toggles it (the list or plan updates, the options page follows) | |
+| Settings panel: Min profit, Min listed (flips), Budget (Leveling) boxes | what it sets | type money or a number and press Enter | |
+| Settings panel: More options | what the options page holds | opens the game's options page for CraftRank (also `/crank options`) | |
 | **(?)** next to the Min listed box | what Listed and Min listed mean | | |
-| Tour: Back, Next / Done, Skip tour | what the button does | previous step, next step, end the tour (Escape ends it too) | |
+| Min listed box (Crafts) | what it hides | type a number and press Enter | |
+| Tour: Back, Next / Done, Skip tour | what the button does | previous step, next step, end the tour (Escape ends it too, without closing the window; other windows opening do not end it) | |
 | Shopping list: AH line | "Click: search on the AH" (AH closed: "Open the AH to search") | search the AH while it is open, otherwise a note to open it | |
 | Shopping list: vendor header or line | "Click: pin vendor" | pin the vendor | |
 | Shopping list: craft step | the recipe | prints the recipe link | |
@@ -34,9 +40,9 @@ Every clickable thing highlights under the mouse and gives feedback when pressed
 | Leveling: plan step | crafts, chance falling over the step, net, step total, materials, scarce reagents, pricey | open that step's shopping list | menu: the alternative recipes for the range (click one to use it; hover for reagents and sources), Back to the suggestion here, Never use <recipe>, Use <recipe> again, Reset to suggested path |
 | Leveling: Train step (blue) | skill and level needed, cost, trainer / book seller / quest giver of your faction | pin that NPC on the map | |
 | Leveling: "and N more steps" | what it prints | Print to chat | |
-| Leveling: Shopping list, Print to chat, Reset path | what they do (or why they are off) | the whole plan as one list, six lines in chat, or forget your chosen and excluded recipes | |
-| Leveling: Budget box | the most one craft's materials may cost (auto: 4x the cheapest) | type money (5g, 50s) and press Enter | |
-| Leveling: profession dropdown, target box, Learned recipes only, Cheapest gold-wise | what each sets | pick the profession, apply the target with Enter, switch the filters | |
-| Leveling: status line (prices, without price, without skill data, estimated colours, market scan) | what it means | explains it (prints the first 10 crafts for the two counts) | |
+| Leveling: Shopping list, Print to chat, Reset path (shown once you chose or excluded a recipe) | what they do (or why they are off) | the whole plan as one list, six lines in chat, or forget your chosen and excluded recipes | |
+| Leveling: profession dropdown, target box | what each sets | pick the profession, apply the target with Enter | |
+| Leveling: Learned recipes only, Cheapest gold-wise, Budget | in the Settings panel | see the Settings panel rows above | |
+| Leveling: status line (prices, without price, estimated colours, market scan) | what it means | explains it (prints the first 10 crafts for "without price") | |
 
 Hide this item hides it from the crafts and flips lists and from `/crank top` and `/crank flips` until you press Unhide all on the options page or type `/crank unhide`. The hidden items are saved. While some are hidden the status line says how many; click it to show them for now.

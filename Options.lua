@@ -14,6 +14,8 @@ local OPTIONS = {
   { type = "check", key = "cooldownNote", label = "Login note when a profitable cooldown craft is ready" },
   { type = "check", key = "tooltipLines", label = "CraftRank lines on item tooltips" },
   { type = "check", key = "useAlts", label = "Use alts' recipes (same realm)" },
+  { type = "check", key = "onlyProfitable", label = "Only profitable" },
+  { type = "check", key = "useSubCrafts", label = "Use sub-crafts (a material you can craft counts at its crafting cost)" },
   { type = "check", key = "includeUnlearned", label = "Include recipes you have not learned" },
   { type = "check", key = "unlearnedAll", label = "Unlearned: all professions (off: only your characters' professions)" },
   { type = "check", key = "preferScan", label = "Prices: CraftRank's own scan first (off: Auctioneer or Auctionator first)",
@@ -22,6 +24,9 @@ local OPTIONS = {
   { type = "check", key = "hideRare", label = "Hide rarely seen items" },
   { type = "check", key = "flipContinent", label = "Vendor flips: only vendors on my continent" },
   { type = "check", key = "matsInBags", label = "Only crafts I can make from my bags and bank" },
+  { type = "check", key = "levelLearnedOnly", label = "Leveling: learned recipes only" },
+  { type = "check", key = "levelCheapest", label = "Leveling: cheapest gold-wise (off: fewest crafts per skill point)",
+    apply = function() if ns.LevelResetScroll then ns.LevelResetScroll() end end },
   { type = "number", key = "minSeen", label = "Rarely seen means fewer sightings than", min = 1, max = 999 },
   { type = "number", key = "minListed", label = "Min listed: hide crafts with fewer listed on the AH (0 = off)", min = 0, max = 999999, letters = 6 },
   { type = "number", key = "flipMinListed", label = "Vendor flips: hide flips with fewer listed on the AH (0 = off)", min = 0, max = 999999, letters = 6 },
@@ -44,6 +49,7 @@ end
 -- keeps both windows in step and refreshes the ranking.
 function ns.SettingsChanged()
   if ns.RefreshOptions then ns.RefreshOptions() end
+  if ns.RefreshSettings then ns.RefreshSettings() end
   if ns.AHTabUpdate then ns.AHTabUpdate() end
   if ns.RefreshUI then ns.RefreshUI(true) end -- settings do not change prices
 end
@@ -76,11 +82,11 @@ local function build()
   sub:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -6)
   sub:SetText("Type /crank to open the window. Changes apply at once.")
 
-  local y = -64
+  local y = -56
   for _, o in ipairs(OPTIONS) do
     if o.type == "check" then
       local cb = CreateFrame("CheckButton", nil, panel, "UICheckButtonTemplate")
-      cb:SetSize(26, 26)
+      cb:SetSize(24, 24)
       cb:SetPoint("TOPLEFT", 16, y)
       local fs = cb:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
       fs:SetPoint("LEFT", cb, "RIGHT", 4, 0)
@@ -119,7 +125,7 @@ local function build()
       ns.OnScript(box, "OnEscapePressed", function(self) self:SetText(tostring(read(o))); self:ClearFocus() end)
       widgets[#widgets + 1] = { o = o, box = box }
     end
-    y = y - 28
+    y = y - 24
   end
 
   -- Hidden items (Hide this item in the row menu) come back with one button

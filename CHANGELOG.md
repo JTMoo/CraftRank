@@ -4,6 +4,18 @@ One section per version, newest first. The section of the version in `CraftRank.
 
 ## Unreleased
 
+## 0.24.0 (2026-12-10)
+
+- **Calmer first screen, part 2.** A new install lists only the recipes of **your own professions** (Include unlearned stays on for them: what you could learn next, with its price). **Unlearned: all professions** is off by default and is now a checkbox in the Settings panel. Existing profiles are not touched: they keep what they have (both choices on for anyone who never changed them).
+- Before any price source exists (no scan yet, no price addon) the **Crafts tab shows the next steps** (scan the auction house or use a price addon, open your profession windows) instead of a list of losing crafts. The grey line **Show crafts anyway** lists them regardless until you change tab or close the window. The list appears by itself after the first scan. The tour's crafts step says so and the shopping list step is skipped.
+- The **Refresh button is gone** (the window updates by itself). `/crank refresh` reads prices and recipes again by hand. Texts that said "press Refresh" no longer do.
+- The status line lost "last scan <profession>: N recipes" (Crafts) and "N without skill data" (Leveling). `/crank debug` prints both.
+- Fixed: the **guided tour** ended at once or never ran when another window was open or opened (character sheet, the game menu, the options page, a vendor, Alt+Z). Cause: the tour's callout was on Escape's close list (`UISpecialFrames`), and the client closes every frame on that list whenever a "center" or "full" panel opens (`ShowUIPanel`/`CloseAllWindows`: Settings, game menu, help, add-on list), on entering the world, on losing control and after Alt+Z. The hide ended the tour and marked it seen, so it never came back. Now nothing of CraftRank's is on that list while the tour runs; Escape is taken through the game menu's own Escape handler (it ends only the tour), the tour is raised above other windows when it starts, and a window hidden by a parent only pauses it. Closing the CraftRank window mid-tour no longer counts as seen: it is offered again, up to three automatic starts.
+- Tour cut from 11 to 8 steps with shorter texts, matching the current UI: Welcome, Prices, The crafts list, Listed and Min listed, Shopping list, More tabs (Vendor flips, Leveling, Cooldowns), Settings, That is it.
+- **Settings button** (title bar, next to **?**; `/crank settings`): a panel beside the window with the filters and options that used to crowd the pages: Only profitable, Hide rarely seen, Use sub-crafts, Include unlearned, Use alts' recipes, Mats in bags, My continent only, Min profit and Min listed (flips), Learned recipes only, Cheapest gold-wise and Budget (Leveling), plus **More options** for the options page. Both places show the same settings. The tab pages keep search, profession, Min listed (Crafts) and the Leveling target skill. The panel and the shopping list share one spot.
+- Calmer first screen: before the first scan a single "Next: open the auction house..." line says what to do, the "skipped" and "without listing data" parts of the status line wait until there are prices to talk about, and **Reset path** shows only once you chose or excluded a recipe.
+- The options page also has Only profitable, Use sub-crafts, Learned recipes only and Cheapest gold-wise.
+
 ## 0.23.0 (2026-12-10)
 
 - Leveling: **alternatives for every plan step**. Right-click a step to see the other recipes that cover its skill range (crafts needed, total cost, a short reason they rank lower; hover one for its reagents and where to get them). Click one to use it for that range: the steps after it are planned again from there. The shopping list and Print to chat follow your path.
