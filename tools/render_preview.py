@@ -538,7 +538,7 @@ class Layout:
         if h <= 0 and T is not None and B is not None:
             h = B - T
         runs = None
-        if "PanelTabButtonTemplate" in (n.get("template") or ""):
+        if is_panel_tab(n.get("template")):
             # Blizzard's tab: 32 high, as wide as its text plus 20 (PanelTemplates_TabResize)
             runs, size = self.own_text_size(n)
             if w <= 0:
@@ -684,7 +684,7 @@ def paint_frame(page, L, n, rect, root, label):
         page.add('<div class="inset" style="left:%.1fpx;top:%.1fpx;width:%.1fpx;height:%.1fpx"></div>' % (x + 6, y + 26, w - 12, h - 32))
         page.add('<div class="titlebar" style="left:%.1fpx;top:%.1fpx;width:%.1fpx;height:22px"></div>' % (x + 3, y + 3, w - 6))
         page.add('<div class="closebtn" style="left:%.1fpx;top:%.1fpx">x</div>' % (x + w - 24, y + 3))
-    elif "PanelTabButtonTemplate" in tpl:
+    elif is_panel_tab(tpl):
         sel = n.get("enabled") is False  # the selected tab is the disabled one
         page.add('<div class="tab%s" style="%s"></div>' % (" sel" if sel else "", st))
     elif "UIPanelButtonTemplate" in tpl:
@@ -708,9 +708,9 @@ def check_outside(page, L, nid, rect, label, region=False):
     n = L.nodes[nid]
     if rect[2] <= 0 or rect[3] <= 0:
         return
-    if "PanelTabButtonTemplate" in (n.get("template") or ""):
+    if is_panel_tab(n.get("template")):
         return  # tabs hang below the window on purpose
-    if n.get("name") in ("CraftRankAHButton", "CraftRankAHTab"):
+    if n.get("name") in ("CraftRankAHButton", "CraftRankAHTab", "CraftRankAHTabHolder", "LibAHTabRoot"):
         return  # so does the plain button that replaces the tab when the row is crowded
     win = L.window_of(nid)
     if rect[0] < -1 or rect[1] < -1 or rect[0] + rect[2] > SCREEN_W + 1 or rect[1] + rect[3] > SCREEN_H + 1:
@@ -808,7 +808,7 @@ def build_page(title, nodes, roots, tip=None, extra=None):
                 dis = n.get("enabled") is False
                 color = GREY if dis else GOLD
                 runs = parse_text(n.get("text") or "", color)
-                if "PanelTabButtonTemplate" in tpl:
+                if is_panel_tab(tpl):
                     runs = parse_text(n.get("text") or "", WHITE if dis else GOLD)
                     paint_text(page, L, n, (rect[0], rect[1] + (-1 if dis else 3), rect[2], rect[3] - 6), label + " text", root, runs=runs, size=10, justify="CENTER", wrap=False)
                 elif "UIPanelButtonTemplate" in tpl:
@@ -1030,6 +1030,16 @@ def top_roots(nodes, names):
         if n.get("name") in names:
             out.append(n["id"])
     return out
+
+
+# Templates that are Blizzard's panel tab (the auction house ones inherit PanelTabButtonTemplate, checked in
+# Blizzard_AuctionHouseUI/Mainline/Blizzard_AuctionHouseTab.xml): drawn and audited like it.
+PANEL_TAB_TEMPLATES = ("PanelTabButtonTemplate", "PanelTopTabButtonTemplate", "AuctionHouseFrameTabTemplate",
+                       "AuctionHouseFrameDisplayModeTabTemplate")
+
+
+def is_panel_tab(template):
+    return any(t in (template or "") for t in PANEL_TAB_TEMPLATES)
 
 
 STATES = []
@@ -1318,7 +1328,9 @@ AH_API = r'''
   C_AuctionHouse.GetNumReplicateItems = function() return 0 end
   C_AuctionHouse.GetReplicateItemInfo = function() end
 '''
-AH_FRAME = r'''
+# The window as the Forever client (Camelot, Mainline family) builds it: AuctionHouseFrameDisplayModeTabTemplate buttons with
+# parentArray="Tabs" below the frame (Blizzard_AuctionHouseUI/Shared/Blizzard_AuctionHouseFrame.xml), PanelTemplates_SetNumTabs in OnLoad.
+AH_WINDOW = r'''
   AuctionHouseFrame = CreateFrame("Frame", "AuctionHouseFrame", UIParent)
   AuctionHouseFrame:SetSize(800, 538)
   AuctionHouseFrame:SetPoint("CENTER", UIParent, "CENTER", 0, 20)
@@ -1326,14 +1338,21 @@ AH_FRAME = r'''
   AuctionHouseFrame.title:SetPoint("TOP", 0, -4)
   AuctionHouseFrame.title:SetText("Auction House")
   local prev
-  for i, name in ipairs({ "Buy", "Sell", "Auctions" }) do
-    local t = CreateFrame("Button", "AHPreviewTab" .. i, AuctionHouseFrame, "PanelTabButtonTemplate")
-    t:SetText(name)
+  local function addTab(name, text, parent)
+    local t = CreateFrame("Button", name, parent or AuctionHouseFrame, "AuctionHouseFrameDisplayModeTabTemplate")
+    t:SetText(text)
+    t._scripts.OnClick = nil -- Blizzard's / another addon's click, not CraftRank's: not audited
     if prev then t:SetPoint("LEFT", prev, "RIGHT", -15, 0) else t:SetPoint("BOTTOMLEFT", AuctionHouseFrame, "BOTTOMLEFT", 20, -28) end
     prev = t
-    AuctionHouseFrame.AuctionsTab = t
+    return t
   end
+  AuctionHouseFrame.BuyTab = addTab("AHPreviewBuyTab", "Buy")
+  AuctionHouseFrame.SellTab = addTab("AHPreviewSellTab", "Sell")
+  AuctionHouseFrame.AuctionsTab = addTab("AHPreviewAuctionsTab", "Auctions")
+  PanelTemplates_SetNumTabs(AuctionHouseFrame, #AuctionHouseFrame.Tabs)
   function AuctionHouseFrame:SetDisplayMode() end
+'''
+AH_FRAME = AH_WINDOW + r'''
   Fire("AUCTION_HOUSE_SHOW"); AuctionHouseFrame:Show(); RunTimers()
   NS.AHTab.Ensure()
   CraftRankAHTab._scripts.OnClick(CraftRankAHTab)
@@ -1346,36 +1365,34 @@ def s_ah_tab(L, ctx):
     return {"roots": ["AuctionHouseFrame"]}
 
 
-AH_AUCTIONATOR = r'''
-  AuctionHouseFrame = CreateFrame("Frame", "AuctionHouseFrame", UIParent)
-  AuctionHouseFrame:SetSize(800, 538)
-  AuctionHouseFrame:SetPoint("CENTER", UIParent, "CENTER", 0, 20)
-  AuctionHouseFrame.title = AuctionHouseFrame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-  AuctionHouseFrame.title:SetPoint("TOP", 0, -4)
-  AuctionHouseFrame.title:SetText("Auction House")
-  AuctionHouseFrame.Tabs = {}
-  local prev
-  local function addTab(name, text)
-    local t = CreateFrame("Button", name, AuctionHouseFrame, "PanelTabButtonTemplate")
-    t:SetText(text)
-    PanelTemplates_TabResize(t, 20, nil, 70)
-    if prev then t:SetPoint("LEFT", prev, "RIGHT", -15, 0) else t:SetPoint("BOTTOMLEFT", AuctionHouseFrame, "BOTTOMLEFT", 20, -28) end
-    prev = t
-    return t
-  end
-  AuctionHouseFrame.BuyTab = addTab("AHPreviewBuyTab", "Buy")
-  AuctionHouseFrame.SellTab = addTab("AHPreviewSellTab", "Sell")
-  AuctionHouseFrame.AuctionsTab = addTab("AHPreviewAuctionsTab", "Auctions")
-  AuctionHouseFrame.Tabs = { AuctionHouseFrame.BuyTab, AuctionHouseFrame.SellTab, AuctionHouseFrame.AuctionsTab }
-  function AuctionHouseFrame:SetDisplayMode() end
+AH_AUCTIONATOR = AH_WINDOW + r'''
   Fire("AUCTION_HOUSE_SHOW"); AuctionHouseFrame:Show(); RunTimers()
   NS.AHTab.Ensure()
   -- an auction addon (Auctionator-like) adds its tabs after ours, behind the same Blizzard tab: CraftRank moves behind them
-  local first = prev
   prev = AuctionHouseFrame.AuctionsTab
   addTab("AuctionatorTabs_Shopping", "Shopping")
   addTab("AuctionatorTabs_Selling", "Selling")
   addTab("AuctionatorTabs_Cancelling", "Cancelling")
+  AuctionHouseFrame:Hide(); AuctionHouseFrame:Show()
+  RunTimers()
+  CraftRankAHTab._scripts.OnClick(CraftRankAHTab)
+'''
+
+# LibAHTab (Auctionator's library): its tabs hang under a root frame of their own, a grandchild of the window.
+AH_LIBAHTAB = AH_WINDOW + r'''
+  Fire("AUCTION_HOUSE_SHOW"); AuctionHouseFrame:Show(); RunTimers()
+  NS.AHTab.Ensure()
+  local root = CreateFrame("Frame", "LibAHTabRoot", AuctionHouseFrame)
+  root:SetSize(10, 10)
+  root:SetPoint("TOPLEFT", AuctionHouseFrame.Tabs[#AuctionHouseFrame.Tabs], "TOPRIGHT")
+  local prevTab
+  for _, id in ipairs({ "Shopping", "Selling", "Cancelling" }) do
+    local t = CreateFrame("Button", "LibAHFrame-1.0-" .. id, root, "AuctionHouseFrameDisplayModeTabTemplate")
+    t:SetText(id)
+    t._scripts.OnClick = nil
+    if prevTab then t:SetPoint("TOPLEFT", prevTab, "TOPRIGHT", 3, 0) else t:SetPoint("TOPLEFT", root, "TOPLEFT", 3, 0) end
+    prevTab = t
+  end
   AuctionHouseFrame:Hide(); AuctionHouseFrame:Show()
   RunTimers()
   CraftRankAHTab._scripts.OnClick(CraftRankAHTab)
@@ -1388,13 +1405,30 @@ def s_ah_auctionator(L, ctx):
     return {"roots": ["AuctionHouseFrame"]}
 
 
+@state("ah_tab_libahtab", "Auction house CraftRank tab next to Auctionator's tabs as LibAHTab builds them (own root frame): behind the last one, not under the first")
+def s_ah_libahtab(L, ctx):
+    L.execute(AH_API + "NS.db.market = {}" + AH_LIBAHTAB)
+    return {"roots": ["AuctionHouseFrame"]}
+
+
 @state("ah_tab_crowded", "Auction house: the tab row is full to the edge of the screen, CraftRank shows its plain button under the window")
 def s_ah_crowded(L, ctx):
-    L.execute(AH_API + "NS.db.market = {}" + AH_AUCTIONATOR + """
-      local wide = CreateFrame("Button", "OtherAddonWideTab", AuctionHouseFrame, "PanelTabButtonTemplate")
+    L.execute(AH_API + "NS.db.market = {}" + AH_AUCTIONATOR + '''
+      local wide = CreateFrame("Button", "OtherAddonWideTab", AuctionHouseFrame, "AuctionHouseFrameDisplayModeTabTemplate")
+      wide._scripts.OnClick = nil
       wide:SetText("Another addon"); wide:SetSize(1100, 32); wide:SetPoint("LEFT", AuctionatorTabs_Cancelling, "RIGHT", -15, 0)
       AuctionHouseFrame:SetDisplayMode("Buy"); NS.AHTab.Place("preview"); RunTimers()
-      CraftRankAHButton._scripts.OnClick(CraftRankAHButton)""")
+      CraftRankAHButton._scripts.OnClick(CraftRankAHButton)''')
+    return {"roots": ["AuctionHouseFrame"]}
+
+
+@state("ah_tab_no_template", "Auction house: the client knows none of the tab templates, CraftRank shows its plain button (the reason was told once in chat)")
+def s_ah_no_template(L, ctx):
+    L.execute(AH_API + "NS.db.market = {}" + AH_WINDOW + '''
+      MISSING_TEMPLATES = { AuctionHouseFrameTabTemplate = true, AuctionHouseFrameDisplayModeTabTemplate = true, PanelTabButtonTemplate = true }
+      Fire("AUCTION_HOUSE_SHOW"); AuctionHouseFrame:Show(); RunTimers()
+      NS.AHTab.Ensure()
+      CraftRankAHTab._scripts.OnClick(CraftRankAHTab)''')
     return {"roots": ["AuctionHouseFrame"]}
 
 

@@ -19,7 +19,53 @@ Enum = { CraftingReagentType = { Modifying = 0, Basic = 1, Finishing = 2, Automa
 ALL = {}
 local handlers = {}
 local widgetMethods = {}
-local function new(kind, name, parent, template)
+-- Templates the way Forever (Camelot, Mainline family) defines them, so tests catch what the client does:
+--   PanelTabButtonTemplate (Blizzard_SharedXML/Mainline/SharedUIPanelTemplates.xml): parentArray="Tabs" (the new button is
+--     appended to creation-parent.Tabs, created when missing), parts Text / Left / Middle / Right / LeftActive / MiddleActive /
+--     RightActive, size 10x32, OnLoad raises the frame level by 4, OnShow resizes with the parent's tabPadding.
+--   AuctionHouseFrameTabTemplate / AuctionHouseFrameDisplayModeTabTemplate (Blizzard_AuctionHouseUI/Mainline/
+--     Blizzard_AuctionHouseTab.xml): inherit PanelTabButtonTemplate, OnShow resizes with padding 20, minimum width 70;
+--     the display mode one calls SetDisplayMode(self.displayMode) on the nearest ancestor that has it when clicked.
+-- MISSING_TEMPLATES[name] = true makes CreateFrame fail like the client does for an unknown template.
+-- (CharacterFrameTabButtonTemplate is the Classic family's tab: no parentArray, kept for old tests.)
+MISSING_TEMPLATES = {}
+local PANEL_TAB, AH_TAB, AH_MODE_TAB = "PanelTabButtonTemplate", "AuctionHouseFrameTabTemplate", "AuctionHouseFrameDisplayModeTabTemplate"
+local function hasTemplate(template, name)
+  for t in (template or ""):gmatch("[^,%s]+") do if t == name then return true end end
+  return false
+end
+local function isPanelTab(template)
+  return hasTemplate(template, PANEL_TAB) or hasTemplate(template, "PanelTopTabButtonTemplate")
+      or hasTemplate(template, AH_TAB) or hasTemplate(template, AH_MODE_TAB)
+end
+local new
+local function setupPanelTab(f, template, parent)
+  f._panelTab = true
+  f._w, f._h = 10, 32
+  if parent then -- (rawget: the mock answers every unknown capitalised key with a function)
+    if type(rawget(parent, "Tabs")) ~= "table" then parent.Tabs = {} end
+    table.insert(parent.Tabs, f)
+  end
+  -- the template's own parts work like regions but stay out of the frame tree the tests and the preview walk
+  local function part(kind) local r = new(kind, nil, f); table.remove(ALL); table.remove(f._children); return r end
+  f.Text = part("FontString")
+  for _, k in ipairs({ "Left", "Middle", "Right", "LeftActive", "MiddleActive", "RightActive" }) do f[k] = part("Texture") end
+  f.Left._w, f.Right._w = 20, 20 -- the tab art's side pieces (atlas size)
+  f.LeftActive:Hide(); f.MiddleActive:Hide(); f.RightActive:Hide()
+  f._level = (parent and parent:GetFrameLevel() or 0) + 1 + 4 -- PanelTabButtonMixin:OnLoad: SetFrameLevel(GetFrameLevel() + 4)
+  f._ahTab = hasTemplate(template, AH_TAB) or hasTemplate(template, AH_MODE_TAB)
+  if hasTemplate(template, AH_MODE_TAB) then
+    f._scripts.OnClick = function(self)
+      local a = self._parent
+      while a and type(a.SetDisplayMode) ~= "function" do a = a._parent end
+      if a then a:SetDisplayMode(self.displayMode) end
+    end
+  end
+end
+new = function(kind, name, parent, template)
+  for t in (template or ""):gmatch("[^,%s]+") do
+    if MISSING_TEMPLATES[t] then error("CreateFrame: Couldn't find inherited node \"" .. t .. "\"", 2) end
+  end
   local f = { _kind = kind, _name = name, _parent = parent, _template = template, _shown = true,
               _text = "", _scripts = {}, _hooks = {}, _children = {}, _points = {}, _w = 0, _h = 0 }
   setmetatable(f, { __index = function(t, k)
@@ -31,6 +77,7 @@ local function new(kind, name, parent, template)
   if name then _G[name] = f end
   table.insert(ALL, f)
   if template then
+    if isPanelTab(template) then setupPanelTab(f, template, parent) end
     -- Children that Blizzard templates create through parentKey.
     if template:find("FauxScrollFrameTemplate") then
       f.ScrollBar = new("Slider", name and (name .. "ScrollBar"), f)
@@ -69,6 +116,12 @@ widgetMethods.IsVisible = function(f)
 end
 widgetMethods.SetText = function(f, t)
   f._text = t == nil and "" or tostring(t)
+  if f._panelTab then
+    if f.Text then f.Text._text = f._text end
+    -- OnShow of the template: AuctionHouseFrameTabMixin pads 20, minimum 70; PanelTabButtonMixin uses the parent's tabPadding
+    if f._ahTab then PanelTemplates_TabResize(f, 20, nil, 70)
+    else local par = f._parent or {}; PanelTemplates_TabResize(f, par.tabPadding, nil, par.minTabWidth, par.maxTabWidth) end
+  end
   local fn = f._scripts.OnTextChanged
   if fn then fn(f, false) end
   for _, h in ipairs(f._hooks.OnTextChanged or {}) do h(f, false) end
@@ -168,6 +221,7 @@ end
 -- Layout facts the preview renderer (tools/render_preview.py) reads; the tests never look at them.
 widgetMethods.SetAllPoints = function(f, rel) f._allPoints = rel or true end
 widgetMethods.SetFrameStrata = function(f, v) f._strata = v end
+widgetMethods.GetFrameStrata = function(f) return f._strata or (f._parent and widgetMethods.GetFrameStrata(f._parent)) or "MEDIUM" end
 widgetMethods.SetFrameLevel = function(f, v) f._level = v end
 widgetMethods.GetFrameLevel = function(f) return f._level or ((f._parent and widgetMethods.GetFrameLevel(f._parent) or 0) + 1) end
 widgetMethods.SetFontObject = function(f, v) f._font = v end
@@ -180,6 +234,12 @@ widgetMethods.SetTexture = function(f, v) f._texture = v end
 widgetMethods.SetAtlas = function(f, v) f._atlas = v end
 widgetMethods.SetVertexColor = function(f, r, g, b, a) f._vertex = { r, g, b, a } end
 widgetMethods.SetAlpha = function(f, v) f._alpha = v end
+widgetMethods.GetAlpha = function(f) return f._alpha or 1 end
+widgetMethods.GetEffectiveAlpha = function(f)
+  local a = 1
+  while f do a = a * (f._alpha or 1); f = f._parent end
+  return a
+end
 widgetMethods.HasFocus = function(f) return f._focus and true or false end
 widgetMethods.SetID = function(f, id) f._id = id end
 widgetMethods.GetID = function(f) return f._id or 0 end
@@ -229,20 +289,40 @@ end
 widgetMethods.SetupMenu = function(f, gen) f._menuGen = gen end
 widgetMethods.GenerateMenu = function(f) end
 
--- PanelTemplates_TabResize(tab, padding, absoluteSize, minWidth): width follows the text (6 per character) like the client's font.
-function PanelTemplates_TabResize(tab, padding, absoluteSize, minWidth)
-  local w = absoluteSize or ((#(tab._text or "") * 6) + (padding or 20))
-  tab._w = math.max(w, minWidth or 0); tab._h = 32
+-- PanelTemplates_TabResize(tab, padding, absoluteSize, minWidth, maxWidth), as in SharedUIPanelTemplates.lua: the width is the
+-- text plus 20 plus the padding (6 per character here, like the mock's font), at least minWidth, at most maxWidth.
+function PanelTemplates_TabResize(tab, padding, absoluteSize, minWidth, maxWidth)
+  local w = #(tab._text or "") * 6 + 20 + (padding or 0)
+  if absoluteSize then w = math.max(absoluteSize, 40)
+  elseif maxWidth and w > maxWidth then w = maxWidth
+  elseif minWidth and w < minWidth then w = minWidth end
+  tab._w = w; tab._h = 32
 end
--- Blizzard's tab helpers (SharedUIPanelTemplates.lua): numTabs / selectedTab on the frame, the selected tab disabled.
+-- Blizzard's tab helpers (SharedUIPanelTemplates.lua): frame.Tabs[i] first, else <frame name>Tab<i>; the selected tab is disabled.
+local function tabByIndex(f, i) local tabs = rawget(f, "Tabs"); return tabs and tabs[i] or _G[f:GetName() .. "Tab" .. i] end
 function PanelTemplates_SetNumTabs(f, n) f.numTabs = n end
+function PanelTemplates_DeselectTab(tab)
+  if not tab.Left then return end
+  tab.Left:Show(); tab.Middle:Show(); tab.Right:Show(); tab:Enable()
+  tab.LeftActive:Hide(); tab.MiddleActive:Hide(); tab.RightActive:Hide()
+end
+function PanelTemplates_SelectTab(tab)
+  if not tab.Left then return end
+  tab.Left:Hide(); tab.Middle:Hide(); tab.Right:Hide(); tab:Disable()
+  tab.LeftActive:Show(); tab.MiddleActive:Show(); tab.RightActive:Show()
+end
 function PanelTemplates_SetTab(f, id)
   f.selectedTab = id
   for i = 1, f.numTabs or 0 do
-    local t = _G[f:GetName() .. "Tab" .. i]
-    if t then if i == id then t:Disable() else t:Enable() end end
+    local t = tabByIndex(f, i)
+    if t then
+      if t.Left then
+        if i == id then PanelTemplates_SelectTab(t) else PanelTemplates_DeselectTab(t) end
+      elseif i == id then t:Disable() else t:Enable() end
+    end
   end
 end
+function PanelTemplates_GetSelectedTab(f) return f.selectedTab end
 
 function CreateFrame(kind, name, parent, template) return new(kind, name, parent, template) end
 -- Opens a dropdown's menu against a recording root description. Returns the list of radio/button entries.
