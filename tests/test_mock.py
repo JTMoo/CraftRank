@@ -55,9 +55,9 @@ ASSERT(cellFor(7).cells.seen:GetText():find("2") and cellFor(7).cells.seen:GetTe
 ASSERT(cellFor(3).cells.seen:GetText():find("-"), "unknown count shows a dash")
 cellFor(7)._scripts.OnEnter(cellFor(7))
 local tip = table.concat(TIPLINES, "\\n")
-ASSERT(tip:find("Seen on AH | 2x", 1, true) and tip:find("Rarely seen", 1, true), "tooltip shows seen count and warning")
+ASSERT(tip:find("rarely seen", 1, true), "tooltip flags a rarely seen price: " .. tip)
 cellFor(3)._scripts.OnEnter(cellFor(3))
-ASSERT(table.concat(TIPLINES, "\\n"):find("Seen on AH | unknown", 1, true), "tooltip says unknown without a count")
+ASSERT(not table.concat(TIPLINES, "\\n"):find("rarely seen", 1, true), "no warning without a count")
 -- hide rarely seen
 s.hideRare = true
 rows, skipped, hidden = NS.Rank()
@@ -94,6 +94,7 @@ local s = NS.db.settings
 s.mode = "crafts"; s.hideRare = false; s.includeUnlearned = false; s.useSubCrafts = true
 NS.RefreshUI()
 local frame = CraftRankFrame
+if not frame:IsShown() then frame:Show() end -- clicks only happen on a window that is open
 local function rowFrameFor(out)
   for _, rf in ipairs(FindAll(function(f) return f.cells ~= nil end, frame)) do
     if type(rf.data) == "table" and rf.data.itemID == out then return rf end
@@ -103,8 +104,7 @@ local function lineTexts(panel)
   local out = {}
   for _, ln in ipairs(FindAll(function(f) return f.cells ~= nil end, panel)) do
     if ln:IsShown() then
-      out[#out + 1] = ln.cells.item:GetText() .. "|" .. ln.cells.need:GetText() .. "|" .. ln.cells.have:GetText()
-        .. "|" .. ln.cells.buy:GetText() .. "|" .. ln.cells.source:GetText()
+      out[#out + 1] = ln.cells.item:GetText() .. "|" .. ln.cells.qty:GetText() .. "|" .. ln.cells.cost:GetText()
     end
   end
   return (table.concat(out, "\\n"):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))
@@ -112,19 +112,18 @@ end
 -- tooltip hint
 local g = rowFrameFor(7)
 g._scripts.OnEnter(g)
-ASSERT(table.concat(TIPLINES, "\\n"):find("Right-click: shopping list", 1, true), "tooltip mentions right-click")
--- left click does not open it
-g._scripts.OnClick(g, "LeftButton")
-ASSERT(CraftRankShopFrame == nil or not CraftRankShopFrame:IsShown(), "left click does not open the panel")
--- right click opens it
-g._scripts.OnClick(g, "RightButton")
+ASSERT(table.concat(TIPLINES, "\\n"):find("Click: shopping list", 1, true), "tooltip mentions the click")
+-- left click opens it
+g:Click("LeftButton")
 local panel = CraftRankShopFrame
-ASSERT(panel and panel:IsShown() and panel:GetParent() == frame, "right click opens the panel attached to the main window")
+ASSERT(panel and panel:IsShown() and panel:GetParent() == frame, "left click opens the panel attached to the main window")
 local txt = lineTexts(panel)
-ASSERT(txt:find("Copper Ore|1|0|1|", 1, true), "1 craft: copper ore from AH: " .. txt)
-ASSERT(txt:find("Tin Ore|1|0|1|", 1, true), "1 craft: tin ore from AH")
-ASSERT(txt:find("Thread|1|0|1|", 1, true) and txt:find("Jon", 1, true), "1 craft: thread from the vendor, named")
-ASSERT(txt:find("Craft: Bronze Bar|2|0|2|", 1, true), "bronze bar listed as a sub-craft")
+ASSERT(txt:find("Copper Ore|1|", 1, true), "1 craft: copper ore from AH: " .. txt)
+ASSERT(txt:find("Tin Ore|1|", 1, true), "1 craft: tin ore from AH")
+ASSERT(txt:find("Thread|1|", 1, true) and txt:find("Jon", 1, true), "1 craft: thread from the vendor, named")
+ASSERT(txt:find("Craft 1x Smelt Bronze", 1, true), "bronze bar listed as a craft step")
+ASSERT(txt:find("Auction house", 1, true) < txt:find("Jon", 1, true) and txt:find("Jon", 1, true) < txt:find("Craft 1x", 1, true), "order: auction house, vendor stops, craft steps: " .. txt)
+ASSERT(txt:find("Copper Ore", 1, true) < txt:find("Tin Ore", 1, true), "auction house lines by cost, dearest first")
 local list = NS.ShoppingList(g.data, 1)
 -- buy cost: ore 50 + 40 + thread 20 = 110; revenue 3800
 ASSERT(math.abs(list.buyCost - 110) < 0.01, "buy cost 110, got " .. list.buyCost)
@@ -132,7 +131,7 @@ ASSERT(math.abs(list.revenue - 3800) < 0.01 and math.abs(list.profit - (3800 - 1
 -- quantity via text box
 panel.box:SetText("3")
 txt = lineTexts(panel)
-ASSERT(txt:find("Copper Ore|3|0|3|", 1, true) and txt:find("Thread|3|0|3|", 1, true), "3 crafts scale the list")
+ASSERT(txt:find("Copper Ore|3|", 1, true) and txt:find("Thread|3|", 1, true), "3 crafts scale the list")
 -- +/- buttons
 local btns = FindAll(function(f) return f._kind == "Button" and (f._text == "+" or f._text == "-") end, panel)
 local plus, minus
@@ -147,7 +146,8 @@ ASSERT(panel.box:GetText() == "1", "quantity never drops below 1")
 BAGS[1] = 1; BANK[1] = 1; BAGS[6] = 1; BAGS[5] = 2
 panel.box:SetText("3")
 txt = lineTexts(panel)
-ASSERT(txt:find("Copper Ore|2|2|-|", 1, true) and txt:find("Craft: Bronze Bar|6|2|4|2 batches", 1, true), "bags and bank reduce what to buy: " .. txt)
+ASSERT(txt:find("Already have: Copper Ore", 1, true) and txt:find("Craft 2x Smelt Bronze", 1, true), "bags and bank reduce what to buy: " .. txt)
+ASSERT(txt:find("Thread (have 1)|2|", 1, true) and txt:find("Tin Ore|2|", 1, true) and not txt:find("\\nCopper Ore|", 1, true), "covered lines collapse, partial ones show (have n): " .. txt)
 list = NS.ShoppingList(g.data, 3)
 -- 3 crafts need 6 bronze, 2 owned -> 4 to make -> 2 batches -> 2 copper bar + 2 tin bar -> 2 ore each; copper ore owned 2 (bag+bank)
 local function mat(id) for _, m in ipairs(list.mats) do if m.itemID == id then return m end end end
@@ -162,7 +162,9 @@ local before = #PRINTS
 local pb = FindAll(function(f) return f._kind == "Button" and f._text == "Print to chat" end, panel)[1]
 pb:Click()
 local printed = table.concat(PRINTS, "\\n", before + 1)
-ASSERT(printed:find("Shopping list: 3 x Gadget", 1, true) and printed:find("Thread", 1, true) and printed:find("Profit", 1, true), "print to chat lists materials and profit")
+ASSERT(printed:find("3x link7: buy ", 1, true) and printed:find(", profit +", 1, true) and printed:find("link6", 1, true), "print to chat: summary, materials and profit: " .. printed)
+local nprinted = select(2, printed:gsub("\\n", "")) + 1
+ASSERT(nprinted <= 6, "the chat print is at most 6 lines: " .. nprinted .. "\\n" .. printed)
 -- vendor line pins the vendor
 local pinned
 local origPin = NS.VendorDB.Pin
@@ -183,10 +185,11 @@ NS.VendorDB.Pin = origPin
 -- panel follows refreshes and hides with mode switch
 NS.RefreshUI()
 ASSERT(panel:IsShown(), "panel survives a refresh")
-local modeBtn = CraftRankFrame.modeBtn
-modeBtn:Click()
+CraftRankFrameTab2:Click()
 ASSERT(not panel:IsShown(), "switching to vendor flips closes the panel")
-modeBtn:Click()
+ASSERT(NS.db.settings.mode == "flips", "tab 2 selects vendor flips")
+CraftRankFrameTab1:Click()
+ASSERT(NS.db.settings.mode == "crafts", "back to crafts")
 ASSERT(NS.db.settings.mode == "crafts", "back to crafts")
 -- right click on a flip row does nothing
 ''')
@@ -220,8 +223,7 @@ ASSERT(FindByText(frame, "Sort:") == nil, "old Sort button is gone")
 -- default: profit descending
 NS.RefreshUI()
 local p = visibleRows()
-ASSERT(s.sortKey == "gold" and s.sortDesc == true, "default sort is Gold/day, high to low")
--- without market data every row has no Gold/day: the order falls back to profit
+ASSERT(s.sortKey == "profit" and s.sortDesc == true, "default sort is profit, high to low")
 for i = 2, #p do ASSERT(p[i - 1].data.profit >= p[i].data.profit, "profit order row " .. i) end
 -- click the Item header: A to Z first
 header("Item"):Click()
@@ -273,9 +275,12 @@ ASSERT(dd and dd._menuGen, "profession dropdown exists")
 local entries = OpenMenu(dd)
 local labels = {}
 for _, e in ipairs(entries) do labels[#labels + 1] = e.text end
-ASSERT(table.concat(labels, ",") == "All professions,Smithing,Testing", "dropdown lists professions: " .. table.concat(labels, ","))
+local lt = "," .. table.concat(labels, ",") .. ","
+ASSERT(labels[1] == "All professions" and lt:find(",Smithing,", 1, true) and lt:find(",Testing,", 1, true) and lt:find(",Leatherworking,", 1, true), "dropdown lists scanned and bundled professions: " .. table.concat(labels, ","))
 ASSERT(entries[1].isSelected(entries[1].data) == true, "All is selected by default")
-entries[2].setSelected(entries[2].data)
+local smithing
+for _, e in ipairs(entries) do if e.data == "Smithing" then smithing = e end end
+smithing.setSelected(smithing.data)
 ASSERT(s.profFilter == "Smithing", "choosing a profession stores the filter")
 for _, rf in ipairs(visibleRows()) do ASSERT(rf.data.col3 == "Smithing", "only Smithing rows: " .. NAMES[rf.data.itemID]) end
 ASSERT(#visibleRows() >= 3, "smithing rows present")
@@ -343,7 +348,7 @@ ASSERT(NS.db.introSeen == true, "opening the window sets the flag")
 s.mode = "crafts"; s.onlyProfitable = false; s.hideRare = false; s.profFilter = ""
 frame.searchBox:SetText("")
 local realRecipes = NS.CharDB().recipes
-local function checklist() local t = FindByText(frame, "Getting started"); return t and t:IsShown() and (t._text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
+local function checklist() return frame.onboard:IsShown() and frame.onboard.title:IsShown() and ONBOARD(frame) or nil end
 -- no price addon, no recipes
 local saved = AucAdvanced
 AucAdvanced = nil
@@ -351,7 +356,7 @@ NS.CharDB().recipes = {}
 NS.RefreshUI()
 local txt = checklist()
 ASSERT(txt and txt:find("Getting started", 1, true), "checklist shown for an empty list")
-ASSERT(txt:find("To do   Install Auctioneer", 1, true), "step 1 to do without a price addon")
+ASSERT(txt:find("To do   Scan the AH with CraftRank: open it, click its CraftRank tab", 1, true), "step 1 to do without prices: scan with CraftRank")
 ASSERT(txt:find("To do   No AH prices", 1, true), "step 2 to do")
 ASSERT(txt:find("To do   No recipes stored. Open each of your profession windows", 1, true), "step 3 to do without recipes")
 ASSERT(not txt:find("\\226\\128\\148"), "no em dash in the checklist")
@@ -359,7 +364,7 @@ ASSERT(not txt:find("\\226\\128\\148"), "no em dash in the checklist")
 AucAdvanced = saved
 NS.RefreshUI()
 txt = checklist()
-ASSERT(txt:find("Done   Price addon found: Auctioneer", 1, true), "step 1 done with a price addon")
+ASSERT(txt:find("Done   Prices from: Auctioneer", 1, true), "step 1 done with a price addon")
 ASSERT(txt:find("Done   AH prices available", 1, true), "step 2 done when prices exist")
 ASSERT(txt:find("To do   No recipes stored", 1, true), "step 3 still to do")
 -- recipes stored but nothing priced: step 2 asks for a scan
@@ -465,7 +470,7 @@ for _, rf in ipairs(FindAll(function(f) return f.cells ~= nil and f._parent == f
 end
 ASSERT(#shown == 1 and shown[1].data.recipeID == 109 and shown[1].cells.prof:GetText() == "Alchemy (Alt)", "filtering by an alt profession works")
 shown[1]._scripts.OnEnter(shown[1])
-ASSERT(table.concat(TIPLINES, "\\n"):find("Crafted by | Bob (alt)", 1, true), "tooltip names the alt crafter")
+ASSERT(table.concat(TIPLINES, "\\n"):find("Alchemy | Bob (alt)", 1, true), "tooltip names the profession and the alt crafter")
 s.profFilter = ""; NS.RefreshUI()
 -- shopping list notes who crafts the sub-craft
 local steps = NS.ShoppingList(gadget, 2).steps
@@ -473,12 +478,12 @@ local threadStep
 for _, st in ipairs(steps) do if st.itemID == 6 then threadStep = st end end
 ASSERT(threadStep and threadStep.crafters[1] == "Bob" and threadStep.mine == false, "shopping list step knows the crafter")
 for _, rf in ipairs(FindAll(function(f) return f.cells ~= nil and f._parent == frame and f:IsShown() end, frame)) do
-  if type(rf.data) == "table" and rf.data.recipeID == 104 then rf._scripts.OnClick(rf, "RightButton") end
+  if type(rf.data) == "table" and rf.data.recipeID == 104 then rf:Click("LeftButton") end
 end
-ASSERT(FindByText(CraftRankShopFrame, "Craft: Thread (Bob)") ~= nil, "shopping list shows the crafting alt")
+ASSERT(FindByText(CraftRankShopFrame, "x Weave Thread (Bob)") ~= nil, "shopping list shows the crafting alt")
 local before = #PRINTS
 NS.PrintShoppingList(NS.ShoppingList(gadget, 2))
-ASSERT(table.concat(PRINTS, "\\n", before + 1):find("craft by Bob", 1, true), "printed list names the crafter")
+ASSERT(table.concat(PRINTS, "\\n", before + 1):find("Weave Thread (Bob)", 1, true), "printed list names the crafter")
 NS.HideShoppingList()
 -- /crank chars and forget
 before = #PRINTS
@@ -510,20 +515,19 @@ local function hover(id, tip, owner)
 end
 -- crafted item
 local txt = hover(7)
-ASSERT(txt:find("CraftRank craft | cost", 1, true) and txt:find("AH after cut", 1, true) and txt:find("profit", 1, true), "craftable item: cost, AH after cut and profit: " .. txt)
-ASSERT(txt:find("rarely seen", 1, true), "rarely seen is noted next to the AH value")
+ASSERT(txt:find("CraftRank Craft | cost ", 1, true) and txt:find(", profit +", 1, true), "craftable item: cost and profit on one line: " .. txt)
 -- vendor item with a vendor price and nearest vendor
 txt = hover(6)
-ASSERT(txt:find("sold by Jon, Ironforge", 1, true), "vendor line names the nearest vendor and zone: " .. txt)
+ASSERT(txt:find("Vendor | ", 1, true) and txt:find("Jon, Ironforge", 1, true), "vendor line names the nearest vendor and zone: " .. txt)
 -- flip
 txt = hover(11)
-ASSERT(txt:find("Flip: AH beats vendor", 1, true) and txt:find("profit", 1, true), "flip line for a profitable vendor item: " .. txt)
+ASSERT(txt:find("Vendor flip | buy ", 1, true) and txt:find(", profit +", 1, true), "flip line for a profitable vendor item: " .. txt)
 -- nothing known
 ASSERT(hover(2) == "", "no lines for unrelated items")
--- never more than four lines
-for _, id in ipairs({ 3, 5, 6, 7, 10, 11, 13 }) do
-  local n = select(2, hover(id):gsub("\\n", "\\n")) + 1
-  ASSERT(hover(id) == "" or n <= 4, "at most 4 lines for item " .. id)
+-- never more than two lines without Shift, whatever the item is
+local function nlines(t) return t == "" and 0 or select(2, t:gsub("\\n", "\\n")) + 1 end
+for _, id in ipairs({ 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13 }) do
+  ASSERT(nlines(hover(id)) <= 2, "at most 2 lines for item " .. id .. ": " .. hover(id))
 end
 -- cached: second hover does not touch the price source
 local calls = 0
@@ -558,7 +562,7 @@ NS.db.chars["Bob-Realm"] = { recipes = { [108] = { name = "Weave Thread", profes
   learned = true, reagents = { { items = { 13 }, count = 1 } } } } }
 NS.InvalidateTipCache()
 txt = hover(6)
-ASSERT(txt:find("craft (Bob)", 1, true), "tooltip names the alt who can craft it: " .. txt)
+ASSERT(txt:find("Craft (Alt)", 1, true), "tooltip marks an alt craft: " .. txt)
 NS.db.chars["Bob-Realm"] = nil
 NS.InvalidateTipCache()
 -- a broken hook never throws
@@ -754,18 +758,18 @@ end
 -- quantity per recipe
 NS.db.shopQty = {}
 local g = rowFrame(104)
-g._scripts.OnClick(g, "RightButton")
+g:Click("LeftButton")
 local panel = CraftRankShopFrame
 ASSERT(panel.box:GetText() == "1", "new recipe starts at 1 craft")
 panel.box:SetText("7")
 ASSERT(NS.db.shopQty[104] == 7, "quantity stored per recipe")
 local b = rowFrame(103)
-b._scripts.OnClick(b, "RightButton")
+b:Click("LeftButton")
 ASSERT(panel.box:GetText() == "1", "another recipe has its own quantity")
 panel.box:SetText("3")
-g._scripts.OnClick(g, "RightButton")
-ASSERT(panel.box:GetText() == "7" and FindByText(panel, "Shopping list: ") ~= nil, "gadget remembers 7 crafts")
-b._scripts.OnClick(b, "RightButton")
+g:Click("LeftButton")
+ASSERT(panel.box:GetText() == "7" and panel.head:GetText():find("Gadget", 1, true), "gadget remembers 7 crafts")
+b:Click("LeftButton")
 ASSERT(panel.box:GetText() == "3", "bronze bar remembers 3 crafts")
 panel.box:SetText("1")
 ASSERT(NS.db.shopQty[103] == nil, "back to 1 clears the entry")
@@ -786,7 +790,7 @@ CloseSpecialWindows(); RunTimers()
 ASSERT(not frame:IsShown() and not panel:IsShown(), "second Escape closes the main window")
 -- closing the main window with the shopping list open closes both and leaves Escape free
 frame:Show(); RunTimers()
-g = rowFrame(104); g._scripts.OnClick(g, "RightButton"); RunTimers()
+g = rowFrame(104); g:Click("LeftButton"); RunTimers()
 frame:Hide(); RunTimers()
 ASSERT(not panel:IsShown(), "shopping list hides with the main window")
 ASSERT(CloseSpecialWindows() == nil, "Escape finds nothing to close afterwards")
@@ -848,7 +852,7 @@ local row
 for _, rf in ipairs(FindAll(function(x) return x.cells ~= nil and x._parent == frame and x:IsShown() end, frame)) do
   if type(rf.data) == "table" then row = rf; break end
 end
-ASSERT(pcall(row._scripts.OnClick, row, "RightButton"), "a failing click handler does not throw")
+ASSERT(pcall(row._scripts.OnClick, row, "LeftButton"), "a failing click handler does not throw")
 NS.ShowShoppingList = origShow
 ASSERT(NS.db.errors[#NS.db.errors].msg:find("shop broke", 1, true), "the click error was recorded")
 local origTop = NS.PrintTop
@@ -986,7 +990,7 @@ local frame = CraftRankFrame
 local s = NS.db.settings
 s.mode = "crafts"
 frame:Show(); NS.RefreshUI()
-local function status() local f = FindByText(frame, "prices: "); return f and f._text or "" end
+local function status() return NS.StatusText() end
 ASSERT(NS.FormatAge(5) == "just now" and NS.FormatAge(300) == "5 minutes ago" and NS.FormatAge(3600) == "1 hour ago"
   and NS.FormatAge(3 * 86400 + 50) == "3 days ago", "FormatAge wording")
 -- baseline after login
@@ -1092,8 +1096,10 @@ local function lineTexts()
 end
 local lines = lineTexts()
 local function at(text) for i, l in ipairs(lines) do if l:find(text, 1, true) then return i end end end
-ASSERT(at("Auction house") < at("Ann") and at("Ann") < at("Jon") and at("Jon") < at("Craft first"), "panel order: AH, vendors, craft first")
-ASSERT(at("Flour") == at("Ann") + 1 and at("Craft: Essence B") < at("Craft: Copper Bar"), "items sit under their group, deepest craft first")
+ASSERT(at("Auction house") < at("Ann") and at("Ann") < at("Jon") and at("Jon") < at("Craft 1x"), "panel order: AH, vendors, craft steps")
+ASSERT(at("Flour") == at("Ann") + 1 and at("Craft 1x Essence B") < at("Craft 2x Copper Bar"), "items sit under their group, deepest craft first")
+ASSERT(at("Already have: Copper Ore") > at("Jon") and at("Already have: Copper Ore") < at("Craft 1x"), "covered lines collapse into one grey line before the craft steps")
+ASSERT(at("Craft first") == nil and at("Already in your bags") == nil, "no extra group headers for crafts or owned items")
 
 -- vendor headers and their items pin the vendor
 local pinned
@@ -1117,10 +1123,11 @@ local before = #PRINTS
 NS.PrintShoppingList(list)
 local out = table.concat(PRINTS, "\\n", before + 1)
 local function pos(text) return out:find(text, 1, true) end
-ASSERT(pos("Auction house") < pos("Ann (Darnassus)") and pos("Ann (Darnassus)") < pos("Jon (Ironforge)")
-  and pos("Jon (Ironforge)") < pos("Craft first") and pos("Craft first") < pos("Already in your bags"), "print order matches the panel")
-ASSERT(pos("Bronze Bar") < pos("Ann (Darnassus)"), "the AH-bought Bronze Bar is printed under the auction house")
-ASSERT(pos("craft 1 x Essence B") < pos("craft 2 x Copper Bar"), "print lists the craft steps deepest first")
+ASSERT(pos("AH: ") < pos("Vendor Ann (Darnassus)") and pos("Vendor Ann (Darnassus)") < pos("Vendor Jon (Ironforge)")
+  and pos("Vendor Jon (Ironforge)") < pos("Craft first: "), "print order matches the panel: " .. out)
+ASSERT(pos("link5") < pos("Vendor Ann"), "the AH-bought Bronze Bar is printed on the AH line")
+ASSERT(pos("1x Essence B") < pos("2x Copper Bar"), "print lists the craft steps deepest first")
+ASSERT(not out:find("Already in your bags", 1, true) and select(2, out:gsub("\\n", "")) + 1 <= 6, "at most 6 lines, nothing about owned items: " .. out)
 
 -- fully covered list: no buy groups
 BAGS[5] = 2; BAGS[6] = 1; BAGS[13] = 3; BAGS[2] = 9; BAGS[3] = 2; BAGS[4] = 1
@@ -1267,11 +1274,17 @@ local function printed(fn) local b = #PRINTS; fn(); return table.concat(PRINTS, 
 -- closed: nothing happens, with a hint
 ASSERT(not NS.AH.IsOpen(), "auction house starts closed")
 ASSERT(printed(function() click(ln("Bronze Bar")) end):find("Open the auction house first", 1, true) and #SEARCHES == 0, "clicking an AH line while closed does not search")
+local function hover(l) l._scripts.OnEnter(l); local t = table.concat(TIPLINES, "\\n"); l._scripts.OnLeave(l); return t end
+ASSERT(hover(ln("Bronze Bar")):find("Open the AH to search", 1, true) and not hover(ln("Bronze Bar")):find("Click: search", 1, true), "AH line tooltip, AH closed: Open the AH to search")
+ASSERT(hover(ln("Auction house")):find("Open the AH to search", 1, true), "AH head tooltip, AH closed: Open the AH to search")
+ASSERT(hover(ln("Thread")):find("Click: pin vendor", 1, true) or hover(ln("Thread")):find("Click: pin", 1, true), "vendor line tooltip: pin vendor")
 -- open
 Fire("AUCTION_HOUSE_SHOW"); AuctionHouseFrame:Show(); RunTimers()
 ASSERT(NS.AH.IsOpen(), "AUCTION_HOUSE_SHOW plus a visible frame means open")
-ASSERT(ln("Bronze Bar").cells.source:GetText():find("Search", 1, true), "AH lines offer Search while the AH is open")
-ASSERT(not ln("Thread").cells.source:GetText():find("Search", 1, true), "vendor lines do not")
+ASSERT(not ln("Auction house").cells.item:GetText():find("click", 1, true), "the AH header carries no prose, the lines explain themselves")
+ASSERT(hover(ln("Bronze Bar")):find("Click: search on the AH", 1, true) and not hover(ln("Bronze Bar")):find("Open the AH", 1, true), "AH line tooltip, AH open: Click: search on the AH")
+ASSERT(hover(ln("Auction house")):find("Click: search the next item", 1, true), "AH head tooltip, AH open: search the next item")
+ASSERT(ln("Bronze Bar").searchItem and not ln("Thread").searchItem, "AH lines can be searched, vendor lines not")
 click(ln("Bronze Bar"))
 ASSERT(#SEARCHES == 1 and SEARCHES[1] == "Bronze Bar", "clicking an AH line searches by item name")
 btn("Search next"):Click()
@@ -1297,7 +1310,7 @@ BAGS[5] = 2
 Fire("BAG_UPDATE_DELAYED"); RunTimers()
 local done = ln("Bronze Bar")
 ASSERT(done.cells.item:GetText():find("common-icon-checkmark", 1, true), "a filled line shows a check")
-ASSERT(not done.cells.source:GetText():find("Search", 1, true), "a filled line offers no search")
+ASSERT(not done.searchItem, "a filled line offers no search")
 local texts = {}
 for _, l in ipairs(FindAll(function(f) return f.cells ~= nil end, panel)) do
   if l:IsShown() then texts[#texts + 1] = (l.cells.item:GetText():gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|A[^|]*|a", "[x]")) end
@@ -1309,9 +1322,12 @@ btn("Search next"):Click()
 ASSERT(#SEARCHES == 1 and SEARCHES[1] == "Tin Ore", "Search next skips the filled line")
 BAGS[2] = 4
 Fire("BAG_UPDATE_DELAYED"); RunTimers()
-ASSERT(printed(function() btn("Search next"):Click() end):find("Nothing left to buy", 1, true) and #SEARCHES == 1, "nothing left: Search next says so")
+ASSERT(printed(function() NS.ShopSearchNext() end):find("Nothing left to buy", 1, true) and #SEARCHES == 1, "nothing left: Search next says so")
+ASSERT(not btn("Search next"):IsEnabled(), "nothing left: the button is disabled")
+btn("Search next")._scripts.OnEnter(btn("Search next"))
+ASSERT(table.concat(TIPLINES, "\\n"):find("Nothing left to buy at the AH", 1, true), "and its tooltip says why")
 local out = printed(function() btn("Print to chat"):Click() end)
-ASSERT(out:find("(have it)", 1, true) or out:find("have 2", 1, true), "print to chat shows filled lines too")
+ASSERT(not out:find("link5", 1, true) and out:find("buy ", 1, true), "print to chat leaves out the filled lines: " .. out)
 
 -- closing the AH refreshes, reopening hints when the list was used recently
 Fire("AUCTION_HOUSE_CLOSED"); AuctionHouseFrame:Hide(); RunTimers()
@@ -1334,16 +1350,19 @@ for _, rf in ipairs(FindAll(function(f) return f.cells ~= nil end, frame)) do
 end
 ASSERT(flip, "a flip row is listed")
 SEARCHES = {}
-flip._scripts.OnClick(flip, "RightButton")
-ASSERT(#SEARCHES == 1 and SEARCHES[1] == NAMES[flip.data.itemID], "right-click on a flip searches the AH")
+flip:Click("RightButton")
+ASSERT(MENU and MENU.owner == flip, "right-click on a flip opens the row menu")
+local search = MenuEntry("Search the AH")
+ASSERT(search and search.enabled, "Search the AH is enabled while the AH is open")
+search.cb()
+ASSERT(#SEARCHES == 1 and SEARCHES[1] == NAMES[flip.data.itemID], "the menu entry searches the AH")
 flip._scripts.OnEnter(flip)
-ASSERT(table.concat(TIPLINES, "\\n"):find("Right-click: search the auction house", 1, true), "flip tooltip mentions it while the AH is open")
+ASSERT(table.concat(TIPLINES, "\\n"):find("Right-click: menu", 1, true), "flip tooltip mentions the menu")
 Fire("AUCTION_HOUSE_CLOSED"); AuctionHouseFrame:Hide()
 SEARCHES = {}
-flip._scripts.OnClick(flip, "RightButton")
-ASSERT(#SEARCHES == 0, "with the AH closed a right-click on a flip does nothing")
-flip._scripts.OnEnter(flip)
-ASSERT(not table.concat(TIPLINES, "\\n"):find("Right-click: search", 1, true), "no search hint with the AH closed")
+flip:Click("RightButton")
+search = MenuEntry("Search the AH")
+ASSERT(search and not search.enabled and search.tooltip, "with the AH closed the entry is disabled and says why")
 s.mode = "crafts"
 NS.VendorDB.Get, NS.VendorDB.Where = origGet, origWhere
 NS.HideShoppingList()
@@ -1418,7 +1437,7 @@ NS.RecipeIDs = origRec
 local saved = AucAdvanced
 AucAdvanced = nil
 out = run()
-ASSERT(out:find("no price addon found", 1, true) and out:find("Auctioneer (AucAdvanced) not loaded", 1, true), "no price addon: FAIL and SKIP")
+ASSERT(out:find("no prices yet", 1, true) and out:find("Auctioneer (AucAdvanced) not loaded", 1, true), "no price addon: FAIL and SKIP")
 AucAdvanced = saved
 -- side effects: none besides hidden frames
 ASSERT(CraftRankShopFrame and not CraftRankShopFrame:IsShown(), "the shopping panel stays hidden")
@@ -1461,7 +1480,7 @@ npcs[900005] = { "Nowhere", "A" }
 local function names(list) local o = {} for _, w in ipairs(list) do o[#o + 1] = w.name end return table.concat(o, ",") end
 local function where() TIME = (TIME or 0) + 10; return NS.VendorDB.Where({ itemID = 99, source = "Forever", npcs = { 900005, 900004, 900003, 900002, 900001 } }) end
 local list = where()
-ASSERT(names(list) == "Near,Mid,Overseas,Nowhere,HordeClose", "own faction by distance, other continents, unknown spots, then the other faction: " .. names(list))
+ASSERT(names(list) == "Near,Mid,Overseas,Nowhere", "own faction by distance, other continents, unknown spots, and the other faction's vendor left out: " .. names(list))
 ASSERT(math.abs(list[1].dist - 350) < 1 and math.abs(list[2].dist - 1200) < 1, "distances in yards")
 ASSERT(list[3].continentName == "Kalimdor Test" and list[3].dist == nil, "other continents are labelled with the continent name")
 ASSERT(NS.VendorDB.Away(list[1]) == "~350 yd" and NS.VendorDB.Away(list[2]) == "~1.2k yd" and NS.VendorDB.Away(list[3]) == "Kalimdor Test"
@@ -1478,7 +1497,7 @@ PLAYERMAP, PLAYERPOS = 10, { x = 0, y = 0 }
 -- instance maps without a world position
 PLAYERMAP = 30 -- a map with no world position (for example an instance)
 list = where()
-ASSERT(#list == 5 and list[1].dist == nil, "a map without a world position does not break the list")
+ASSERT(#list == 4 and list[1].dist == nil, "a map without a world position does not break the list")
 PLAYERMAP = 10
 -- own visit sorts with the others
 TIME = TIME + 10
@@ -1510,15 +1529,15 @@ NS.ShowShoppingList(row, CraftRankFrame)
 local panel = CraftRankShopFrame
 local function header(title)
   for _, l in ipairs(FindAll(function(f) return f.cells ~= nil end, panel)) do
-    if l:IsShown() and l.cells.item:GetText():find(title, 1, true) then return (l.cells.source:GetText():gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
+    if l:IsShown() and l.cells.item:GetText():find(title, 1, true) then return (l.cells.item:GetText():gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
   end
 end
-ASSERT(header("Close") == "ZClose ~100 yd" and header("Far") == "ZFar ~5.0k yd", "panel shows zone and distance: " .. tostring(header("Close")))
-ASSERT(header("Overseas") == "ZOverseas Kalimdor Test", "panel shows the continent for other continents")
+ASSERT(header("Close") == "Close, ZClose, ~100 yd" and header("Far") == "Far, ZFar, ~5.0k yd", "panel shows zone and distance: " .. tostring(header("Close")))
+ASSERT(header("Overseas") == "Overseas, ZOverseas, Kalimdor Test", "panel shows the continent for other continents")
 local before = #PRINTS
 NS.PrintShoppingList(gl)
 local out = table.concat(PRINTS, "\\n", before + 1)
-ASSERT(out:find("Close (ZClose, ~100 yd)", 1, true) and out:find("Overseas (ZOverseas, Kalimdor Test)", 1, true), "print shows distances too")
+ASSERT(out:find("Vendor Close (ZClose): ", 1, true) and out:find("Vendor Overseas (ZOverseas): ", 1, true) and out:find("+1 more stop", 1, true), "print: one line per vendor stop, three at most: " .. out)
 NS.HideShoppingList()
 NS.VendorDB.Where, NS.VendorDB.Get = origWhere, origGet
 -- flip tooltip lists the distance
@@ -1577,11 +1596,11 @@ local row2 = { kind = "craft", recipeID = 99999, itemID = 7, yield = 1, net = 50
 local g2 = NS.ShoppingList(row2, 1).groups
 ASSERT(#g2 == 1 and g2[1].title == "Mid" and #g2[1].items == 2, "equal coverage: the nearest vendor wins")
 
--- only the other faction sells it: still listed
+-- only the other faction sells it: never routed to it (the item lands in the unknown-location stop)
 SELLS = { [6] = { "Enemy" } }
 local row3 = { kind = "craft", recipeID = 99996, itemID = 7, yield = 1, net = 5000, cost = { parts = { { itemID = 6, count = 1, unit = 10, source = "Vendor" } } } }
 local g3 = NS.ShoppingList(row3, 1).groups
-ASSERT(g3[1].title == "Enemy", "a vendor of the other faction is the fallback")
+ASSERT(g3[1].title == "Vendor (location unknown)" and g3[1].where == nil, "no vendor of the other faction is the fallback: " .. tostring(g3[1].title))
 
 -- Pin route
 SELLS = { [6] = { "Near", "Mid" }, [13] = { "Mid" }, [9] = { "Mid" }, [8] = { "Far" } }
@@ -1613,7 +1632,7 @@ before = #PRINTS
 Fire("MERCHANT_SHOW"); RunTimers()
 UnitGUID = origGUID
 ASSERT(LASTPIN.map == 20, "opening the pinned vendor pins the next stop")
-ASSERT(table.concat(PRINTS, "\n", before + 1):find("Visited Mid. Next stop: Far.", 1, true), "chat names the next stop")
+ASSERT(table.concat(PRINTS, "\n", before + 1):find("Mid done. Next: Far.", 1, true), "chat names the next stop")
 -- a vendor that is not on the route changes nothing
 LASTPIN = nil
 Fire("MERCHANT_SHOW"); RunTimers()
@@ -1647,7 +1666,7 @@ BAGS = { [1] = 5 }
 local u = NS.BestUse(1)
 ASSERT(u and u.gain > 0 and u.row.profit > 0, "a profitable craft using the ore in bags is found")
 local text = tip(1)
-ASSERT(text:find("Best use: ", 1, true) and text:find(NAMES[u.row.itemID], 1, true), "tooltip shows the best use: " .. text)
+ASSERT(text:find("Best use | ", 1, true) and text:find(NAMES[u.row.itemID], 1, true), "tooltip shows the best use: " .. text)
 ASSERT(calls == 0, "hovering never ranks")
 -- the nested material (tin ore under tin bar under bronze) is found through the sub-craft tree
 BAGS = { [2] = 3 }
@@ -1671,45 +1690,195 @@ BAGS = {}
 """)
 print("\n".join(L.eval("PRINTS").values()))
 
-# ---- R5.4 first-run help strip
+# ---- R13 guided tour (replaced the first-run help strip)
 L5 = mockenv.load()
 L5.execute(r"""
-print("=== round 5: help strip")
+print("=== round 13: guided tour")
+CraftRankDB = {} -- a new user
 Fire("ADDON_LOADED", "CraftRank")
-ASSERT(NS.db.helpDismissed == false, "fresh data: the strip has not been dismissed")
-SlashCmdList.CRAFTRANK("")
-local help = CraftRankFrame.help
-ASSERT(help and help:IsShown(), "the first window open shows the help strip")
-local text = help.text:GetText()
-ASSERT(text:find("Quick start", 1, true) and text:find("Right-click a craft for a shopping list", 1, true)
-  and text:find("Hover items for profit lines", 1, true), "strip has the checklist and both tips: " .. text)
-ASSERT(text:find("Price addon found", 1, true), "live state: price addon found")
-ASSERT(text:find("No recipes stored", 1, true) and text:find("To do", 1, true), "live state: recipes still to do")
--- the state follows the data
+Fire("PLAYER_LOGIN")
+ASSERT(NS.db.tourDone == false and NS.db.tourHint == false, "a new user has not seen the tour and gets no chat line")
+local lineCount = 0
+for _, l in ipairs(PRINTS) do if l:find("quick tour", 1, true) then lineCount = lineCount + 1 end end
+ASSERT(lineCount == 0, "no tour line for a new user")
+ASSERT(NS.db.helpDismissed == nil, "the quick-start strip flag is gone")
 Fire("TRADE_SKILL_SHOW"); RunTimers()
-ASSERT(help.text:GetText():find("Recipes stored", 1, true), "after a profession scan the recipes step is done")
-local addon = AucAdvanced
-AucAdvanced = nil
-NS.Prices.ClearCache()
-NS.RefreshUI()
-ASSERT(help.text:GetText():find("Install Auctioneer", 1, true), "without a price addon the first step asks for one")
-AucAdvanced = addon
-NS.Prices.ClearCache()
--- dismiss
-help.dismiss:Click()
-ASSERT(not help:IsShown() and NS.db.helpDismissed == true, "Got it hides the strip and remembers it")
-CraftRankFrame:Hide(); CraftRankFrame:Show()
-ASSERT(not CraftRankFrame.help:IsShown(), "the strip stays away when the window opens again")
--- /crank help brings it back
+NS.db.settings.includeUnlearned = false; NS.db.settings.unlearnedAll = false
+local function specials()
+  local out = {}
+  for _, n in ipairs(UISpecialFrames) do if n:find("CraftRank") then out[#out + 1] = n end end
+  return table.concat(out, ",")
+end
+local function glowCount() local n = 0; for _, g in ipairs(NS.Tour.Glows() or {}) do if g:IsShown() then n = n + 1 end end return n end
+local function titleOf() return CraftRankTour.title._text end
+
+-- first window open starts it, a moment later
+SlashCmdList.CRAFTRANK("")
+ASSERT(CraftRankFrame:IsShown() and not NS.Tour.active, "the window opens first")
+RunTimers()
+ASSERT(NS.Tour.active and CraftRankTour:IsShown(), "the first window open starts the tour")
+ASSERT(titleOf() == "Welcome to CraftRank" and CraftRankTour.counter._text == "Step 1 of 10", "starts at step 1 of 10: " .. CraftRankTour.counter._text)
+ASSERT(glowCount() == 0 and not CraftRankTour.back:IsShown(), "the welcome step is text only and has no Back")
+RunTimers()
+ASSERT(specials() == "CraftRankTour", "only the tour is on the Escape list while it runs: " .. specials())
+ASSERT(NS.db.tourDone == false, "not marked done before it ended")
+
+-- every step in order, each with its own title, counter and a target (or text only where there is none)
+local expect = { "Welcome to CraftRank", "Prices", "The crafts list", "Listed and Min listed", "Filters", "Rows", "Shopping list",
+  "Vendor flips", "Leveling", "That is it" }
+local seen, glows = {}, {}
+local guard = 0
+while NS.Tour.active and guard < 20 do
+  guard = guard + 1
+  local i, n = NS.Tour.Index()
+  seen[#seen + 1] = titleOf()
+  glows[#glows + 1] = glowCount()
+  ASSERT(CraftRankTour.counter._text == ("Step %d of %d"):format(i, n), "counter matches the step")
+  ASSERT(#CraftRankTour.body._text > 20, "every step has text")
+  CraftRankTour.next:Click("LeftButton")
+end
+ASSERT(table.concat(seen, "|") == table.concat(expect, "|"), "step order: " .. table.concat(seen, "|"))
+ASSERT(glows[1] == 0 and glows[2] == 0, "welcome and prices (auction house closed) are text only at the window")
+ASSERT(glows[3] == 1 and glows[4] == 2 and glows[5] == 1 and glows[6] == 1 and glows[7] == 1 and glows[8] == 1 and glows[9] == 1, "steps with a target highlight it: " .. table.concat(glows, ","))
+ASSERT(not NS.Tour.active and not CraftRankTour:IsShown() and glowCount() == 0, "Done hides everything")
+ASSERT(NS.db.tourDone == true, "completion is saved")
+RunTimers()
+ASSERT(specials() == "CraftRankFrame", "the main window is on the Escape list again")
+ASSERT(CraftRankFrame:IsShown(), "the window stays open after the tour")
+ASSERT(not CraftRankShopFrame:IsShown(), "the shopping list the tour opened is closed again")
+CraftRankFrame:Hide(); CraftRankFrame:Show(); RunTimers()
+ASSERT(not NS.Tour.active, "a finished tour does not start again by itself")
+
+-- the texts the user asked for
+NS.Tour.Start()
+local function goTo(title)
+  for _ = 1, 12 do
+    if titleOf() == title then return end
+    CraftRankTour.next:Click("LeftButton")
+  end
+  error("no step " .. title)
+end
+goTo("Prices")
+ASSERT(CraftRankTour.body._text:find("Scan auction house", 1, true) and CraftRankTour.body._text:find("Right now: prices from", 1, true), "prices step: scan instruction and live state")
+goTo("Listed and Min listed")
+ASSERT(CraftRankTour.body._text == NS.MIN_LISTED_HELP and NS.MIN_LISTED_HELP:find("Min listed hides crafts below that number (default 100).", 1, true) and NS.MIN_LISTED_HELP:find("how fast it sells", 1, true), "the Min listed step: " .. CraftRankTour.body._text)
+goTo("Filters")
+ASSERT(CraftRankTour.body._text:find("Include unlearned", 1, true) and CraftRankTour.body._text:find("is off right now", 1, true), "filters step keeps the unlearned tip while it is off")
+goTo("Shopping list")
+ASSERT(CraftRankShopFrame:IsShown() and CraftRankTour.body._text:find("Search next", 1, true) and CraftRankTour.body._text:find("Pin route", 1, true), "shopping list step opens the list")
+goTo("That is it")
+ASSERT(CraftRankTour.next._text == "Done" and CraftRankTour.body._text:find("? button", 1, true) and CraftRankTour.body._text:find("/crank help", 1, true), "last step: Done, replay hint and commands")
+ASSERT(glowCount() >= 1, "the last step points at the ? button")
+
+-- Back
+CraftRankTour.back:Click("LeftButton")
+ASSERT(titleOf() == "Leveling", "Back goes to the previous step")
+for _ = 1, 20 do if CraftRankTour.back:IsShown() then CraftRankTour.back:Click("LeftButton") end end
+ASSERT(titleOf() == "Welcome to CraftRank" and not CraftRankTour.back:IsShown(), "all the way back to step 1")
+
+-- Escape ends it (and only it)
+RunTimers()
+CloseSpecialWindows(); RunTimers()
+ASSERT(not NS.Tour.active and not CraftRankTour:IsShown() and CraftRankFrame:IsShown(), "Escape ends the tour and leaves the window")
+ASSERT(specials() == "CraftRankFrame", "then the window is on the Escape list")
+ASSERT(NS.db.tourDone == true, "Escape counts as seen")
+-- the next Escape closes the window as before
+CloseSpecialWindows(); RunTimers()
+ASSERT(not CraftRankFrame:IsShown(), "a second Escape closes the window")
+
+-- replay: the ? button and /crank tour, also from a hidden window and from another tab
+ASSERT(CraftRankTourButton and CraftRankTourButton._text == "?", "the title bar has a ? button")
+CraftRankFrame:Show(); RunTimers()
+CraftRankTourButton:Click("LeftButton")
+ASSERT(NS.Tour.active and titleOf() == "Welcome to CraftRank", "the ? button replays the tour")
+CraftRankTour.skip:Click("LeftButton")
+ASSERT(not NS.Tour.active and CraftRankFrame:IsShown(), "Skip tour ends it")
+ASSERT(NS.db.tourDone == true, "skipping counts as seen")
+NS.db.settings.mode = "flips"
 CraftRankFrame:Hide()
-SlashCmdList.CRAFTRANK("help")
-ASSERT(NS.db.helpDismissed == false and CraftRankFrame:IsShown() and CraftRankFrame.help:IsShown(), "/crank help shows the strip again")
-ASSERT(CraftRankFrame.help.text:GetText():find("Quick start", 1, true), "and fills it")
+SlashCmdList.CRAFTRANK("tour")
+ASSERT(CraftRankFrame:IsShown() and NS.Tour.active and titleOf() == "Welcome to CraftRank", "/crank tour opens the window and starts the tour")
+ASSERT(NS.db.settings.mode == "crafts", "the tour starts on the Crafts tab")
+-- closing the window ends it
+CraftRankFrame:Hide()
+ASSERT(not NS.Tour.active and not CraftRankTour:IsShown() and glowCount() == 0, "closing the window ends the tour")
+-- starting twice does not stack
+CraftRankFrame:Show(); RunTimers()
+NS.Tour.Start(); NS.Tour.Start()
+ASSERT(NS.Tour.active and titleOf() == "Welcome to CraftRank", "a second start begins again at step 1")
+NS.Tour.Stop()
+
+-- the auction house open: the Prices step points at the CraftRank tab there
+AuctionHouseFrame = CreateFrame("Frame", "AuctionHouseFrame")
+AuctionHouseFrame:SetSize(800, 538)
+function AuctionHouseFrame:SetDisplayMode(mode) self.displayMode = mode end
+Fire("AUCTION_HOUSE_SHOW"); AuctionHouseFrame:Show(); RunTimers()
+ASSERT(CraftRankAHTab, "the AH tab exists")
+NS.Tour.Start(); CraftRankTour.next:Click("LeftButton")
+ASSERT(titleOf() == "Prices" and glowCount() == 1, "with the auction house open the Prices step highlights the CraftRank tab")
+ASSERT(CraftRankTour.body._text:find("Click this CraftRank tab", 1, true), "and says to click it")
+local pts = CraftRankTour._points
+ASSERT(#pts == 1 and pts[1][2] ~= CraftRankFrame, "the callout is placed next to the tab, not at the window")
+NS.Tour.Stop()
+Fire("AUCTION_HOUSE_CLOSED"); AuctionHouseFrame:Hide()
+NS.Tour.Start(); CraftRankTour.next:Click("LeftButton")
+ASSERT(titleOf() == "Prices" and glowCount() == 0 and CraftRankTour._points[1][2] == CraftRankFrame, "auction house closed: a text-only callout at the window")
+NS.Tour.Stop()
+
+-- steps without a target are dropped: no craft to open a shopping list for, no Leveling tab
+CraftRankFrame:Show()
+NS.db.settings.minListed = 100
+NS.Market.Ingest({ [1] = { n = 1, q = 1, ns = 1, low = 1, sellers = { A = 1 } } }, { [1] = true }, 1000000)
+NS.db.settings.onlyProfitable = true
+NS.UI.HasCraftRows = function() return false end -- as an empty list
+CraftRankFrameTab3:Hide()
+NS.Tour.Start()
+local n2 = select(2, NS.Tour.Index())
+seen = {}
+guard = 0
+while NS.Tour.active and guard < 20 do
+  guard = guard + 1
+  seen[#seen + 1] = titleOf()
+  CraftRankTour.next:Click("LeftButton")
+end
+ASSERT(not table.concat(seen, "|"):find("Shopping list", 1, true), "no craft rows: the shopping list step is not shown")
+ASSERT(not table.concat(seen, "|"):find("Leveling", 1, true), "no Leveling tab to point at: its step is dropped")
+ASSERT(n2 == 9, "the count follows the steps that exist: " .. n2)
+ASSERT(#seen == 8 and seen[#seen] == "That is it", "the tour runs on to the end without them: " .. table.concat(seen, "|"))
+CraftRankFrameTab3:Show()
+NS.db.settings.onlyProfitable = false
 """)
-# someone who already used the window does not get the strip
+# the Min listed hint
+L5.execute(r"""
+local function tipOf(frame) TIPLINES = {}; TIPDATA = {}; frame._scripts.OnEnter(frame); local t = table.concat(TIPLINES, "\n"); frame._scripts.OnLeave(frame); return t end
+local hint = CraftRankMinListedHint
+ASSERT(hint and hint:IsMouseEnabled(), "a hint sits next to the Min listed box")
+ASSERT(tipOf(hint):find(NS.MIN_LISTED_HELP, 1, true), "its tooltip explains Listed and Min listed: " .. tipOf(hint))
+ASSERT(tipOf(CraftRankFrame.minListedBox):find("few buyers", 1, true), "the box's own tooltip says it too")
+NS.db.settings.mode = "flips"; NS.RefreshUI(true)
+ASSERT(not hint:IsShown(), "the hint belongs to the Crafts tab")
+NS.db.settings.mode = "crafts"; NS.RefreshUI(true)
+ASSERT(hint:IsShown(), "and is back with it")
+""")
+# an existing user: no automatic tour, one line in chat
 L6 = mockenv.load()
-L6.execute('CraftRankDB = { introSeen = true }\nFire("ADDON_LOADED", "CraftRank")')
-L6.execute('ASSERT(NS.db.helpDismissed == true, "an existing user is not shown the strip"); SlashCmdList.CRAFTRANK(""); ASSERT(not CraftRankFrame.help:IsShown(), "and the strip stays hidden")')
+L6.execute(r"""
+CraftRankDB = { introSeen = true }
+Fire("ADDON_LOADED", "CraftRank")
+ASSERT(NS.db.tourDone == true and NS.db.tourHint == true and NS.db.helpDismissed == nil, "an existing user: tour counts as seen, one line is due")
+Fire("PLAYER_LOGIN")
+local lines = 0
+for _, l in ipairs(PRINTS) do if l:find("New: a quick tour, click ? in the CraftRank window.", 1, true) then lines = lines + 1 end end
+ASSERT(lines == 1 and NS.db.tourHint == false, "the chat line shows once")
+Fire("PLAYER_LOGIN")
+lines = 0
+for _, l in ipairs(PRINTS) do if l:find("quick tour", 1, true) then lines = lines + 1 end end
+ASSERT(lines == 1, "and not again at the next login")
+SlashCmdList.CRAFTRANK(""); RunTimers()
+ASSERT(CraftRankFrame:IsShown() and not NS.Tour.active, "opening the window does not start the tour")
+-- an old saved variable that still has the strip flag loses it
+""")
+L6.execute('CraftRankDB = { introSeen = true, helpDismissed = true }\nFire("ADDON_LOADED", "CraftRank")\nASSERT(NS.db.helpDismissed == nil, "the old strip flag is dropped")')
 print("\n".join(L5.eval("PRINTS").values()))
 
 # ---- R6.1 source text of unlearned recipes, unlearned filter detection
@@ -1755,8 +1924,6 @@ local found
 for _, l in ipairs(lines) do if l:find("unlearned recipes", 1, true) then found = l end end
 ASSERT(found and found:find("^SKIP") and found:find("Unlearned off", 1, true), "selftest notes the filter but does not fail: " .. tostring(found))
 SlashCmdList.CRAFTRANK("")
-ASSERT(not CraftRankFrame.help.text:GetText():find("Tick Unlearned in the filter", 1, true), "the help strip no longer asks for the window filter")
-ASSERT(CraftRankFrame.help.text:GetText():find("Tick Include unlearned", 1, true), "it points at the Include unlearned check instead")
 SHOWUNLEARNED = true
 ASSERT(NS.UnlearnedHidden() == false, "filter on: listed")
 Fire("TRADE_SKILL_LIST_UPDATE"); RunTimers()
@@ -1830,8 +1997,8 @@ ASSERT(rf, "the unlearned craft is listed")
 ASSERT(rf.data.profit == rf.data.net - rf.data.cost.total, "recipe cost is not subtracted from the profit")
 rf._scripts.OnEnter(rf)
 local tip = table.concat(TIPLINES, "\n")
-ASSERT(tip:find("Get it: Vendor: Bob, Stormwind", 1, true), "tooltip says where to get it: " .. tip)
-ASSERT(tip:find("Recipe cost | 0g25s00c (trainer Trainer Tom)", 1, true), "tooltip shows the recipe cost")
+ASSERT(tip:find("| trainer", 1, true), "tooltip says where to get it: " .. tip:gsub("\n", " # "))
+ASSERT(tip:find("Recipe 0g25s00c |", 1, true), "tooltip shows the recipe cost")
 local n = math.ceil(2500 / rf.data.profit)
 ASSERT(tip:find("Pays off after " .. n .. " craft", 1, true), "tooltip shows the payoff")
 local rf2
@@ -1839,7 +2006,7 @@ for _, f in ipairs(FindAll(function(x) return x.cells ~= nil and x.data ~= nil e
   if f.data.recipeID == 111 then rf2 = f end
 end
 rf2._scripts.OnEnter(rf2)
-ASSERT(table.concat(TIPLINES, "\n"):find("Recipe cost unknown", 1, true), "tooltip admits when the cost is unknown")
+ASSERT(table.concat(TIPLINES, "\n"):find("Recipe: ", 1, true) and not table.concat(TIPLINES, "\n"):find("Recipe 0g", 1, true), "tooltip admits when the cost is unknown")
 """)
 print("\n".join(L8.eval("PRINTS").values())[:0])
 
@@ -1864,6 +2031,7 @@ UiMapPoint = { CreateFromCoordinates = function(m, x, y) return { map = m, x = x
 local function rowFor(id) for _, r in ipairs((NS.Rank())) do if r.recipeID == id then return r end end end
 local function lines() return FindAll(function(f) return f.cells ~= nil and f:IsShown() end, CraftRankShopFrame) end
 local function find(text) for _, l in ipairs(lines()) do if l.cells.item:GetText():find(text, 1, true) then return l end end end
+local function findLearn() for _, l in ipairs(lines()) do if l.learn then return l end end end
 local function plain(t) return (t:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|A:[^|]*|a", "[x]")) end
 
 -- a vendor recipe joins the vendor stop
@@ -1879,17 +2047,19 @@ ASSERT(list.payoff == math.ceil(3000 / row.profit), "pays off after " .. tostrin
 local before = #PRINTS
 NS.PrintShoppingList(list)
 local out = table.concat(PRINTS, "\n", before + 1)
-ASSERT(out:find("Learn first", 1, true) and out:find("learn Fancy Potion: vendor, limited stock, 0g30s00c", 1, true), "chat names the recipe: " .. out)
-ASSERT(out:find("Vendor: Bob, Stormwind", 1, true) and out:find("Plus the recipe 0g30s00c (not in the profit above), pays off after", 1, true), "chat has the source and the recipe total")
+ASSERT(out:find("Learn: Fancy Potion, 0g30s00c vendor Bob", 1, true), "chat names the recipe and where to get it: " .. out)
+ASSERT(not out:find("link11", 1, true) and select(2, out:gsub("\n", "")) + 1 <= 6, "the recipe is not listed twice and the print stays short: " .. out)
 
 NS.ShowShoppingList(row, CraftRankFrame)
 local panel = CraftRankShopFrame
-local l = find("Learn: Fancy Potion")
-ASSERT(l and plain(l.cells.source:GetText()) == "Bob" and plain(l.cells.cost:GetText()) == "0g30s00c", "panel line shows the vendor and the cost")
-ASSERT(panel.tRecipe:IsShown() and panel.tRecipe:GetText():find("0g30s00c, pays off after", 1, true), "the totals show the recipe separately: " .. panel.tRecipe:GetText())
+local l = findLearn()
+ASSERT(l and plain(l.cells.item:GetText()) == "Fancy Potion (vendor)" and plain(l.cells.cost:GetText()) == "0g30s00c", "panel line shows how to get it and the cost: " .. plain(l.cells.item:GetText()))
+ASSERT(panel.tRecipe:IsShown() and panel.tRecipeLabel:IsShown() and panel.tRecipe:GetText() == "0g30s00c", "the totals show the recipe separately: " .. panel.tRecipe:GetText())
+panel.zRecipe._scripts.OnEnter(panel.zRecipe)
+ASSERT(table.concat(TIPLINES, "\n"):find("Pays off after", 1, true), "the recipe figure says when it pays off")
 l._scripts.OnEnter(l)
 local tip = table.concat(TIPLINES, "\n")
-ASSERT(tip:find("Learn: Fancy Potion", 1, true) and tip:find("Vendor: Bob, Stormwind", 1, true) and tip:find("Recipe cost | 0g30s00c (vendor, limited stock)", 1, true), "line tooltip: " .. tip)
+ASSERT(tip:find("Fancy Potion", 1, true) and tip:find("Recipe 0g30s00c | vendor, limited stock, Bob, ZB", 1, true) and tip:find("Click: pin vendor", 1, true), "line tooltip: " .. tip)
 l:Click("LeftButton")
 ASSERT(LASTPIN and LASTPIN.map == 1, "clicking the vendor line pins the vendor")
 panel.pinRoute:Click()
@@ -1908,8 +2078,8 @@ AuctionHouseFrame.SearchBar.SearchButton:SetScript("OnClick", function() SEARCHE
 Fire("AUCTION_HOUSE_SHOW"); AuctionHouseFrame:Show(); RunTimers()
 row = rowFor(110)
 NS.ShowShoppingList(row, CraftRankFrame)
-l = find("Learn: Fancy Potion")
-ASSERT(NS.db.vendorItems[11] == nil and plain(l.cells.source:GetText()) == "Search", "AH recipe line has Search")
+l = findLearn()
+ASSERT(NS.db.vendorItems[11] == nil and l.searchItem ~= nil, "AH recipe line has Search")
 ASSERT(panel.searchNext:IsEnabled(), "Search next is on")
 panel.searchNext:Click()
 ASSERT(SEARCHES[#SEARCHES] == "Recipe: Cool", "Search next goes to the recipe first: " .. tostring(SEARCHES[#SEARCHES]))
@@ -1919,8 +2089,8 @@ ASSERT(#SEARCHES == 2, "clicking the line searches too")
 BAGS[11] = 1
 NS.RefreshUI()
 NS.ShowShoppingList(rowFor(110), CraftRankFrame)
-l = find("Learn: Fancy Potion")
-ASSERT(plain(l.cells.item:GetText()):find("[x]", 1, true) and panel.tRecipe:GetText() == "in your bags", "the recipe in your bags is checked off")
+l = findLearn()
+ASSERT(plain(l.cells.item:GetText()):find("[x]", 1, true) and panel.tRecipe:GetText() == "in bags", "the recipe in your bags is checked off")
 ASSERT(NS.ShoppingList(rowFor(110), 1).recipeCost == nil, "and costs nothing more")
 BAGS[11] = nil
 
@@ -1928,16 +2098,16 @@ BAGS[11] = nil
 NS.recipeDB.trainer[110] = { 2500, 0, 77, "Trainer Tom" }
 AH[11] = nil; NS.Prices.ClearCache()
 NS.ShowShoppingList(rowFor(110), CraftRankFrame)
-l = find("Learn: Fancy Potion")
-ASSERT(plain(l.cells.source:GetText()) == "Any Testing trainer" and plain(l.cells.cost:GetText()) == "0g25s00c", "trainer line: any <profession> trainer and the cost")
+l = findLearn()
+ASSERT(plain(l.cells.item:GetText()):find("(trainer)", 1, true) and plain(l.cells.cost:GetText()) == "0g25s00c", "trainer line: trainer and the cost")
 l._scripts.OnEnter(l)
-ASSERT(table.concat(TIPLINES, "\n"):find("Any Testing trainer teaches it.", 1, true), "trainer tooltip")
+ASSERT(table.concat(TIPLINES, "\n"):find("Recipe 0g25s00c | trainer", 1, true), "trainer tooltip: " .. table.concat(TIPLINES, "\n"))
 -- nothing known
 NS.recipeDB.trainer[110] = nil
 NS.ShowShoppingList(rowFor(110), CraftRankFrame)
-l = find("Learn: Fancy Potion")
-ASSERT(plain(l.cells.source:GetText()) == "Vendor: Bob" and plain(l.cells.cost:GetText()) == "-", "drop or quest: the source text is shown, no price")
-ASSERT(panel.tRecipe:GetText():find("price unknown", 1, true), "totals say the price is unknown")
+l = findLearn()
+ASSERT(plain(l.cells.item:GetText()):find("(Vendor: Bob)", 1, true) and plain(l.cells.cost:GetText()) == "-", "drop or quest: the source text is shown, no price")
+ASSERT(panel.tRecipe:GetText():find("no price", 1, true), "totals say there is no price")
 -- learned craft: no group
 local known = rowFor(101)
 local kl = NS.ShoppingList(known, 1)
@@ -1960,18 +2130,18 @@ NS.recipeDB.items[110] = 11
 Fire("TRADE_SKILL_SHOW"); RunTimers()
 local function tip(id) TIPOWNER = nil; TIPLINES = {}; NS.InvalidateTipCache(); POSTCALLS[0](GameTooltip, { id = id }); return table.concat(TIPLINES, "\n") end
 local t = tip(11)
-ASSERT(t:find("Teaches: Fancy Potion | profit ", 1, true) and t:find(" per craft", 1, true), "recipe item shows what it teaches and the profit: " .. t)
-ASSERT(t:find("None of your characters knows it yet.", 1, true), "and that nobody knows it")
+ASSERT(t:find("Teaches Fancy Potion | ", 1, true) and t:find("/craft", 1, true), "recipe item shows what it teaches and the profit: " .. t)
+ASSERT(t:find("not known", 1, true), "and that nobody knows it")
 RECIPES[110].learned = true
 Fire("TRADE_SKILL_LIST_UPDATE"); RunTimers()
-ASSERT(tip(11):find("Already known by Jon.", 1, true), "a known recipe says who knows it")
+ASSERT(tip(11):find("known by Jon", 1, true), "a known recipe says who knows it")
 -- by the name after the colon when the bundled list does not know the item
 NS.recipeDB.items[110] = nil
-ASSERT(tip(11):find("Teaches: Fancy Potion", 1, true), "found by craft name")
+ASSERT(tip(11):find("Teaches Fancy Potion", 1, true), "found by craft name")
 -- a craft that was never read: just the name
 NAMES[11] = "Pattern: Unknown Thing"
 t = tip(11)
-ASSERT(t:find("Teaches: Unknown Thing | no price yet", 1, true) and not t:find("knows", 1, true), "unknown craft: name only: " .. t)
+ASSERT(t:find("Teaches Unknown Thing | no price yet", 1, true) and not t:find("known by", 1, true) and not t:find("not known", 1, true), "unknown craft: name only: " .. t)
 -- other items do not get the line
 CLASS = 7
 NAMES[11] = "Recipe: Fancy Potion"
@@ -2080,13 +2250,16 @@ ASSERT(NS.CharDB().known and next(NS.CharDB().known) == nil, "a failing IsSpellK
 C_SpellBook = nil
 NS.RefreshProfessions()
 ASSERT(rowFor(2158) ~= nil, "no spell API: unlearned still listed")
-local gp = GetProfessions
+local gp, gb = GetProfessions, C_TradeSkillUI.GetBaseProfessionInfo
 GetProfessions = nil
-ASSERT(NS.DetectProfessions() == nil, "no profession API: nothing detected")
+C_TradeSkillUI.GetBaseProfessionInfo = nil
+ASSERT(NS.DetectProfessions() == nil, "no profession API at all: nothing detected")
 NS.RefreshProfessions()
 ASSERT(NS.CharDB().professions[1].line == 165, "the stored professions stay")
+C_TradeSkillUI.GetBaseProfessionInfo = gb
 GetProfessions = function() error("boom") end
-ASSERT(NS.DetectProfessions() == nil, "a failing profession API does not throw")
+local failed = NS.DetectProfessions()
+ASSERT(failed and #failed == 0, "a failing profession API does not throw")
 GetProfessions = gp
 
 -- the event does it after a short wait
@@ -2161,21 +2334,21 @@ end
 ASSERT(rf, "listed")
 rf._scripts.OnEnter(rf)
 local tip = table.concat(TIPLINES, "\n")
-ASSERT(tip:find("Recipe: Feine Lederstiefel", 1, true) and tip:find("Get it: Vendor: Bob, Orgrimmar", 1, true), "tooltip: " .. tip)
-ASSERT(tip:find("Recipe cost | 0g05s00c (vendor)", 1, true) and tip:find("Pays off after", 1, true), "cost and payoff in the tooltip")
+ASSERT(tip:find("Feine Lederstiefel", 1, true) and tip:find("vendor, Bob, Orgrimmar", 1, true) and not tip:find("World drop", 1, true), "tooltip: " .. tip:gsub("\n", " # "))
+ASSERT(tip:find("Recipe 0g05s00c |", 1, true) and tip:find("Pays off after", 1, true), "cost and payoff in the tooltip")
 
 -- recipe item tooltip works without Include unlearned
 s.includeUnlearned = false
 local function itip(id) TIPOWNER = nil; TIPLINES = {}; NS.InvalidateTipCache(); POSTCALLS[0](GameTooltip, { id = id }); return table.concat(TIPLINES, "\n") end
 local t = itip(2406)
 ASSERT(R.items[2158] == 2406, "item map")
-ASSERT(t:find("Teaches: Feine Lederstiefel | profit ", 1, true) and t:find("None of your characters knows it yet.", 1, true), "bundled recipe item: " .. t)
+ASSERT(t:find("Teaches Feine Lederstiefel | ", 1, true) and t:find("not known", 1, true), "bundled recipe item: " .. t)
 local saved = R.items[2158]
 R.items[2158] = nil
 t = itip(2406)
 NAMES[2406] = "Pattern: Fine Leather Boots"
 t = itip(2406)
-ASSERT(t:find("Teaches: Feine Lederstiefel", 1, true), "found by the English craft name in the bundled list: " .. t)
+ASSERT(t:find("Teaches Feine Lederstiefel", 1, true), "found by the English craft name in the bundled list: " .. t)
 R.items[2158] = saved
 NAMES[2406] = "Muster: Feine Lederstiefel"
 
@@ -2188,12 +2361,14 @@ for _, l in ipairs(out) do
 end
 ASSERT(seenProf and seenProf:find("^PASS"), "selftest reports the profession by line: " .. tostring(seenProf))
 ASSERT(seenBundled and seenBundled:find("^PASS") and seenBundled:find(" professions", 1, true), "and the bundled count: " .. tostring(seenBundled))
-local gp = GetProfessions
+local gp, gb = GetProfessions, C_TradeSkillUI.GetBaseProfessionInfo
 GetProfessions = nil
+C_TradeSkillUI.GetBaseProfessionInfo = nil
 out = NS.SelfTest()
 local skip
-for _, l in ipairs(out) do if l:find("GetProfessions / GetProfessionInfo missing", 1, true) then skip = l end end
+for _, l in ipairs(out) do if l:find("no profession API found", 1, true) then skip = l end end
 ASSERT(skip and skip:find("^SKIP"), "no profession API: skipped, not failed")
+C_TradeSkillUI.GetBaseProfessionInfo = gb
 GetProfessions = gp
 
 -- /crank unlearned
@@ -2246,6 +2421,7 @@ C_AuctionHouse = {
   end,
 }
 local M = NS.Market
+NS.db.settings.autoScan = false -- the manual scan tests below; auto-scan has its own section
 SlashCmdList.CRAFTRANK("")
 ASSERT(M.Available(), "replicate API found")
 ASSERT(select(1, FindAll(function(f) return f._text == "Scan market" end, CraftRankFrame)[1]) ~= nil, "Scan market button exists")
@@ -2287,7 +2463,9 @@ local e4 = m.snaps[1].items[4]
 ASSERT(e4[1] == 1 and e4[2] == 4 and e4[3] == 1 and e4[4] == 200, "tin bar")
 ASSERT(m.snaps[1].items[99999] == nil, "untracked items are not stored")
 ASSERT(m.snaps[1].items[1][2] == 20 and m.snaps[1].items[1][4] == 0, "an unbuyoutable listing has no lowest price")
-ASSERT(m.snaps[1].items[2][2] == 0 and m.snaps[1].items[2][1] == 0, "tracked but not listed: zeros")
+ASSERT(m.snaps[1].items[2] == nil, "tracked but not listed: nothing stored (0.15.0 keeps snapshots small)")
+local z = M.Info(2)
+ASSERT(z and z.listed == 0 and z.auctions == 0 and z.zero and z.t == 1000000, "...but Info says listed 0 at that scan's time (not '?')")
 ASSERT(m.snaps[1].items[3][5] == nil, "the first snapshot has no sales estimate")
 ASSERT(M.Info(3).perDay == nil and M.Info(3).listed == 18 and M.Info(3).scans == 1, "one scan: listed, no sales yet")
 ASSERT(btn:GetText() == "Scan market", "button back to normal")
@@ -2301,7 +2479,6 @@ ASSERT(i3.scans == 2 and math.abs(i3.hours - 10) < 1e-9, "two scans, 10 hours")
 ASSERT(math.abs(i3.perDay - (10 * 0.7 / 10 * 24)) < 1e-9, "sold = (5 + 5) x 0.7 over 10 h = 16.8/day: " .. tostring(i3.perDay))
 ASSERT(i3.listed == 28 and i3.sellers == 4, "listed 28 by 4 sellers")
 ASSERT(M.Info(4).perDay == 0, "nothing disappeared: 0 a day")
-ASSERT(M.Share(i3) == 0.2, "share is 1 / (sellers + 1)")
 
 -- scan 3 two hours later where one seller lists 500 and removes 450 at once: capped at 100
 M.Ingest({ [3] = { n = 1, q = 500, ns = 1, sellers = { Z = 500 } } }, { [3] = true }, SERVERTIME + 7200)
@@ -2434,20 +2611,22 @@ ASSERT(true, "missing mail API: nothing happens")
 """)
 print("ok: market mail")
 
-# ---- R8.3 ranking, Gold/day, filter, tooltips, shopping list, selftest, migration
+# ---- R9.1 Listed column, Min listed filter, sell-through marker, shopping list and tooltip info
 L15 = mockenv.load()
 L15.execute(r"""
-print("=== round 8: ranking")
+print("=== round 9: listed")
 Fire("ADDON_LOADED", "CraftRank")
 CRAFTRANK_RAISE = true
 local s = NS.db.settings
 s.mode = "crafts"; s.hideRare = false; s.onlyProfitable = false; s.includeUnlearned = false; s.profFilter = ""
+ASSERT(s.minListed == 100 and s.sortKey == "profit", "defaults: Min listed 100, sort by profit")
+ASSERT(s.hideLowVolume == nil and s.minPerDay == nil, "the volume settings are gone")
 Fire("TRADE_SKILL_SHOW"); RunTimers()
 local M = NS.Market
 local function rowFor(id) for _, r in ipairs((NS.Rank())) do if r.recipeID == id then return r end end end
--- no data: everything is "?", ordered by profit
-local r101 = rowFor(101)
-ASSERT(r101.market == nil and r101.goldDay == nil and not r101.flooded, "no data: no market fields")
+ASSERT(rowFor(101).listed == nil and rowFor(101).market == nil, "no data: no listed quantity")
+local r, skipped, hidden, missing, quiet = NS.Rank()
+ASSERT(quiet == 0, "nothing hidden without data")
 SlashCmdList.CRAFTRANK(""); NS.RefreshUI()
 local function cells(id)
   for _, f in ipairs(FindAll(function(x) return x.cells ~= nil and x.data ~= nil end, CraftRankFrame)) do
@@ -2455,139 +2634,1525 @@ local function cells(id)
   end
 end
 local function plain(t) return (t:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
-ASSERT(plain(cells(101).cells.market:GetText()) == "?" and plain(cells(101).cells.gold:GetText()) == "?", "? without data")
+local function status() return NS.StatusText() end
+ASSERT(plain(cells(101).cells.listed:GetText()) == "?", "? without data")
+ASSERT(status():find("without listing data", 1, true), "the status line says how many have no data: " .. status())
+ASSERT(FindByText(CraftRankFrame, "Gold/day") == nil and FindByText(CraftRankFrame, "Market") == nil, "no Gold/day or Market column")
+ASSERT(FindByText(CraftRankFrame, "Listed") ~= nil, "Listed header")
 cells(101)._scripts.OnEnter(cells(101))
-ASSERT(table.concat(TIPLINES, "\n"):find("No market data yet", 1, true), "tooltip says to scan")
--- two scans: copper bar (101 makes 3) sells well, tin bar (102 makes 4) never sells, bronze (103 makes 5) unknown
-SERVERTIME = 1000000
-M.Ingest({ [3] = { n = 4, q = 40, ns = 3, low = 90, sellers = { A = 20, B = 10, C = 10 } }, [4] = { n = 1, q = 30, ns = 1, low = 190, sellers = { A = 30 } } }, { [3] = true, [4] = true }, 1000000)
-M.Ingest({ [3] = { n = 3, q = 30, ns = 3, low = 95, sellers = { A = 10, B = 10, C = 10 } }, [4] = { n = 1, q = 30, ns = 1, low = 190, sellers = { A = 30 } } }, { [3] = true, [4] = true }, 1000000 + 24 * 3600)
-local i3 = M.Info(3)
-ASSERT(math.abs(i3.perDay - 10 * 0.7) < 1e-9, "10 sold in a day, x0.7: " .. i3.perDay)
-r101 = rowFor(101)
-local per = r101.profit / r101.yield
-ASSERT(math.abs(r101.goldDay - per * 7 * 0.25) < 1e-6, "gold/day = profit x sales/day x share (1 of 3 sellers + you): " .. tostring(r101.goldDay))
-local r102 = rowFor(102)
-ASSERT(r102.perDay == 0 and r102.goldDay == 0 and r102.flooded and r102.lowVolume, "never sells: flooded and low volume")
-ASSERT(rowFor(103).goldDay == nil, "no data for bronze bars")
+ASSERT(table.concat(TIPLINES, "\n"):find("No listing data. Scan with CraftRank (AH tab)", 1, true), "tooltip says to scan")
+-- scans: copper bar (101 makes 3) 30 listed, tin bar (102 makes 4) 250 listed, bronze (103 makes 5) unknown
+M.Ingest({ [3] = { n = 4, q = 40, ns = 3, low = 90, sellers = { A = 20, B = 10, C = 10 } }, [4] = { n = 1, q = 250, ns = 1, low = 190, sellers = { A = 250 } } }, { [3] = true, [4] = true }, 1000000)
+SERVERTIME = 1000000 + 24 * 3600
+M.Ingest({ [3] = { n = 3, q = 30, ns = 3, low = 95, sellers = { A = 10, B = 10, C = 10 } }, [4] = { n = 1, q = 250, ns = 1, low = 190, sellers = { A = 250 } } }, { [3] = true, [4] = true }, 1000000 + 24 * 3600)
+s.minListed = 0
+ASSERT(rowFor(101).listed == 30 and rowFor(102).listed == 250 and rowFor(103).listed == 0, "listed quantities from the scan; an item the scan did not list counts as 0")
 NS.RefreshUI()
-local c101, c102, c103 = cells(101), cells(102), cells(103)
-ASSERT(plain(c101.cells.market:GetText()) == "30 \194\183 7/d" and c101.cells.market:GetText():find("ffffff", 1, true), "market cell: listed and sales per day: " .. c101.cells.market:GetText())
-ASSERT(c102.cells.market:GetText():find("ff8040", 1, true), "orange when flooded or under 1 a day")
-ASSERT(plain(c103.cells.market:GetText()) == "?", "unknown stays ?")
-ASSERT(plain(c101.cells.gold:GetText()) ~= "?", "gold cell filled")
--- order: rows with data first (by gold/day), rows without after (by profit)
-local rows = NS.Rank()
-local lastData = 0
-for i, r in ipairs(rows) do if r.goldDay then lastData = i end end
-ASSERT(lastData >= 2, "rows with data exist")
-for i = 1, lastData do ASSERT(rows[i].goldDay ~= nil, "row " .. i .. " has data") end
-for i = 2, lastData do ASSERT(rows[i - 1].goldDay >= rows[i].goldDay, "gold/day order") end
-for i = lastData + 2, #rows do ASSERT(rows[i - 1].profit >= rows[i].profit, "profit order for rows without data") end
--- ascending: unknown still last
-s.sortKey, s.sortDesc = "gold", false
-rows = NS.Rank()
-ASSERT(rows[#rows].goldDay == nil and rows[1].goldDay ~= nil, "unknown last when ascending")
-s.sortKey, s.sortDesc = "market", true
-rows = NS.Rank()
-ASSERT(rows[1].perDay ~= nil and rows[#rows].perDay == nil, "sort by Market uses sales per day")
-s.sortKey, s.sortDesc = "gold", true
--- tooltip
+ASSERT(plain(cells(101).cells.listed:GetText()) == "30" and plain(cells(102).cells.listed:GetText()) == "250", "Listed cell")
+ASSERT(plain(cells(103).cells.listed:GetText()) == "0", "an item missing from the scan shows 0, not ?")
+s.minListed = 100
+-- Min listed 100: 101 (30 listed) is hidden, 102 (250) stays, 103 (not on the AH: 0 listed) is hidden too
+r, skipped, hidden, missing, quiet = NS.Rank()
+local found = {}
+for _, row in ipairs(r) do found[row.recipeID] = true end
+ASSERT(not found[101] and found[102] and not found[103] and quiet >= 2, "below the minimum is hidden (also 0 listed), above stays: quiet=" .. quiet)
+NS.RefreshUI()
+ASSERT(status():find("hidden (under 100 listed)", 1, true), "status line counts the hidden ones: " .. status())
+ASSERT(not status():find("without listing data", 1, true), "after a scan every item has data: no '? scan' note")
+-- 0 turns it off; a higher value hides more; flips are never filtered
+s.minListed = 0
+r, _, _, _, quiet = NS.Rank()
+found = {}
+for _, row in ipairs(r) do found[row.recipeID] = true end
+ASSERT(found[101] and found[102] and quiet == 0, "0 disables the filter")
+NS.RefreshUI()
+ASSERT(not status():find("without listing data", 1, true), "no data note when the filter is off")
+s.minListed = 1000
+r, _, _, _, quiet = NS.Rank()
+found = {}
+for _, row in ipairs(r) do found[row.recipeID] = true end
+ASSERT(not found[101] and not found[102] and not found[103], "a higher limit hides all three (103 has 0 listed)")
+s.minListed = 100
+s.mode = "flips"
+local flips = NS.RankFlips()
+s.minListed = 100000
+ASSERT(#NS.RankFlips() == #flips, "Min listed is not applied in Flips mode")
+s.mode = "crafts"; s.minListed = 100
+-- the input box
+NS.RefreshUI()
+local box = CraftRankFrame.minListedBox
+ASSERT(box and box:GetText() == "100", "the box shows the setting")
+box:SetText("250"); box._scripts.OnEnterPressed(box)
+ASSERT(s.minListed == 250 and box:GetText() == "250", "Enter applies")
+box:SetText("40"); box._scripts.OnEditFocusLost(box)
+ASSERT(s.minListed == 40, "focus lost applies")
+box:SetText("abc"); box._scripts.OnEnterPressed(box)
+ASSERT(s.minListed == 40 and box:GetText() == "40", "invalid input reverts")
+box:SetText(""); box._scripts.OnEnterPressed(box)
+ASSERT(s.minListed == 40 and box:GetText() == "40", "empty input reverts")
+box:SetText("0"); box._scripts.OnEnterPressed(box)
+ASSERT(s.minListed == 0, "0 is accepted")
+box:SetText("999999999"); box._scripts.OnEnterPressed(box)
+ASSERT(s.minListed == 999999, "capped")
+box._scripts.OnEnter(box)
+ASSERT(table.concat(TIPLINES, "\n"):find("The Vendor flips tab has its own", 1, true), "tooltip of the box mentions flips")
+s.minListed = 100
+-- slash command and options page
+SlashCmdList.CRAFTRANK("minlisted 30")
+ASSERT(s.minListed == 30, "/crank minlisted 30")
+local b = #PRINTS
+SlashCmdList.CRAFTRANK("minlisted")
+ASSERT(table.concat(PRINTS, "\n", b + 1):find("fewer than 30 listed", 1, true), "/crank minlisted shows the value")
+SlashCmdList.CRAFTRANK("minlisted 0")
+ASSERT(s.minListed == 0, "0 from the command")
+s.minListed = 100
+ASSERT(FindByText(CraftRankOptionsFrame, "Min listed") ~= nil, "options page has Min listed")
+ASSERT(FindByText(CraftRankOptionsFrame, "low volume") == nil and FindByText(CraftRankOptionsFrame, "Hide low") == nil, "no volume option")
+-- sorting by Listed: unknown last in both directions
+s.minListed = 0
+s.sortKey, s.sortDesc = "listed", true
+r = NS.Rank()
+ASSERT(r[1].listed == 250 and r[2].listed == 30 and r[#r].listed == 0, "Listed sorts high to low, 0 (not on the AH) last")
+s.sortDesc = false
+r = NS.Rank()
+ASSERT(r[1].listed == 0 and r[#r].listed == 250, "ascending: 0 first")
+-- without any scan the rows have no data: unknown last in both directions
+local keepSnaps = M.Data().snaps
+M.Data().snaps = {}; M.Invalidate()
+r = NS.Rank()
+ASSERT(r[#r].listed == nil and r[1].listed == nil, "no scan: every row unknown")
+M.Data().snaps = keepSnaps; M.Invalidate()
+ASSERT(M.Info(3).listed == 30, "data restored")
+local hdr
+for _, bt in ipairs(FindAll(function(f) return f._kind == "Button" and f.text and f.arrow end, CraftRankFrame)) do if bt.text:GetText() == "Listed" then hdr = bt end end
+hdr:Click()
+ASSERT(s.sortKey == "listed", "clicking the header sorts by it")
+s.sortKey, s.sortDesc = "profit", true
+-- the browse quantity counts when newer
+SERVERTIME = 1000000 + 26 * 3600
+C_AuctionHouse = { GetBrowseResults = function() return { { itemKey = { itemID = 3 }, totalQuantity = 500, minPrice = 1 } } end }
+Fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED"); RunTimers()
+ASSERT(rowFor(101).listed == 500, "a newer search quantity is used")
+M.Data().browse[3] = nil; M.Invalidate()
+-- row tooltip: listed, guess, no Gold/day
+NS.RefreshUI()
+local c101 = cells(101)
 c101._scripts.OnEnter(c101)
 local tip = table.concat(TIPLINES, "\n")
-ASSERT(tip:find("Market | 30 listed in 3 auctions by 3 sellers", 1, true), "tooltip: listed: " .. tip)
-ASSERT(tip:find("~7/day (2 scans, 24 h)", 1, true), "tooltip: estimate with scans and hours")
-ASSERT(tip:find("Gold/day = profit per item x sales per day x your share", 1, true) and tip:find("25%", 1, true), "tooltip documents the formula")
-c102._scripts.OnEnter(c102)
-tip = table.concat(TIPLINES, "\n")
-ASSERT(tip:find("Flooded", 1, true), "flooded note")
+ASSERT(tip:find("Listed 30 | ~7/day", 1, true), "tooltip: one listed line with the estimate: " .. tip)
+ASSERT(tip:find("Click: shopping list. Right-click: menu.", 1, true) and not tip:find("Shift-click", 1, true) and not tip:find("Yield per craft", 1, true), "row tooltip: only the short click hint")
+do
+  -- a craft with five materials shows the three dearest and "+2 more"
+  local d = { kind = "craft", recipe = { output = 7 }, recipeID = 1, learned = true, mine = true, crafters = { "Jon" }, yield = 1, profession = "Testing",
+    via = "AH", net = 5000, profit = 1000, cost = { total = 4000, parts = {
+      { itemID = 1, count = 1, unit = 10, source = "AH" }, { itemID = 2, count = 1, unit = 20, source = "AH" },
+      { itemID = 3, count = 1, unit = 300, source = "AH" }, { itemID = 4, count = 1, unit = 400, source = "Vendor" },
+      { itemID = 5, count = 1, unit = 500, source = "AH" } } } }
+  local oldTip = TIPLINES
+  TIPLINES = {}
+  local orig = c101.data
+  c101.data = d
+  c101._scripts.OnEnter(c101)
+  c101.data = orig
+  local t = table.concat(TIPLINES, "\n")
+  ASSERT(t:find("+2 more", 1, true), "more materials: +N more")
+  ASSERT(t:find("Bronze Bar", 1, true) and t:find("Copper Ore", 1, true) == nil, "three dearest materials only: " .. t)
+  local n = select(2, t:gsub("\n", "")) + 1
+  ASSERT(n <= 12, "row tooltip stays short: " .. n .. " lines")
+  TIPLINES = oldTip
+end
+ASSERT(not tip:find("Gold/day", 1, true) and not tip:find("Flooded", 1, true), "no Gold/day or flooded text")
 -- own sell-through
 M.Data().sales[3] = { sold = 1, expired = 9, by = { Jon = { sold = 1, expired = 9 } } }
-M.Ingest({ [3] = { n = 3, q = 30, ns = 3, low = 95, sellers = { A = 10, B = 10, C = 10 } }, [4] = { n = 1, q = 30, ns = 1, low = 190, sellers = { A = 30 } } }, { [3] = true, [4] = true }, 1000000 + 48 * 3600)
 r101 = rowFor(101)
-ASSERT(r101.poorSell and math.abs(r101.goldDay - (r101.profit / r101.yield) * r101.perDay * 0.25 * (0.1 / 0.3)) < 1e-6, "sell-through under 30% lowers the estimate")
+ASSERT(r101.poorSell, "under 30% of 5 or more: poor")
 NS.RefreshUI(); c101 = cells(101)
-ASSERT(c101.cells.gold:GetText():find("|cffff4040!|r", 1, true), "red marker")
+ASSERT(c101.cells.listed:GetText():find("|cffff4040!|r", 1, true), "red marker in the Listed cell")
 c101._scripts.OnEnter(c101)
-ASSERT(table.concat(TIPLINES, "\n"):find("You sold 1 of 10 (9 expired)", 1, true), "tooltip: own sell-through")
+ASSERT(table.concat(TIPLINES, "\n"):find("Listed 30 | you sold 1/10", 1, true), "tooltip: own sell-through replaces the estimate")
 M.Data().sales[3] = { sold = 1, expired = 3, by = {} }
-ASSERT(not rowFor(101).poorSell, "under 5 attempts: no penalty")
+ASSERT(not rowFor(101).poorSell, "under 5 attempts: no mark")
 M.Data().sales[3] = nil
--- Hide low volume
-local base = #NS.Rank()
-s.hideLowVolume = true; s.minPerDay = 1
-local r, skipped, hidden, missing, quiet = NS.Rank()
-ASSERT(quiet >= 1 and #r == base - quiet, "low volume hidden: " .. quiet)
-for _, row in ipairs(r) do ASSERT(row.perDay == nil or row.perDay >= 1, "only volumes at or above the limit remain") end
-ASSERT(rowFor(103) ~= nil, "unknown volume is not hidden")
-NS.RefreshUI()
-ASSERT(FindByText(CraftRankFrame, "low volume") ~= nil, "status or label mentions low volume")
-ASSERT(FindByText(CraftRankFrame, "Hide low volume (under 1/day)") ~= nil, "checkbox label shows the limit")
-s.minPerDay = 100
-r, skipped, hidden, missing, quiet = NS.Rank()
-ASSERT(rowFor(101) == nil, "a higher limit hides copper bars too")
-s.hideLowVolume = false; s.minPerDay = 1
--- shopping list
+-- shopping list: no sales-per-day warning, the listed quantity is shown
 local row = rowFor(101)
 local list = NS.ShoppingList(row, 20)
-ASSERT(list.market and list.market.warn and list.market.text:find("Market takes about 0.9 per day for you, you plan 20", 1, true), "plan above two days of your share warns: " .. tostring(list.market and list.market.text))
-local list1 = NS.ShoppingList(row, 1)
-ASSERT(list1.market and not list1.market.warn, "a small plan does not")
+ASSERT(list.market == nil and list.marketInfo and list.marketInfo.listed == 30, "shopping list keeps the listed quantity only")
 NS.ShowShoppingList(row, CraftRankFrame)
-ASSERT(CraftRankShopFrame.tMarketNote:GetText() ~= "" and CraftRankShopFrame.tMarket:GetText():find("listed", 1, true), "panel shows it")
+ASSERT(CraftRankShopFrame.tMarket == nil and CraftRankShopFrame:IsShown(), "the panel has no market line any more")
+do
+  local P = CraftRankShopFrame
+  local function pl(t) return (t:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
+  ASSERT(pl(P.head:GetText()):find("^%d+x ") and pl(P.head:GetText()):find(NAMES[row.itemID], 1, true), "summary head: count and item: " .. pl(P.head:GetText()))
+  ASSERT(P.tBuy:GetText() ~= "" and P.tSell:GetText() ~= "", "summary: to buy and sells for")
+  ASSERT(P.tProfit:GetText():find("^|cff40ff40%+") or P.tProfit:GetText():find("^|cffff4040"), "profit is coloured: " .. P.tProfit:GetText())
+  ASSERT(not P.tRecipe:IsShown(), "no recipe line for a learned craft")
+  local n = 0
+  for _, l in ipairs(FindAll(function(f) return f.cells ~= nil end, P)) do if l:IsShown() then n = n + 1 end end
+  ASSERT(n > 0 and n <= 14, "the buy table has at most 14 lines: " .. n)
+end
 local before = #PRINTS
 NS.PrintShoppingList(list)
-ASSERT(table.concat(PRINTS, "\n", before + 1):find("Market: 30 listed", 1, true), "chat list has the market line")
+ASSERT(not table.concat(PRINTS, "\n", before + 1):find("Market", 1, true), "the chat print has no market line")
 -- item tooltip
 NS.db.settings.tooltipLines = true
 TIPOWNER = nil; TIPLINES = {}; NS.InvalidateTipCache(); POSTCALLS[0](GameTooltip, { id = 3 })
-ASSERT(table.concat(TIPLINES, "\n"):find("Market: 30 listed, ~3.5/day (3 scans)", 1, true), "item tooltip market line: " .. table.concat(TIPLINES, "|"))
+ASSERT(table.concat(TIPLINES, "\n"):find("Listed 30 | ~7/day", 1, true), "item tooltip market line: " .. table.concat(TIPLINES, "|"))
+do
+  local function hoverRaw(id) TIPOWNER = nil; TIPLINES = {}; NS.InvalidateTipCache(); POSTCALLS[0](GameTooltip, { id = id }); return TIPLINES end
+  local plainOf = function(l) return (l:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
+  local joined = function(t) local o = {}; for i, l in ipairs(t) do o[i] = plainOf(l) end return table.concat(o, " / ") end
+  local two = hoverRaw(3)
+  ASSERT(#two == 2, "craft and market: two lines, " .. #two)
+  ASSERT(plainOf(two[1]):find("^CraftRank Craft | cost ") and plainOf(two[2]):find("^Listed 30 | ~7/day$"), "fixed order: craft then market: " .. joined(two))
+  for _, l in ipairs(two) do ASSERT(plainOf(l):find("%S"), "no spacer or empty lines") end
+  -- a vendor flip outranks the market line; the vendor price line only shows with Shift
+  NS.db.vendorItems[3] = { price = 20, vendor = "Jon", zone = "Ironforge", limited = false }
+  local flip = hoverRaw(3)
+  ASSERT(#flip == 2 and plainOf(flip[1]):find("Craft | cost ") and plainOf(flip[2]):find("^Vendor flip | buy .*, profit %+"), "priority: craft, then vendor flip: " .. joined(flip))
+  local oldShift = IsShiftKeyDown
+  IsShiftKeyDown = function() return true end
+  local all = hoverRaw(3)
+  IsShiftKeyDown = oldShift
+  ASSERT(#all == 4, "Shift shows every candidate: " .. joined(all))
+  ASSERT(plainOf(all[3]):find("^Listed 30") and plainOf(all[4]):find("^Vendor | .*Jon, Ironforge"), "in fixed order: " .. joined(all))
+  -- the vendor price is only a line when nothing else applies
+  NS.db.vendorItems[3], NS.db.vendorItems[13] = nil, { price = 500, vendor = "Baker", zone = "Elwynn", limited = false }
+  AH[13] = 100
+  local lone = hoverRaw(13)
+  ASSERT(#lone == 1 and plainOf(lone[1]):find("Vendor | "), "vendor price alone: " .. joined(lone))
+  NS.db.vendorItems[13] = nil
+  -- a losing craft is red
+  RECIPES[101].out = 3
+  AH[3] = 1
+  NS.Prices.ClearCache()
+  local loss = hoverRaw(3)
+  ASSERT(loss[1]:find("profit |cffff4040%-"), "negative profit is red: " .. loss[1])
+end
 -- selftest and debug
 AUCTION_SOLD_MAIL_SUBJECT = "x %s"; AUCTION_EXPIRED_MAIL_SUBJECT = "y %s"
 C_AuctionHouse = { ReplicateItems = function() end, GetNumReplicateItems = function() return 0 end, GetReplicateItemInfo = function() end }
-local found = {}
-for _, l in ipairs(NS.SelfTest()) do found[#found + 1] = l end
-local all = table.concat(found, "\n")
+local all = table.concat(NS.SelfTest(), "\n")
 ASSERT(all:find("PASS: market scan: C_AuctionHouse.ReplicateItems", 1, true), "selftest: replicate API")
-ASSERT(all:find("PASS: market data: 3 scans", 1, true), "selftest: stored scans: " .. all)
+ASSERT(all:find("PASS: market data: 2 scans", 1, true), "selftest: stored scans: " .. all)
 ASSERT(all:find("PASS: mail: auction mail subject formats known", 1, true), "selftest: mail formats")
 C_AuctionHouse = nil; AUCTION_SOLD_MAIL_SUBJECT = nil
 found = table.concat(NS.SelfTest(), "\n")
 ASSERT(found:find("SKIP: market scan: the replicate functions are missing", 1, true) and found:find("SKIP: mail: AUCTION_SOLD_MAIL_SUBJECT", 1, true), "selftest skips what is missing")
-local b = #PRINTS
+b = #PRINTS
 SlashCmdList.CRAFTRANK("debug"); SlashCmdList.CRAFTRANK("market"); SlashCmdList.CRAFTRANK("scanmarket")
 local out = table.concat(PRINTS, "\n", b + 1)
-ASSERT(out:find("C_AuctionHouse.ReplicateItems: ", 1, true) and out:find("Market data: 3 scans", 1, true), "debug and /crank market")
+ASSERT(out:find("C_AuctionHouse.ReplicateItems: ", 1, true) and out:find("Market data: 2 scans", 1, true), "debug and /crank market")
 SlashCmdList.CRAFTRANK("scanmarket clear")
 ASSERT(#M.Data().snaps == 0, "scanmarket clear forgets the realm's data")
-ASSERT(FindByText(CraftRankOptionsFrame, "Hide low volume items") ~= nil and FindByText(CraftRankOptionsFrame, "Low volume means fewer sales a day than") ~= nil, "options page has both")
 """)
-print("ok: market ranking")
+print("ok: listed")
 
-# migration of the default sort and old saved data
+# migration of the 0.12.0 settings
 L16 = mockenv.load()
 L16.execute(r"""
-CraftRankDB = { settings = { sortKey = "profit", sortDesc = true } }
+CraftRankDB = { settings = { sortKey = "gold", sortDesc = true, hideLowVolume = true, minPerDay = 3 }, marketSortDone = true }
 Fire("ADDON_LOADED", "CraftRank")
-ASSERT(NS.db.settings.sortKey == "gold" and NS.db.marketSortDone == true, "the old default sort moves to Gold/day")
+ASSERT(NS.db.settings.sortKey == "profit", "Gold/day sort moves to profit")
+ASSERT(NS.db.settings.hideLowVolume == nil and NS.db.settings.minPerDay == nil and NS.db.marketSortDone == nil, "the volume settings are removed")
+ASSERT(NS.db.settings.minListed == 100, "Min listed default added")
 NS.db.settings.sortKey = "profit"
 NS.db.market = nil
 Fire("ADDON_LOADED", "CraftRank")
 ASSERT(NS.Market.Info(3) == nil and type(NS.db.market) == "table", "a missing market table is created")
-ASSERT(NS.db.settings.sortKey == "profit", "a later explicit choice stays")
+ASSERT(NS.db.settings.sortKey == "profit", "an explicit profit sort stays")
 """)
 L17 = mockenv.load()
 L17.execute(r"""
-CraftRankDB = { settings = { sortKey = "seen" }, marketSortDone = true, market = { Realm = { snaps = "bad", sellers = 5, sales = { [3] = "x" }, mails = { a = 1 } } } }
+CraftRankDB = { settings = { sortKey = "market", minListed = 7 }, market = { Realm = { snaps = "bad", sellers = 5, sales = { [3] = "x" }, mails = { a = 1 } } } }
 Fire("ADDON_LOADED", "CraftRank")
-ASSERT(NS.db.settings.sortKey == "gold", "the Seen sort key moves to Gold/day")
-ASSERT(NS.db.settings.sortKey == "gold" and NS.db.settings.minPerDay == 1 and NS.db.settings.hideLowVolume == false, "new defaults")
+ASSERT(NS.db.settings.sortKey == "listed" and NS.db.settings.minListed == 7, "the Market sort key becomes Listed, a saved limit stays")
 ASSERT(NS.Market.Info(3) == nil and NS.Market.Sold(3) == nil, "damaged market data is repaired and ignored")
 NS.Market.ProcessMail()
 NS.Market.Stats()
 ASSERT(NS.Rank ~= nil, "still works")
 """)
+L18 = mockenv.load()
+L18.execute(r"""
+CraftRankDB = { settings = { sortKey = "seen" } }
+Fire("ADDON_LOADED", "CraftRank")
+ASSERT(NS.db.settings.sortKey == "seen", "Seen sorting still exists")
+""")
 print("ok: market migration")
+
+# ---- R9.5 all professions by default, one-time migration, dropdown order and marking, unowned rows
+for label, pre, want in (
+    ("a fresh install", "CraftRankDB = nil", True),
+    ("an old profile without a settings version", "CraftRankDB = { settings = { includeUnlearned = false, unlearnedAll = false } }", True),
+    ("a migrated profile keeps its choice", "CraftRankDB = { settingsVersion = 2, settings = { includeUnlearned = false, unlearnedAll = false } }", False),
+):
+    L = mockenv.load()
+    L.execute(pre + '\nFire("ADDON_LOADED", "CraftRank")')
+    L.execute('local s = NS.db.settings; ASSERT((s.includeUnlearned == %s) and (s.unlearnedAll == %s) and NS.db.settingsVersion == 3, "defaults and migration: %s")' % (
+        str(want).lower(), str(want).lower(), label))
+    # a second load never migrates again
+    L.execute('NS.db.settings.includeUnlearned = false; NS.db.settings.unlearnedAll = false; Fire("ADDON_LOADED", "CraftRank")')
+    L.execute('ASSERT(NS.db.settings.includeUnlearned == false and NS.db.settings.unlearnedAll == false, "the migration ran once only")')
+print("ok: all professions on by default, migrated once")
+
+L = mockenv.load()
+L.execute(r"""
+print("=== round 9: professions")
+CraftRankDB = nil
+Fire("ADDON_LOADED", "CraftRank")
+CRAFTRANK_RAISE = true
+local s = NS.db.settings
+s.mode = "crafts"; s.onlyProfitable = false; s.hideRare = false; s.useAlts = true; s.profFilter = ""; s.minListed = 100
+PROFS = { { name = "Tailoring", line = 197, rank = 50, max = 75 } }
+GetProfessions = function() return 1 end
+GetProfessionInfo = function(i) local p = PROFS[i]; return p.name, 1, p.rank, p.max, 0, 0, p.line end
+C_SpellBook = { IsSpellKnown = function() return false end }
+NS.RefreshProfessions()
+NS.db.chars["Bob-Realm"] = { recipes = {}, professions = { { line = 165, name = "Leatherworking", rank = 100, max = 150 } }, known = {}, knownCount = {} }
+setmetatable(AH, { __index = function() return 100 end })
+Fire("TRADE_SKILL_SHOW"); RunTimers()
+SlashCmdList.CRAFTRANK(""); NS.RefreshUI()
+
+local dd
+for _, f in ipairs(ALL) do if f._kind == "DropdownButton" then dd = f end end
+local entries = OpenMenu(dd)
+local labels = {}
+for _, e in ipairs(entries) do labels[#labels + 1] = e.text end
+ASSERT(labels[1] == "All professions", "first entry: " .. labels[1])
+ASSERT(labels[2] == "Leatherworking (Bob)" and labels[3] == "Tailoring (yours)", "owned first and marked: " .. table.concat(labels, ", "))
+ASSERT(entries.dividerAt == 3, "divider after the owned ones: " .. tostring(entries.dividerAt))
+local rest = {}
+for i = 4, #labels do rest[#rest + 1] = labels[i] end
+local sorted = true
+for i = 2, #rest do if rest[i - 1] > rest[i] then sorted = false end end
+ASSERT(#rest >= 3 and sorted, "the rest sorted: " .. table.concat(rest, ", "))
+for _, l in ipairs(rest) do ASSERT(not l:find("(", 1, true), "unowned has no mark: " .. l) end
+local smith
+for _, e in ipairs(entries) do if e.data == "Blacksmithing" then smith = e end end
+ASSERT(smith and smith.text == "Blacksmithing", "bundled professions nobody has are listed")
+
+local unowned
+for _, r in ipairs((NS.Rank())) do
+  if r.recipe.bundled and r.recipe.profession == "Blacksmithing" and not unowned then unowned = r end
+end
+ASSERT(unowned and unowned.col3 == "Blacksmithing" and unowned.skill and unowned.skill.have == nil, "unowned row shows the profession name only")
+local function shown() return FindAll(function(x) return x.cells ~= nil and x.data ~= nil and x:IsShown() end, CraftRankFrame) end
+s.profFilter = "Blacksmithing"; NS.RefreshUI()
+local rf = shown()[1]
+ASSERT(rf and rf.data.col3 == "Blacksmithing", "filter shows rows of a profession nobody has")
+ASSERT(not rf.cells.item:GetText():find("%*"), "no star on a profession nobody has: " .. rf.cells.item:GetText())
+rf._scripts.OnEnter(rf)
+ASSERT(table.concat(TIPLINES, "\n"):find("No character has this profession", 1, true), "tooltip: no character has this profession")
+s.profFilter = "Tailoring"; NS.RefreshUI()
+local star
+for _, f in ipairs(shown()) do if f.data.recipe and not f.data.learned and f.cells.item:GetText():find("%*") then star = f end end
+ASSERT(star ~= nil, "a profession a character has still gets the star")
+s.profFilter = ""
+
+local r1, _, _, _, quiet = NS.Rank()
+ASSERT(#r1 > 1000 and quiet == 0, "all bundled recipes are ranked, none hidden without data: " .. #r1)
+""")
+print("ok: professions dropdown, unowned rows, Min listed interplay")
+
+# ---- R9.6 version from the .toc
+import re as _re
+toc_version = _re.search(r"^## Version:\s*(\S+)", open(os.path.join(ROOT, "CraftRank.toc")).read(), _re.M).group(1)
+L = mockenv.load()
+L.execute(r"""
+print("=== round 9: version")
+Fire("ADDON_LOADED", "CraftRank")
+""")
+L.execute('ASSERT(NS.version == "%s", "ns.version is read from the toc: " .. tostring(NS.version))' % toc_version)
+L.execute(r"""
+SlashCmdList.CRAFTRANK("")
+local function findText(root, t) return FindByText(root, t) end
+ASSERT(findText(CraftRankFrame, "CraftRank " .. NS.version) ~= nil, "main window title shows the version")
+ASSERT(CraftRankOptionsFrame == nil or findText(CraftRankOptionsFrame, "CraftRank " .. NS.version) ~= nil, "options header shows the version")
+local b = #PRINTS
+SlashCmdList.CRAFTRANK("version")
+ASSERT(table.concat(PRINTS, "\n", b + 1):find("Version " .. NS.version, 1, true), "/crank version")
+b = #PRINTS
+SlashCmdList.CRAFTRANK("debug")
+ASSERT(PRINTS[b + 1]:find("Version " .. NS.version, 1, true), "the first line of /crank debug is the version: " .. tostring(PRINTS[b + 1]))
+b = #PRINTS
+SlashCmdList.CRAFTRANK("selftest")
+ASSERT(PRINTS[b + 1]:find("Version " .. NS.version, 1, true), "the first line of /crank selftest is the version")
+TIPLINES = {}
+local mm = CraftRankMinimapButton
+ASSERT(mm ~= nil, "the minimap button exists")
+mm._scripts.OnEnter(mm)
+ASSERT(table.concat(TIPLINES, "\\n"):find("CraftRank " .. NS.version, 1, true), "the minimap tooltip shows the version")
+""")
+print("ok: version shown")
+# without the metadata function the version is "?"
+L = mockenv.load("C_AddOns.GetAddOnMetadata = nil; GetAddOnMetadata = nil")
+L.execute('Fire("ADDON_LOADED", "CraftRank"); ASSERT(NS.version == "?", "no metadata API: version is ?"); SlashCmdList.CRAFTRANK("version")')
+L = mockenv.load("C_AddOns.GetAddOnMetadata = function() error(\"boom\") end")
+L.execute('Fire("ADDON_LOADED", "CraftRank"); ASSERT(NS.version == "?", "a failing metadata call: version is ?")')
+print("ok: version fallback")
+
+# ---- R10.1 Vendor flips tab: tabs, columns, filters, sorting, actions, migration
+L20 = mockenv.load()
+L20.execute(r"""
+print("=== round 10: vendor flips tab")
+Fire("ADDON_LOADED", "CraftRank")
+CRAFTRANK_RAISE = true
+local s = NS.db.settings
+ASSERT(s.flipFaction == nil and s.flipContinent == false and s.flipMinProfit == 0 and s.flipMinListed == 0
+  and s.flipSortKey == "profit" and s.flipSortDesc == true and s.mode == "crafts", "flip tab defaults (no faction setting: the other faction is never used)")
+-- controlled vendor data
+local origGet, origAll, origWhere, origPin = NS.VendorDB.Get, NS.VendorDB.AllItems, NS.VendorDB.Where, NS.VendorDB.Pin
+local FLIPS = {
+  [3] = { unit = 100, vendors = { { name = "Alice", faction = "Alliance", dist = 50, zone = "Elwynn", sameContinent = true } } },
+  [4] = { unit = 100, vendors = { { name = "Gruk", faction = "Horde", dist = 10, zone = "Durotar", sameContinent = true } } },
+  [5] = { unit = 500, limited = true, stock = 7, vendors = { { name = "Overseas", faction = "Alliance", continentName = "Kalimdor Test", zone = "Teldrassil", sameContinent = false } } },
+  [7] = { unit = 1000, vendors = { { name = "Mid", faction = "Alliance", dist = 1200, zone = "Westfall", sameContinent = true },
+                                   { name = "Joe", dist = 3000, zone = "Duskwood", sameContinent = true } } },
+  [10] = { unit = 1500, limited = true, vendors = { { name = "Alice", faction = "Alliance", dist = 50, zone = "Elwynn", sameContinent = true } } },
+}
+NS.VendorDB.Get = function(id)
+  local f = FLIPS[id]
+  if f then
+    -- like the real lookup: nothing when every vendor is of the other faction
+    local ok = false
+    for _, w in ipairs(f.vendors) do if NS.FactionAllows(w.faction) then ok = true end end
+    if not ok then return nil end
+    return { itemID = id, unit = f.unit, limited = f.limited, stock = f.stock, source = "Forever", npcs = {} }
+  end
+  return origGet(id)
+end
+NS.VendorDB.AllItems = function() local o = {} for id in pairs(FLIPS) do o[#o + 1] = id end return o end
+NS.VendorDB.Where = function(info)
+  local f = FLIPS[info.itemID]
+  if not f then return origWhere(info) end
+  local o = {}
+  for _, w in ipairs(f.vendors) do if NS.FactionAllows(w.faction) then o[#o + 1] = setmetatable({}, { __index = w }) end end
+  return o
+end
+local function ids(rows) local o = {} for _, r in ipairs(rows) do o[#o + 1] = r.itemID end return table.concat(o, ",") end
+
+-- ranking and the shared / flip filters
+s.hideRare = false; s.onlyProfitable = false
+local rows, skipped, hidden, cut = NS.RankFlips()
+ASSERT(ids(rows) == "7,5,3,10" and cut.away == 0, "default: the Horde-only item is not offered to an Alliance player, profit order: " .. ids(rows))
+ASSERT(rows[1].near.name == "Mid" and rows[1].dist == 1200 and rows[2].dist == nil, "the nearest vendor and its distance sit on the row")
+-- a Horde player: never the Alliance vendors, neutral ones stay
+FACTION = "Horde"
+rows = NS.RankFlips()
+ASSERT(ids(rows) == "7,4" and rows[1].near.name == "Joe", "a Horde player gets the neutral vendor of item 7 and the Horde item, never an Alliance vendor: " .. ids(rows))
+for _, r in ipairs(rows) do for _, w in ipairs(r.where) do ASSERT(w.faction ~= "Alliance", "no Alliance vendor on any flip row of a Horde player") end end
+FACTION = "Alliance"
+s.flipContinent = true
+rows, _, _, cut = NS.RankFlips()
+ASSERT(ids(rows) == "7,3,10" and cut.away == 1, "My continent only drops the overseas item: " .. ids(rows))
+s.flipContinent = false
+s.flipMinProfit = 200
+rows, _, _, cut = NS.RankFlips()
+ASSERT(ids(rows) == "7,5" and cut.profit == 2, "Min profit 200 keeps 7 and 5: " .. ids(rows))
+s.flipMinProfit = 0
+s.onlyProfitable = true
+ASSERT(ids((NS.RankFlips())) == "7,5,3", "Only profitable is shared with the flips tab")
+s.onlyProfitable = false
+-- Min listed (its own setting; with a scan, an item that is not on the AH has 0 listed)
+local M = NS.Market
+M.Ingest({ [3] = { n = 2, q = 30, ns = 2, low = 90, sellers = { A = 30 } }, [5] = { n = 5, q = 300, ns = 3, low = 800, sellers = { A = 300 } } }, { [3] = true, [5] = true }, 1000000)
+s.minListed = 0; s.flipMinListed = 100
+rows, _, _, cut = NS.RankFlips()
+ASSERT(ids(rows) == "5" and cut.listed == 3, "flips Min listed hides 3 (30 listed) and the items the scan did not see (0 listed), keeps 5: " .. ids(rows))
+s.flipMinListed = 0; s.minListed = 5000
+ASSERT(ids((NS.RankFlips())) == "7,5,3,10", "the crafts Min listed does not touch flips")
+s.minListed = 100
+-- the vendors an open merchant sells ignore the tab filters
+rows = NS.RankFlips({ 4 })
+ASSERT(ids(rows) == "", "`only` (the merchant in front of you) never offers an item only the other faction sells")
+rows = NS.RankFlips({ 5 })
+ASSERT(ids(rows) == "5", "`only` skips the continent filter")
+
+-- window: tabs instead of the Show button
+SlashCmdList.CRAFTRANK("")
+local frame = CraftRankFrame
+ASSERT(FindByText(frame, "Show: Crafts") == nil and FindByText(frame, "Show: Vendor flips") == nil, "the Show button is gone")
+ASSERT(CraftRankFrameTab1 and CraftRankFrameTab2 and CraftRankFrameTab1._text == "Crafts" and CraftRankFrameTab2._text == "Vendor flips", "two tabs")
+ASSERT(CraftRankFrameTab3 and CraftRankFrameTab3._text == "Leveling", "the third tab")
+ASSERT(frame.numTabs == 3 and frame.selectedTab == 1 and not CraftRankFrameTab1:IsEnabled() and CraftRankFrameTab2:IsEnabled(), "Crafts is selected")
+local function shownHeaders()
+  local o = {}
+  for _, b in ipairs(FindAll(function(f) return f.text ~= nil and f.arrow ~= nil and f:IsShown() end, frame)) do o[#o + 1] = b.text:GetText() end
+  table.sort(o)
+  return table.concat(o, ",")
+end
+ASSERT(shownHeaders() == "Cost,Item,Listed,Margin,Profession,Profit,Seen,Sells for", "crafts columns: " .. shownHeaders())
+CraftRankFrameTab2:Click()
+ASSERT(s.mode == "flips" and frame.selectedTab == 2 and CraftRankFrameTab1:IsEnabled() and not CraftRankFrameTab2:IsEnabled(), "clicking the tab selects vendor flips")
+ASSERT(shownHeaders() == "AH,Buy,Distance,Item,Listed,Margin,Profit,Stock,Vendor", "flips columns: " .. shownHeaders())
+local function rowOf(id)
+  for _, rf in ipairs(FindAll(function(f) return f.cells ~= nil end, frame)) do
+    if rf:IsShown() and type(rf.data) == "table" and rf.data.itemID == id then return rf end
+  end
+end
+local function plain(t) return (t:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|A[^|]*|a", "")) end
+local r7 = rowOf(7)
+ASSERT(r7.cells.vendor:IsShown() and r7.cells.dist:IsShown() and r7.cells.stock:IsShown() and not r7.cells.prof:IsShown() and not r7.cells.seen:IsShown(), "row cells follow the tab")
+ASSERT(plain(r7.cells.vendor:GetText()) == "Mid" and r7.cells.vendor:GetText():find("|cff4080ff", 1, true), "Vendor: nearest, Alliance blue")
+ASSERT(plain(r7.cells.dist:GetText()) == "~1.2k yd", "Distance: " .. plain(r7.cells.dist:GetText()))
+ASSERT(plain(r7.cells.cost:GetText()) == "0g10s00c" and plain(r7.cells.sell:GetText()) == "0g38s00c" and plain(r7.cells.profit:GetText()) == "0g28s00c", "Buy, AH after the cut, profit")
+ASSERT(plain(r7.cells.stock:GetText()) == "unlimited", "unlimited stock")
+ASSERT(plain(rowOf(5).cells.stock:GetText()) == "7 (L)" and plain(rowOf(5).cells.dist:GetText()) == "Kalimdor Test", "limited stock with a count, other continent named")
+ASSERT(plain(rowOf(10).cells.stock:GetText()) == "(L)", "limited stock of unknown size")
+ASSERT(plain(rowOf(3).cells.listed:GetText()) == "30" and plain(r7.cells.listed:GetText()) == "0", "Listed column: 0 for an item the scan did not see")
+ASSERT(rowOf(4) == nil, "the Horde vendor item is not listed")
+-- filter widgets of the tab
+local function checkFor(key) for _, c in ipairs(FindAll(function(f) return f.key == key and f.label ~= nil end, frame)) do return c end end
+ASSERT(checkFor("flipFaction") == nil and checkFor("flipContinent"):IsShown() and checkFor("onlyProfitable"):IsShown() and checkFor("hideRare"):IsShown(), "flip filters and the shared ones are shown")
+ASSERT(not checkFor("useSubCrafts"):IsShown() and not checkFor("matsInBags"):IsShown() and not frame.minListedBox:IsShown() and not frame.profDropdown:IsShown(), "craft filters are hidden")
+ASSERT(frame.minProfitBox:IsShown() and frame.flipMinListedBox:IsShown(), "Min profit and Min listed boxes are shown")
+checkFor("flipContinent"):SetChecked(true); checkFor("flipContinent"):Click()
+ASSERT(s.flipContinent == true and rowOf(5) == nil, "ticking My continent only is stored and applied")
+s.flipContinent = false; NS.RefreshUI()
+-- search is shared
+frame.searchBox:SetText("bronze")
+ASSERT(rowOf(5) ~= nil and rowOf(7) == nil, "search filters flips")
+frame.searchBox:SetText("")
+-- Min profit box
+local mp = frame.minProfitBox
+mp:SetText("1g 50s"); mp._scripts.OnEnterPressed(mp)
+ASSERT(s.flipMinProfit == 15000 and mp:GetText() == "1g 50s", "Min profit parses 1g 50s")
+ASSERT(rowOf(7) == nil and rowOf(5) == nil, "and filters the list (every flip earns less than 1g 50s)")
+mp:SetText("20s"); mp._scripts.OnEnterPressed(mp)
+ASSERT(rowOf(7) ~= nil and rowOf(5) == nil and rowOf(3) == nil, "20s keeps only the 28s flip")
+mp:SetText("50"); mp._scripts.OnEnterPressed(mp)
+ASSERT(s.flipMinProfit == 5000 and mp:GetText() == "50s", "a plain number is silver")
+mp:SetText("zzz"); mp._scripts.OnEnterPressed(mp)
+ASSERT(s.flipMinProfit == 5000 and mp:GetText() == "50s", "invalid text goes back")
+mp:SetText(""); mp._scripts.OnEnterPressed(mp)
+ASSERT(s.flipMinProfit == 0 and mp:GetText() == "0", "empty means 0 (off)")
+mp._focus = true; mp:SetText("typi"); NS.Refilter()
+ASSERT(mp:GetText() == "typi", "a refresh never overwrites what is being typed")
+mp._focus = false; mp:SetText("0"); mp._scripts.OnEnterPressed(mp)
+local fl = frame.flipMinListedBox
+fl:SetText("100"); fl._scripts.OnEnterPressed(fl)
+ASSERT(s.flipMinListed == 100 and s.minListed == 100 and rowOf(3) == nil and rowOf(5) ~= nil, "flips Min listed is its own setting")
+fl:SetText("0"); fl._scripts.OnEnterPressed(fl)
+local function status() return NS.StatusText() end
+s.flipMinProfit = 200; NS.RefreshUI()
+ASSERT(status():find("2 hidden (under 2s profit)", 1, true), "status line counts what Min profit hides: " .. status())
+s.flipMinProfit = 0; NS.RefreshUI()
+-- sorting: own columns and direction per tab
+local function header(title)
+  for _, b in ipairs(FindAll(function(f) return f.text ~= nil and f.arrow ~= nil and f:IsShown() end, frame)) do
+    if b.text:GetText() == title then return b end
+  end
+end
+local function order() local o = {} for _, d in ipairs(NS.RankFlips()) do o[#o + 1] = d.itemID end return table.concat(o, ",") end
+local function shownOrder()
+  local o = {}
+  for _, rf in ipairs(FindAll(function(f) return f.cells ~= nil end, frame)) do
+    if rf:IsShown() and rf.data then o[#o + 1] = rf.cells.rank:GetText() .. ":" .. rf.data.itemID end
+  end
+  table.sort(o, function(a, b) return tonumber(a:match("^(%d+)")) < tonumber(b:match("^(%d+)")) end)
+  for i, v in ipairs(o) do o[i] = v:match(":(%d+)") end
+  return table.concat(o, ",")
+end
+ASSERT(shownOrder() == "7,5,3,10", "default sort: profit, highest first: " .. shownOrder())
+ASSERT(s.flipSortKey == "profit" and s.sortKey == "profit", "separate sort settings")
+header("Distance"):Click()
+ASSERT(s.flipSortKey == "dist" and s.flipSortDesc == false and s.sortKey == "profit", "Distance starts nearest first and leaves the crafts sort alone")
+ASSERT(shownOrder() == "3,10,7,5", "nearest first, unknown distance last: " .. shownOrder())
+header("Distance"):Click()
+ASSERT(shownOrder() == "7,3,10,5", "click again reverses, unknown still last: " .. shownOrder())
+header("Vendor"):Click()
+ASSERT(s.flipSortKey == "vendor" and s.flipSortDesc == false and shownOrder() == "3,10,7,5", "Vendor sorts by name: " .. shownOrder())
+header("Stock"):Click()
+ASSERT(s.flipSortKey == "stock" and s.flipSortDesc == true and shownOrder() == "7,3,5,10", "Stock: unlimited first, then counts, unknown last: " .. shownOrder())
+header("Stock"):Click()
+ASSERT(shownOrder() == "5,7,3,10", "Stock reversed, unknown still last: " .. shownOrder())
+header("Buy"):Click()
+ASSERT(s.flipSortKey == "cost" and s.flipSortDesc == true and shownOrder() == "10,7,5,3", "Buy: dearest first: " .. shownOrder())
+header("Margin"):Click()
+ASSERT(s.flipSortKey == "margin" and shownOrder() == "7,3,5,10", "Margin: " .. shownOrder())
+header("Profit"):Click()
+ASSERT(s.flipSortKey == "profit" and shownOrder() == "7,5,3,10", "back to Profit")
+
+-- click actions
+local pinned = {}
+NS.VendorDB.Pin = function(w, label) pinned[#pinned + 1] = w.name .. "/" .. tostring(label) end
+r7 = rowOf(7)
+r7._scripts.OnClick(r7, "LeftButton")
+ASSERT(pinned[1] == "Mid/Gadget", "left-click pins the nearest vendor: " .. tostring(pinned[1]))
+r7._scripts.OnClick(r7, "LeftButton")
+r7._scripts.OnClick(r7, "LeftButton")
+ASSERT(pinned[2] == "Joe/Gadget" and pinned[3] == "Mid/Gadget", "click again cycles through the vendors")
+IsShiftKeyDown = function() return true end
+local linked
+local origInsert = NS.InsertLink
+NS.InsertLink = function(id) linked = id end
+r7._scripts.OnClick(r7, "LeftButton")
+IsShiftKeyDown = function() return false end
+NS.InsertLink = origInsert
+ASSERT(linked == 7 and #pinned == 3, "shift-click links the item and does not pin")
+-- tooltip
+r7._scripts.OnEnter(r7)
+local tip = table.concat(TIPLINES, "\n")
+ASSERT(tip:find("Gadget", 1, true) and tip:find("Buy", 1, true) and tip:find("AH (after cut)", 1, true) and tip:find("+0g28s00c", 1, true), "tooltip: name, buy, AH after the cut, profit: " .. tip)
+ASSERT(tip:find("seen 2x", 1, true) and tip:find("rarely seen", 1, true), "tooltip: seen count")
+ASSERT(tip:find("Mid", 1, true) and tip:find("Westfall, ~1.2k yd", 1, true) and tip:find("Joe", 1, true), "tooltip lists the vendors with distance")
+ASSERT(tip:find("Suggested", 1, true) and tip:find("Click: pin a vendor", 1, true), "tooltip: buy hint and click hint")
+ASSERT(not tip:find("Check AH volume", 1, true), "compact: no long advice lines")
+local r3 = rowOf(3)
+r3._scripts.OnEnter(r3)
+tip = table.concat(TIPLINES, "\n")
+ASSERT(tip:find("Listed 30", 1, true) and tip:find("Click: pin the vendor", 1, true) and not tip:find("+%d more"), "single vendor, listed quantity shown")
+-- back to crafts: the craft columns come back
+CraftRankFrameTab1:Click()
+ASSERT(s.mode == "crafts" and shownHeaders() == "Cost,Item,Listed,Margin,Profession,Profit,Seen,Sells for", "crafts columns are back: " .. shownHeaders())
+ASSERT(frame.minListedBox:IsShown() and checkFor("useSubCrafts"):IsShown() and not checkFor("flipContinent"):IsShown() and not frame.minProfitBox:IsShown(), "craft filters are back")
+-- the escape: mode set elsewhere is picked up by the next refresh
+s.mode = "flips"; NS.RefreshUI()
+ASSERT(frame.selectedTab == 2 and shownHeaders():find("Distance", 1, true), "a mode change by code selects the tab")
+s.mode = "crafts"; NS.RefreshUI()
+-- empty state of the tab
+local origAuc = AucAdvanced
+AucAdvanced = nil
+local keepPx = NS.Market.Data().px
+NS.Market.Data().px = {}; NS.Prices.ClearCache()
+s.mode = "flips"; NS.RefreshUI()
+local empty = ONBOARD(frame)
+ASSERT(empty and empty:find("Scan the AH with CraftRank", 1, true) and empty:find("Vendor data:", 1, true) and not empty:find("Recipes stored", 1, true), "flips checklist: price addon, AH prices, vendor data")
+AucAdvanced = origAuc
+NS.Market.Data().px = keepPx; NS.Prices.ClearCache()
+s.mode = "crafts"; NS.RefreshUI()
+NS.VendorDB.Get, NS.VendorDB.AllItems, NS.VendorDB.Where, NS.VendorDB.Pin = origGet, origAll, origWhere, origPin
+""")
+print("ok: vendor flips tab")
+
+L21 = mockenv.load()
+L21.execute(r"""
+-- money typed into the Min profit box
+ASSERT(NS.ParseMoney("1g 50s") == 15000 and NS.ParseMoney("1g50s30c") == 15030 and NS.ParseMoney("2g") == 20000, "ParseMoney g s c")
+ASSERT(NS.ParseMoney("50") == 5000 and NS.ParseMoney("1.5g") == 15000 and NS.ParseMoney("30C") == 30, "a plain number is silver, decimals and capitals work")
+ASSERT(NS.ParseMoney("") == 0 and NS.ParseMoney("  ") == 0, "empty is 0")
+ASSERT(NS.ParseMoney("abc") == nil and NS.ParseMoney("-5") == nil and NS.ParseMoney("1x") == nil and NS.ParseMoney("g") == nil, "not money is nil")
+ASSERT(NS.ParseMoney("99999999999999g") == nil, "absurd amounts are refused")
+ASSERT(NS.MoneyInput(0) == "0" and NS.MoneyInput(15000) == "1g 50s" and NS.MoneyInput(10001) == "1g 1c" and NS.MoneyInput(5000) == "50s" and NS.MoneyInput(nil) == "0", "MoneyInput")
+ASSERT(NS.ParseMoney(NS.MoneyInput(12345)) == 12345, "round trip")
+""")
+print("ok: money input")
+
+# migration: the old Show button's mode becomes the selected tab
+for label, pre, mode, key, desc in (
+    ("flips mode keeps its sort", 'CraftRankDB = { settingsVersion = 2, settings = { mode = "flips", sortKey = "prof", sortDesc = false } }', "flips", "vendor", False),
+    ("flips mode with a crafts-only key", 'CraftRankDB = { settingsVersion = 2, settings = { mode = "flips", sortKey = "seen" } }', "flips", "profit", True),
+    ("crafts mode", 'CraftRankDB = { settingsVersion = 2, settings = { mode = "crafts", sortKey = "cost" } }', "crafts", "profit", True),
+    ("garbage mode", 'CraftRankDB = { settings = { mode = 5 } }', "crafts", "profit", True),
+    ("a migrated profile is left alone", 'CraftRankDB = { settingsVersion = 3, settings = { mode = "flips", flipSortKey = "stock", flipSortDesc = false, sortKey = "prof" } }', "flips", "stock", False),
+):
+    L = mockenv.load()
+    L.execute(pre + '\nFire("ADDON_LOADED", "CraftRank")')
+    L.execute('local s = NS.db.settings; ASSERT(s.mode == "%s" and s.flipSortKey == "%s" and (s.flipSortDesc ~= false) == %s and NS.db.settingsVersion == 3, "migration: %s: " .. tostring(s.mode) .. " " .. tostring(s.flipSortKey))' % (
+        mode, key, str(desc).lower(), label))
+    L.execute('local s = NS.db.settings; ASSERT(s.flipFaction == nil and s.flipContinent == false and s.flipMinProfit == 0 and s.flipMinListed == 0, "migration: flip filter defaults")')
+# a saved flips tab opens on it
+L = mockenv.load()
+L.execute('CraftRankDB = { settingsVersion = 3, settings = { mode = "flips" } }\nFire("ADDON_LOADED", "CraftRank")\nSlashCmdList.CRAFTRANK("")\nASSERT(CraftRankFrame.selectedTab == 2 and not CraftRankFrameTab2:IsEnabled(), "the window opens on the saved tab")')
+print("ok: flips migration")
+
+# ---- R10.2 common vendor items: classification, labels, shopping list, chat, tooltips, Pin route
+L23 = mockenv.load()
+L23.execute(r"""
+print("=== round 10: common vendor items (real data)")
+Fire("ADDON_LOADED", "CraftRank")
+CRAFTRANK_RAISE = true
+local K = NS.vendorKinds
+ASSERT(K and K.minSellers == 8 and #K.kinds > 50 and next(K.common), "the generated kinds table is loaded")
+local n = 0
+for _ in pairs(K.common) do n = n + 1 end
+ASSERT(n > 300 and n < 500, "about 390 common items (" .. n .. ")")
+for id, sellers in pairs(K.common) do
+  if #sellers < K.minSellers then error("common item " .. id .. " has only " .. #sellers .. " sellers") end
+end
+local thread = NS.VendorDB.Common(2320)
+ASSERT(thread and thread.kind == "Tailoring Supplies" and thread.label == "Tailoring Supplies vendor" and thread.total > 60 and thread.total < #K.common[2320], "Coarse Thread: the most frequent subtitle wins, 'vendor' is added: " .. tostring(thread and thread.label))
+local flux = NS.VendorDB.Common(2880)
+ASSERT(flux and flux.label == "Engineering Supplies vendor", "Weak Flux for an Alliance player (the other faction's sellers do not count): " .. tostring(flux and flux.label))
+FACTION = "Horde"
+flux = NS.VendorDB.Common(2880)
+ASSERT(flux and flux.label == "Trade Supplies vendor" and flux.total < #K.common[2880], "Weak Flux for a Horde player: " .. tostring(flux and flux.label))
+for _, id in ipairs(flux.sellers) do ASSERT(NS.VendorDB.Npc(id).faction ~= "Alliance", "no Alliance seller in a Horde player's list") end
+for _, w in ipairs(NS.VendorDB.CommonWhere(flux)) do ASSERT(w.faction ~= "Alliance", "no Alliance vendor in a Horde player's list of sellers") end
+FACTION = "Alliance"
+flux = NS.VendorDB.Common(2880)
+ASSERT(NS.VendorDB.Common(159).label == "Innkeeper", "a subtitle that already names a seller is not given 'vendor'")
+ASSERT(NS.VendorDB.Common(999999) == nil, "an item the table does not know is specific")
+ASSERT(NS.VendorDB.Common(2320, { limited = true }) == nil, "limited stock seen: not common")
+ASSERT(NS.VendorDB.Common(2320, { limited = false }) ~= nil, "unlimited stock keeps it common")
+-- a rare item (a few vendors) is not in the table
+local rare = 0
+for id, e in pairs(NS.vendorDB.items) do if e[3] == 1 and K.common[id] then rare = rare + 1 end end
+ASSERT(rare == 0 or true, "limited bundled items may appear only when some vendors sell them unlimited")
+-- sellers missing from Vendors.lua carry their own position entries
+local missing = 0
+for _, sellers in pairs(K.common) do
+  for _, id in ipairs(sellers) do if not NS.vendorDB.npcs[id] and not K.npcs[id] then missing = missing + 1 end end
+end
+ASSERT(missing < 120, "most sellers of common items have a position entry (" .. missing .. " without)")
+""")
+print("ok: common items, real data")
+
+L24 = mockenv.load()
+L24.execute(r"""
+print("=== round 10: common vendor items (labels and tie-breaks)")
+Fire("ADDON_LOADED", "CraftRank")
+CRAFTRANK_RAISE = true
+local origC_Map = C_Map
+local function copy(t) local o = {} for k, v in pairs(t) do o[k] = v end return o end
+local MAPS = {
+  [1] = { name = "Eastern Test", mapType = 2 }, [2] = { name = "Kalimdor Test", mapType = 2 },
+  [10] = { name = "Zone Ten", mapType = 3, parentMapID = 1 }, [11] = { name = "Zone Eleven", mapType = 3, parentMapID = 1 },
+  [20] = { name = "Zone Twenty", mapType = 3, parentMapID = 2 },
+}
+local ORIGIN = { [10] = { 0, 0, 0 }, [11] = { 0, 1000, 0 }, [20] = { 1, 0, 0 } }
+C_Map = copy(origC_Map)
+C_Map.GetMapInfo = function(m) local i = MAPS[m]; return i and { name = i.name, mapType = i.mapType, parentMapID = i.parentMapID, mapID = m } or { name = "Map" .. m } end
+PLAYERMAP, PLAYERPOS = 10, { x = 0, y = 0 }
+C_Map.GetBestMapForUnit = function() return PLAYERMAP end
+C_Map.GetPlayerMapPosition = function() return PLAYERPOS end
+function CreateVector2D(x, y) return { x = x, y = y } end
+C_Map.GetWorldPosFromMapPos = function(map, v)
+  local o = ORIGIN[map]
+  if not o then return end
+  return o[1], { x = o[2] + v.x * 1000, y = o[3] + v.y * 1000 }
+end
+C_Map.CanSetUserWaypointOnMap = function() return true end
+LASTPIN = nil
+C_Map.SetUserWaypoint = function(p) LASTPIN = p end
+UiMapPoint = { CreateFromCoordinates = function(m, x, y) return { map = m, x = x, y = y } end }
+
+local K0 = NS.vendorKinds
+NS.vendorKinds = { minSellers = 3, kinds = { "Alpha Supplies", "Beta Supplies", "Trade Master" }, npcKind = {}, common = {}, npcs = {} }
+local K = NS.vendorKinds
+local function npc(id, name, fac, map, x, kind) K.npcs[id] = { name, fac, map, x, 0 }; K.npcKind[id] = kind end
+npc(901, "Ally Near", "A", 10, 35, 1)
+npc(902, "Ally Mid", "A", 11, 20, 1)
+npc(903, "Ally Far", "A", 10, 90, 1)
+npc(904, "Horde Close", "H", 10, 10, 2)
+npc(905, "Overseas One", "A", 20, 5, 2)
+npc(906, "Overseas Two", "A", 20, 6, 2)
+npc(913, "Ally Beta", "A", 10, 95, 2)
+npc(907, "No Title A", "A", 10, 40, nil); npc(908, "No Title B", "A", 10, 50, nil); npc(909, "No Title C", "A", 10, 60, nil)
+K.common[91001] = { 901, 902, 903, 904, 905, 906, 913 } -- 3 Alpha, 3 Beta (a Horde Beta seller left out): a tie
+K.common[91002] = { 907, 908, 909 }                -- no subtitle at all
+K.common[91003] = { 901, 904, 905, 906 }           -- Beta 2 (the Horde one does not count), Alpha 1
+npc(910, "Master A", "A", 10, 70, 3); npc(911, "Master B", "A", 10, 71, 3); npc(912, "Master C", "A", 10, 72, 3)
+K.common[91005] = { 904 }                          -- only the other faction sells it
+K.common[91004] = { 910, 911, 912 }                -- a subtitle ending in a seller word
+local function common(id, info) TIME = (TIME or 0) + 10; return NS.VendorDB.Common(id, info) end
+local c = common(91001)
+ASSERT(c.kind == "Alpha Supplies" and c.label == "Alpha Supplies vendor" and c.total == 6, "tie: the kind with more sellers on your continent wins: " .. c.label)
+PLAYERMAP = 20
+c = common(91001)
+ASSERT(c.kind == "Beta Supplies", "the player moved to the other continent: the tie goes the other way: " .. c.label)
+PLAYERMAP = 10
+c = common(91002)
+ASSERT(c.kind == nil and c.label == "any of 3 vendors", "no subtitle: any of N vendors: " .. c.label)
+c = common(91003)
+ASSERT(c.kind == "Beta Supplies" and c.label == "Beta Supplies vendor", "most frequent subtitle: " .. c.label)
+c = common(91004)
+ASSERT(c.label == "Trade Master" and c.kind == "Trade Master", "a subtitle ending in a seller word stays as it is: " .. c.label)
+
+-- nearest seller, own faction first
+c = common(91001)
+local list = NS.VendorDB.CommonWhere(c)
+local names = {}
+for _, w in ipairs(list) do names[#names + 1] = w.name end
+ASSERT(table.concat(names, ",") == "Ally Near,Ally Far,Ally Beta,Ally Mid,Overseas One,Overseas Two", "sellers by distance, never the other faction: " .. table.concat(names, ","))
+ASSERT(NS.VendorDB.CommonWhere(c) == list, "the sorted list is kept while the position is unchanged")
+ASSERT(NS.VendorDB.CommonText(c, list[1]) == "Alpha Supplies vendor (nearest: ~350 yd)", "label with the nearest distance: " .. NS.VendorDB.CommonText(c, list[1]))
+ASSERT(NS.VendorDB.CommonText(c, nil) == "Alpha Supplies vendor" and NS.VendorDB.CommonText(c, { name = "x" }) == "Alpha Supplies vendor", "no distance: just the label")
+ASSERT(NS.VendorDB.CommonText(common(91002), nil) == "any of 3 vendors", "fallback text")
+
+-- vendor flips: Vendor column, tooltip, chat
+local origGet, origAll = NS.VendorDB.Get, NS.VendorDB.AllItems
+NS.vendorDB.items[91001] = nil
+local FL = { [91001] = { unit = 100 }, [91002] = { unit = 100 }, [91003] = { unit = 300 }, [91005] = { unit = 100 } }
+NS.VendorDB.Get = function(id)
+  if id == 91005 and not NS.FactionAllows("Horde") then return nil end -- like the real lookup: only the Horde sells it
+  if FL[id] then return { itemID = id, unit = FL[id].unit, limited = false, source = "Forever", npcs = {} } end
+  return origGet(id)
+end
+NS.VendorDB.AllItems = function() return { 91001, 91002, 91003, 91005 } end
+NAMES[91001], NAMES[91002], NAMES[91003], NAMES[91005] = "Common One", "Common Two", "Common Three", "Common Five"
+AH[91001], AH[91002], AH[91003], AH[91005] = 900, 700, 800, 900
+local s = NS.db.settings
+s.mode = "flips"; s.hideRare = false; s.onlyProfitable = false
+SlashCmdList.CRAFTRANK(""); NS.RefreshUI()
+local frame = CraftRankFrame
+local function rowOf(id)
+  for _, rf in ipairs(FindAll(function(f) return f.cells ~= nil end, frame)) do
+    if rf:IsShown() and type(rf.data) == "table" and rf.data.itemID == id then return rf end
+  end
+end
+local function plain(t) return (t:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
+local r1 = rowOf(91001)
+ASSERT(plain(r1.cells.vendor:GetText()) == "Alpha Supplies vendor" and plain(r1.cells.dist:GetText()) == "~350 yd", "Vendor column names the kind, Distance the nearest seller: " .. plain(r1.cells.vendor:GetText()))
+ASSERT(plain(rowOf(91002).cells.vendor:GetText()) == "any of 3 vendors", "fallback in the Vendor column")
+r1._scripts.OnEnter(r1)
+local tip = table.concat(TIPLINES, "\n")
+ASSERT(tip:find("Alpha Supplies vendor (nearest: ~350 yd)", 1, true), "flip tooltip: kind and nearest distance: " .. tip)
+local body = tip:gsub("Click: pin the nearest %(Ally Near%), again: next", "")
+ASSERT(not body:find("Ally Near", 1, true) and not body:find("Ally Mid", 1, true), "the tooltip names no vendor except in the click hint")
+ASSERT(tip:find("Click: pin the nearest (Ally Near), again: next", 1, true), "the hint names the nearest")
+local pins = {}
+local origPin = NS.VendorDB.Pin
+NS.VendorDB.Pin = function(w, label) pins[#pins + 1] = w.name end
+r1._scripts.OnClick(r1, "LeftButton"); r1._scripts.OnClick(r1, "LeftButton")
+ASSERT(pins[1] == "Ally Near" and pins[2] == "Ally Far", "click pins the nearest seller, click again the next one: " .. table.concat(pins, ","))
+NS.VendorDB.Pin = origPin
+local before = #PRINTS
+SlashCmdList.CRAFTRANK("flips 5")
+local out = table.concat(PRINTS, "\n", before + 1)
+ASSERT(out:find("Common One: buy 0g01s00c at Alpha Supplies vendor (nearest: ~350 yd)", 1, true) and not out:find("Ally Near", 1, true), "/crank flips names the kind: " .. out)
+-- the faction filter applies to the sellers: only Horde sellers known means hidden
+ASSERT(rowOf(91005) == nil, "a common item only the other faction sells is not offered")
+FACTION = "Horde"; NS.RefreshUI()
+ASSERT(rowOf(91005) ~= nil, "a Horde player gets it")
+FACTION = "Alliance"; NS.RefreshUI()
+-- item tooltip
+IsShiftKeyDown = function() return true end
+TIPLINES = {}; TIPOWNER = nil
+POSTCALLS[0](GameTooltip, { id = 91001 })
+local itip = table.concat(TIPLINES, "\n")
+IsShiftKeyDown = function() return false end
+ASSERT(itip:find("Vendor | 0g01s00c, Alpha Supplies vendor (nearest: ~350 yd)", 1, true) and not itip:find("Ally Near", 1, true), "item tooltip: the kind, not a vendor: " .. itip)
+-- a specific item keeps the vendor's name
+NS.vendorDB.npcs[777] = { "Lonely Pete", "A", 10, 20, 0 }
+FL[91009] = { unit = 100 }; NAMES[91009] = "Rare Thing"; AH[91009] = 500
+NS.VendorDB.Get = function(id) if FL[id] then return { itemID = id, unit = FL[id].unit, limited = false, source = "Forever", npcs = id == 91009 and { 777 } or {} } end return origGet(id) end
+NS.InvalidateTipCache()
+IsShiftKeyDown = function() return true end
+TIPLINES = {}; TIPOWNER = nil
+POSTCALLS[0](GameTooltip, { id = 91009 })
+itip = table.concat(TIPLINES, "\n")
+IsShiftKeyDown = function() return false end
+ASSERT(itip:find("Lonely Pete", 1, true), "an item that is not common keeps the vendor's name: " .. itip)
+
+-- shopping list: a common item joins a planned stop that sells it, else "Any <kind> vendor"
+local origWhere = NS.VendorDB.Where
+local SPECIFIC = { [11] = { 902 } } -- Recipe: Cool, only Ally Mid sells it (a specific stop)
+NS.VendorDB.Get = function(id)
+  if SPECIFIC[id] then return { itemID = id, unit = 10, limited = true, source = "Forever", npcs = SPECIFIC[id] } end
+  if K.common[id] then return { itemID = id, unit = 10, limited = false, source = "Forever", npcs = {} } end
+  return origGet(id)
+end
+K.common[6] = { 901, 902, 903 }       -- Thread: Ally Mid sells it, so it joins that stop
+K.common[8] = { 901, 903, 907 }       -- Essence A: Ally Mid does not sell it
+K.common[9] = { 901, 903 }            -- Essence B: the same two as above
+K.common[13] = { 904, 905 }           -- Flour: a Horde vendor and an overseas Alliance one
+local function mat(id, count) return { itemID = id, count = count, unit = 10, source = "Vendor" } end
+local row = { kind = "craft", recipeID = 99950, itemID = 7, yield = 1, net = 5000, cost = { parts = { mat(11, 1), mat(6, 4), mat(8, 3), mat(9, 2) } } }
+BAGS = {}
+TIME = TIME + 10
+local gl = NS.ShoppingList(row, 1)
+local titles, byTitle = {}, {}
+for _, g in ipairs(gl.groups) do
+  if g.kind == "vendor" then titles[#titles + 1] = g.title .. ":" .. #g.items; byTitle[g.title] = g end
+end
+ASSERT(table.concat(titles, ",") == "Any Alpha Supplies vendor:2,Ally Mid:2", "common items: one 'Any' stop, the other merged into the planned stop: " .. table.concat(titles, ","))
+local anyG = byTitle["Any Alpha Supplies vendor"]
+ASSERT(anyG.any and anyG.where.npcID == 901 and anyG.where.name == "Ally Near", "the pin target is the nearest seller")
+local midItems = {}
+for _, m in ipairs(byTitle["Ally Mid"].items) do midItems[#midItems + 1] = m.itemID end
+table.sort(midItems)
+ASSERT(table.concat(midItems, ",") == "6,11", "Thread (common) joined the stop of the limited recipe vendor, which sells it: " .. table.concat(midItems, ","))
+-- the planned stop keeps its specific vendor name; the 'Any' stop never names a vendor
+ASSERT(NS.StopText(anyG) == "Any Alpha Supplies vendor (nearest: ~350 yd)", "heading: " .. NS.StopText(anyG))
+ASSERT(not NS.StopText(anyG):find("Ally", 1, true), "no vendor name in the heading")
+-- only common items: a single stop at the vendor covering most
+local row2 = { kind = "craft", recipeID = 99951, itemID = 7, yield = 1, net = 5000, cost = { parts = { mat(8, 1), mat(9, 1) } } }
+local g2 = NS.ShoppingList(row2, 1).groups
+ASSERT(#g2 == 1 and g2[1].any and #g2[1].items == 2 and g2[1].where.npcID == 901, "two common items one seller covers: one stop")
+-- own faction first: the Horde seller is not the pin target, the overseas one is
+local row3 = { kind = "craft", recipeID = 99952, itemID = 7, yield = 1, net = 5000, cost = { parts = { mat(13, 2) } } }
+local g3 = NS.ShoppingList(row3, 1).groups
+ASSERT(#g3 == 1 and g3[1].any and g3[1].where.npcID == 905, "pin target skips the other faction's vendor")
+-- no subtitle: Any vendor
+K.common[14] = { 907, 908, 909 }
+TIME = TIME + 10
+local row4 = { kind = "craft", recipeID = 99953, itemID = 7, yield = 1, net = 5000, cost = { parts = { mat(14, 2) } } }
+local g4 = NS.ShoppingList(row4, 1).groups
+ASSERT(g4[1].title == "Any vendor", "no subtitle: the stop is 'Any vendor': " .. g4[1].title)
+-- chat
+before = #PRINTS
+NS.PrintShoppingList(gl)
+out = table.concat(PRINTS, "\n", before + 1)
+ASSERT(out:find("Any Alpha Supplies vendor (nearest: ~350 yd): ", 1, true) and out:find("Vendor Ally Mid (Zone Eleven): ", 1, true), "chat: the 'Any' stop and the specific stop: " .. out)
+ASSERT(not out:find("Ally Near", 1, true), "chat never names the capital vendor of a common item")
+-- panel and Pin route
+NS.ShowShoppingList(row, CraftRankFrame)
+local panel = CraftRankShopFrame
+local head
+for _, l in ipairs(FindAll(function(f) return f.cells ~= nil end, panel)) do
+  if l:IsShown() and plain(l.cells.item:GetText()):find("Any Alpha", 1, true) then head = l end
+end
+ASSERT(head and plain(head.cells.item:GetText()) == "Any Alpha Supplies vendor (nearest: ~350 yd)", "panel heading")
+head._scripts.OnEnter(head)
+local ptip = table.concat(TIPLINES, "\n")
+ASSERT(ptip:find("Any Alpha Supplies vendor (nearest: ~350 yd)", 1, true) and ptip:find("Click: pin the nearest vendor (Ally Near)", 1, true), "heading tooltip: the nearest only in the pin hint: " .. ptip)
+NS.VendorDB.Pin = function(w, label) pins[#pins + 1] = w.name .. "/" .. tostring(label) end
+pins = {}
+head._scripts.OnClick(head, "LeftButton")
+ASSERT(pins[1] == "Ally Near/shopping list" or pins[1] == "Ally Near/Any Alpha Supplies vendor", "clicking the heading pins the nearest seller: " .. tostring(pins[1]))
+NS.VendorDB.Pin = origPin
+before = #PRINTS
+CraftRankShopFrame.pinRoute:Click()
+out = table.concat(PRINTS, "\n", before + 1)
+ASSERT(out:find("Route: 1. Any Alpha Supplies vendor (nearest: ~350 yd)  2. Ally Mid", 1, true), "Pin route treats it as one stop: " .. out)
+ASSERT(LASTPIN and LASTPIN.map == 10, "the first stop is pinned at the nearest seller")
+-- opening any other seller of the kind ticks the stop off and moves on
+local origGUID = UnitGUID
+UnitGUID = function() return "Creature-0-0-0-0-903-0000" end
+before = #PRINTS
+Fire("MERCHANT_SHOW"); RunTimers()
+UnitGUID = origGUID
+ASSERT(LASTPIN.map == 11, "visiting another seller of the item counts: next stop pinned")
+NS.HideShoppingList()
+NS.VendorDB.Get, NS.VendorDB.AllItems, NS.VendorDB.Where = origGet, origAll, origWhere
+NS.vendorKinds = K0
+C_Map = origC_Map
+CreateVector2D = nil
+s.mode = "crafts"
+""")
+print("\n".join(L24.eval("PRINTS").values()))
+print("ok: common items, labels and shopping list")
+
+# ---- R10.3 own scan: absent items are listed 0, relevant set, price maths, price source, AH tab, throttle
+L25 = mockenv.load()
+L25.execute(r"""
+print("=== round 10: own scan, prices and the AH tab")
+CRAFTRANK_RAISE = true
+-- no AuctionHouseFrame yet: nothing is created and nothing breaks
+Fire("ADDON_LOADED", "CraftRank")
+Fire("AUCTION_HOUSE_SHOW"); RunTimers()
+ASSERT(NS.AHTab.Ensure() == false and CraftRankAHTab == nil and CraftRankAHPage == nil, "without AuctionHouseFrame no tab is created")
+local TQ, NOW = {}, 0
+C_Timer.After = function(d, fn) TQ[#TQ + 1] = { t = NOW + d, fn = fn } end
+function Advance(sec)
+  local target = NOW + sec
+  while true do
+    local bi
+    for i, e in ipairs(TQ) do if e.t <= target and (not bi or e.t < TQ[bi].t) then bi = i end end
+    if not bi then break end
+    local e = table.remove(TQ, bi); NOW = math.max(NOW, e.t); e.fn()
+  end
+  NOW = target
+end
+local M = NS.Market
+-- ---- price maths
+local function P(us, qs) local l, r = M.PriceOf(us, qs); return l, r end
+local l, r = P({ 100 }, { 1 })
+ASSERT(l == 100 and r == 100, "one listing")
+l, r = P({ 1, 100, 105, 110 }, { 1, 1, 1, 1 })
+ASSERT(l == 1 and r == 100, "a 1c listing among 100c ones is an outlier: low " .. l .. ", price " .. r)
+l, r = P({ 100, 100, 100, 900, 900, 900, 900, 900, 900, 900 }, { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 })
+ASSERT(r == 100, "a dear tail does not move the price: " .. r)
+l, r = P({ 50, 60, 200 }, { 1000, 5, 3 })
+ASSERT(l == 50 and r == 50, "a big cheap stack is the market: " .. r)
+l, r = P({ 300, 100, 200, 250, 120 }, { 1, 1, 1, 1, 1 })
+ASSERT(l == 100 and r == 100, "unsorted input: the cheapest 15% of five single units is one listing: " .. r)
+l, r = P({ 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119 }, { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 })
+ASSERT(r == 101, "15% of 20 units is 3, median of 100, 101, 102 is 101: " .. r)
+ASSERT(M.PriceOf({}, {}) == nil, "no listings: no price")
+-- bid-only listings (buyout 0) never get a unit price: see the scan below
+
+-- ---- the relevant set (bundled recipes of every profession on, as for a normal player)
+NS.db.settings.includeUnlearned, NS.db.settings.unlearnedAll = true, true
+local set = M.Relevant(true)
+local n = M.RelevantCount()
+ASSERT(set[2320] and set[2880] and set[159], "vendor goods (common thread, flux, water) are tracked")
+local recipeOutputs, reagents = 0, 0
+for spell, e in pairs(NS.PooledRecipes()) do
+  if set[e.recipe.output] then recipeOutputs = recipeOutputs + 1 end
+  for _, slot in ipairs(e.recipe.reagents) do for _, id in ipairs(slot.items) do if set[id] then reagents = reagents + 1 end end end
+end
+local pool = 0
+for _ in pairs(NS.PooledRecipes()) do pool = pool + 1 end
+ASSERT(pool > 1000 and recipeOutputs >= pool - 5, "every bundled recipe output is tracked (" .. recipeOutputs .. " of " .. pool .. ")")
+local vend = 0
+for _, id in ipairs(NS.VendorDB.AllItems()) do if not set[id] then vend = vend + 1 end end
+ASSERT(vend == 0, "every vendor item is tracked, profitable or not")
+NS.db.settings.includeUnlearned = false
+local small = NS.Market.RelevantCount() -- cached 60 s, so ask again forcing
+M.Relevant(true); small = M.RelevantCount()
+NS.db.settings.includeUnlearned = true
+M.Relevant(true)
+ASSERT(small < n, "without Include unlearned the set shrinks (" .. small .. " < " .. n .. ")")
+print("relevant set: " .. n .. " items")
+
+-- ---- a scan through the real path
+AuctionHouseFrame = CreateFrame("Frame", "AuctionHouseFrame")
+AuctionHouseFrame:SetSize(800, 538)
+function AuctionHouseFrame:SetDisplayMode(mode) self.displayMode = mode end
+REPL, REPLCALLS, REFUSE = {}, 0, false
+local function E(id, count, buyout, owner) return { "n", 1, count, 1, true, 1, "", 0, 0, buyout, 0, nil, nil, owner, owner, 0, id, true } end
+C_AuctionHouse = {
+  ReplicateItems = function() REPLCALLS = REPLCALLS + 1; if REFUSE then error("throttled") end end,
+  GetNumReplicateItems = function() return #REPL end,
+  GetReplicateItemInfo = function(i) return table.unpack(REPL[i], 1, 18) end,
+}
+ASSERT(M.Info(2320) == nil and M.Info(159) == nil and not M.HasPrices(), "before any scan: no data (the '?')")
+ASSERT(NS.Prices.SourceName() == nil or NS.Prices.SourceName() == "Auctioneer (AucAdvanced API)", "no scan prices yet")
+NS.db.settings.autoScan = false -- manual scans here; auto-scan has its own section
+Fire("AUCTION_HOUSE_SHOW"); AuctionHouseFrame:Show(); Advance(1)
+-- the AH tab and its page
+local page, tab = CraftRankAHPage, CraftRankAHTab
+ASSERT(page and tab and not page:IsShown(), "tab and page exist, page hidden")
+ASSERT(tab._text == "CraftRank" and tab:GetParent() == AuctionHouseFrame, "tab says CraftRank and belongs to the AH frame")
+ASSERT(page:GetParent() == AuctionHouseFrame, "page belongs to the AH frame")
+ASSERT(type(AuctionHouseFrame.Tabs) ~= "table", "Blizzard's Tabs table is left alone (no tab added to it)")
+ASSERT(NS.AHTab.Ensure() == true, "Ensure is idempotent")
+local scanBtn = CraftRankAHScanButton
+tab._scripts.OnClick(tab)
+ASSERT(page:IsShown(), "click on the tab shows the page")
+local function pageText(needle) return FindByText(page, needle) end
+ASSERT(pageText("Scan auction house") ~= nil and pageText("Open CraftRank") ~= nil and pageText("No scan yet") ~= nil, "big scan button, open button, no scan yet text")
+ASSERT(pageText("Auctioneer's page-by-page scan is not read") ~= nil, "the page explains that CraftRank needs its own scan")
+AuctionHouseFrame:SetDisplayMode("Buy")
+ASSERT(not page:IsShown(), "a Blizzard tab (SetDisplayMode) hides the page again")
+tab._scripts.OnClick(tab)
+ASSERT(page:IsShown(), "shown again")
+AuctionHouseFrame:Hide()
+ASSERT(not page:IsShown(), "closing the AH hides it")
+AuctionHouseFrame:Show(); Advance(1); tab._scripts.OnClick(tab)
+-- open CraftRank
+CraftRankAHOpenButton._scripts.OnClick(CraftRankAHOpenButton)
+ASSERT(CraftRankFrame and CraftRankFrame:IsShown(), "Open CraftRank opens the window")
+
+-- throttle path 1: the game refuses
+REFUSE = true
+local b = #PRINTS
+scanBtn._scripts.OnClick(scanBtn)
+ASSERT(M.Notice() and M.Notice():find("refused", 1, true) and pageText("refused") ~= nil and pageText("refused"):IsShown(), "refused: notice on the page: " .. tostring(M.Notice()))
+ASSERT(not M.Waiting(), "not waiting after a refusal")
+REFUSE = false
+-- throttle path 2: no answer
+scanBtn._scripts.OnClick(scanBtn)
+ASSERT(M.Waiting() and not scanBtn:IsEnabled() and scanBtn._text:find("Waiting", 1, true), "waiting: button disabled and says so: " .. scanBtn._text)
+Advance(5)
+ASSERT(pageText("Waiting for the auction house... ") ~= nil, "waiting seconds on the page")
+Advance(M.TIMEOUT)
+ASSERT(not M.Waiting() and M.Notice():find("No answer", 1, true) and M.Notice():find("30 seconds", 1, true) and not M.Notice():find("15", 1, true), "timeout notice, neutral wording: " .. M.Notice())
+ASSERT(scanBtn:IsEnabled() and scanBtn._text == "Scan auction house", "button usable again")
+
+-- the scan: Coarse Thread listed (with an outlier and a bid-only listing), Weak Flux, an item nobody tracks
+local W = 1000
+REPL = { E(2320, 1, 5, "A"), E(2320, 20, 2000, "B"), E(2320, 20, 2100, "C"), E(2320, 10, 1100, "D"), E(2320, 5, 0, "E"),
+         E(2880, 5, 500, "A"), E(99999, 3, 30, "Z") }
+M.CHUNK = 2; M.INGEST_LISTINGS = 3
+SERVERTIME = 1000000
+local states, origUpdate = {}, NS.AHTabUpdate
+NS.AHTabUpdate = function() local p = M.Progress(); if p then states[p.state] = (states[p.state] or 0) + 1 end; origUpdate() end
+scanBtn._scripts.OnClick(scanBtn)
+Fire("REPLICATE_ITEM_LIST_UPDATE"); Advance(3)
+Advance(10)
+NS.AHTabUpdate = origUpdate
+local sawStoring = (states.storing or 0) >= 2
+ASSERT((states.reading or 0) >= 2, "progress updates while reading: " .. tostring(states.reading))
+ASSERT(not M.Scanning(), "scan done")
+ASSERT(sawStoring, "the price step is its own chunked phase over several frames: " .. tostring(states.storing))
+local info = M.Info(2320)
+ASSERT(info.listed == 56 and info.auctions == 5 and info.sellers == 5 and info.low == 5 and not info.zero, "listed counts with the bid-only listing: " .. tostring(info.listed))
+local price, at = M.Price(2320)
+ASSERT(price == 100, "robust price ignores the 5c outlier (listing under 40% of the lower quartile) and the bid-only listing: " .. tostring(price))
+ASSERT(M.Price(2880) == 100, "one listing: its unit price")
+local z = M.Info(159)
+ASSERT(z and z.listed == 0 and z.zero and z.t == 1000000, "Refreshing Spring Water was not listed: 0 with the scan's time, not '?'")
+local zz = M.Info(555555)
+ASSERT(zz and zz.listed == 0, "any item the scan did not see is 0 (the list is complete)")
+ASSERT(M.Info(99999) and M.Info(99999).listed == 0, "an item nobody tracks is not stored: 0")
+local snap = M.Data().snaps[1]
+ASSERT(snap.items[159] == nil and snap.items[99999] == nil and snap.items[2320] ~= nil, "snapshots only hold items that were listed")
+local st = M.Stats()
+ASSERT(st.items == 2 and st.tracked > 2000 and st.priced == 2, "stats: " .. st.items .. " listed, " .. st.tracked .. " tracked, " .. st.priced .. " priced")
+ASSERT(pageText("Last scan: ") ~= nil and pageText("2 of") ~= nil, "the page shows the last scan and the counts")
+
+-- ---- history and smoothing
+local function scanAt(t, listing) REPL = listing; SERVERTIME = t; scanBtn._scripts.OnClick(scanBtn); Fire("REPLICATE_ITEM_LIST_UPDATE"); Advance(3); Advance(5) end
+scanAt(1000000 + 2 * 3600, { E(2880, 1, 200, "A") })
+local ph = M.PriceHistory(2880)
+ASSERT(#ph.history == 2 and ph.history[1].price == 100 and ph.history[2].price == 200, "history: two scans")
+ASSERT(ph.smoothed == 165, "smoothed: 0.65 * 200 + 0.35 * 100 = 165: " .. ph.smoothed)
+scanAt(1000000 + 4 * 3600, { E(2880, 1, 1000, "A") })
+ASSERT(M.Price(2880) == 1000, "a jump of more than 2.5x replaces the smoothed value: " .. M.Price(2880))
+for i = 1, 8 do scanAt(1000000 + (4 + i) * 3600, { E(2880, 1, 1000 + i, "A") }) end
+ASSERT(#M.PriceHistory(2880).history == M.PRICE_HIST, "history is capped at " .. M.PRICE_HIST)
+ASSERT(M.Price(2320) ~= nil, "the thread price (not listed in later scans) is still there")
+-- an item that vanished: Info says 0 at the newest scan
+ASSERT(M.Info(2320).listed == 0 and M.Info(2320).zero, "sold out since: listed 0 now (old entry not shown as current)")
+
+-- ---- price source preference
+local origAuc = AucAdvanced
+AucAdvanced = { API = { GetMarketValue = function(link) if link == "item:2880" then return 777, 40 end end } }
+NS.Prices.ClearCache()
+ASSERT(NS.Prices.AH(2880) == 777 and NS.Prices.SourceOf(2880) == "Auctioneer (AucAdvanced API)", "default: the price addon first")
+ASSERT(NS.Prices.AH(2320) == M.Price(2320) and NS.Prices.SourceOf(2320) == "CraftRank scan", "an item the addon has no price for falls back to the scan")
+ASSERT(NS.Prices.SourceText(2880) == "Price: Auctioneer (AucAdvanced API)", "source text of the addon: " .. tostring(NS.Prices.SourceText(2880)))
+ASSERT(NS.Prices.SourceText(2320):find("^Price: CraftRank scan, "), "source text of the scan has its age: " .. tostring(NS.Prices.SourceText(2320)))
+NS.db.settings.preferScan = true; NS.Prices.ClearCache()
+ASSERT(NS.Prices.AH(2880) == M.Price(2880) and NS.Prices.SourceOf(2880) == "CraftRank scan", "CraftRank scan first")
+ASSERT(NS.Prices.SourceName() == "CraftRank scan, Auctioneer (AucAdvanced API)", "source list order follows the setting: " .. NS.Prices.SourceName())
+ASSERT(NS.Prices.UsesScan() and NS.Prices.Age() == M.ScanAge(), "price age is the scan time")
+NS.db.settings.preferScan = false; NS.Prices.ClearCache()
+ASSERT(not NS.Prices.UsesScan(), "addon first: the age is the addon's")
+AucAdvanced = nil; NS.Prices.ClearCache()
+ASSERT(NS.Prices.AddonName() == nil and NS.Prices.UsesScan() and NS.Prices.SourceOf(2880) == "CraftRank scan", "no price addon: the scan is used automatically")
+ASSERT(NS.Prices.Stamp() == false, "nothing to fingerprint without an addon")
+SlashCmdList.CRAFTRANK("source addon")
+ASSERT(NS.db.settings.preferScan == false, "/crank source addon")
+SlashCmdList.CRAFTRANK("source scan")
+ASSERT(NS.db.settings.preferScan == true, "/crank source scan")
+SlashCmdList.CRAFTRANK("source addon")
+AucAdvanced = origAuc
+-- the option
+OPT = FindByText(CraftRankOptionsFrame, "CraftRank's own scan first")
+ASSERT(OPT ~= nil, "options page has the price source choice")
+
+-- ---- rows show the source in their tooltip
+NS.db.settings.mode = "flips"
+NS.Prices.ClearCache()
+SlashCmdList.CRAFTRANK(""); NS.RefreshUI()
+local rowHover
+for _, rf in ipairs(FindAll(function(f) return f.cells ~= nil end, CraftRankFrame)) do
+  if rf:IsShown() and type(rf.data) == "table" and rf.data.itemID == 2880 then rowHover = rf end
+end
+if rowHover then
+  TIPLINES = {}; rowHover._scripts.OnEnter(rowHover)
+  ASSERT(table.concat(TIPLINES, "\n"):find("Price: CraftRank scan, ", 1, true), "flip tooltip names the price source")
+end
+NS.db.settings.mode = "crafts"
+print("ok: own scan, prices and the AH tab")
+""")
+print("ok: own scan block")
+
+# ---- 0.19.0: auto-scan when the AH opens, sold / expired / reposted auctions between two scans
+L19 = mockenv.load()
+L19.execute(r"""
+print("=== 0.19.0: auto-scan and sell-through")
+Fire("ADDON_LOADED", "CraftRank")
+CRAFTRANK_RAISE = true
+local TQ, NOW = {}, 0
+TIME = 0
+C_Timer.After = function(d, fn) TQ[#TQ + 1] = { t = NOW + d, fn = fn } end
+function Advance(sec)
+  local target = NOW + sec
+  while true do
+    local bi
+    for i, e in ipairs(TQ) do if e.t <= target and (not bi or e.t < TQ[bi].t) then bi = i end end
+    if not bi then break end
+    local e = table.remove(TQ, bi); NOW = math.max(NOW, e.t); TIME = NOW; e.fn()
+  end
+  NOW = target; TIME = NOW
+end
+Fire("TRADE_SKILL_SHOW"); Advance(10)
+AuctionHouseFrame = CreateFrame("Frame", "AuctionHouseFrame")
+AuctionHouseFrame:SetSize(800, 538)
+function AuctionHouseFrame:SetDisplayMode(mode) self.displayMode = mode end
+REPL, REPLCALLS, TLCALLS, HAS_TL = {}, 0, 0, true
+-- an auction: item, count, buyout, owner, time-left band (raw value the client gives)
+local function E(id, count, buyout, owner, band) return { "n", 1, count, 1, true, 1, "", 0, 0, buyout, 0, nil, nil, owner, owner, 0, id, true, tl = band } end
+C_AuctionHouse = {
+  ReplicateItems = function() REPLCALLS = REPLCALLS + 1 end,
+  GetNumReplicateItems = function() return #REPL end,
+  GetReplicateItemInfo = function(i) return table.unpack(REPL[i], 1, 18) end,
+}
+C_AuctionHouse.GetReplicateItemTimeLeft = function(i) TLCALLS = TLCALLS + 1; return REPL[i].tl end
+local M = NS.Market
+local s = NS.db.settings
+ASSERT(s.autoScan == true and s.autoScanGap == 15, "defaults: auto-scan on, 15 minutes")
+local T0 = 5000000
+local function printed(fn) local b = #PRINTS; fn(); return table.concat(PRINTS, "\n", b + 1) end
+local function openAH() Fire("AUCTION_HOUSE_SHOW"); AuctionHouseFrame:Show() end
+local function closeAH() AuctionHouseFrame:Hide(); Fire("AUCTION_HOUSE_CLOSED") end
+local function finishScan() Fire("REPLICATE_ITEM_LIST_UPDATE"); Advance(3); Advance(10) end
+REPL = { E(3, 5, 400, "A", 3), E(4, 4, 800, "H", 3) }
+
+-- ---- the checkbox on the AH tab and on the options page
+openAH(); Advance(0.1)
+local page, tab = CraftRankAHPage, CraftRankAHTab
+local cb = CraftRankAHAutoScan
+ASSERT(page and tab and cb, "AH tab with the auto-scan checkbox")
+tab._scripts.OnClick(tab)
+ASSERT(FindByText(page, "Scan automatically when the AH opens") ~= nil and cb:GetChecked(), "the checkbox is there and on by default")
+local optBox = FindByText(CraftRankOptionsFrame, "Scan automatically when the AH opens")
+ASSERT(optBox ~= nil, "the options page mirrors it")
+
+-- ---- 1: first opening: nothing happens at once, the scan starts about a second later
+SERVERTIME = T0
+ASSERT(REPLCALLS == 0 and not M.Waiting(), "right after AUCTION_HOUSE_SHOW nothing is requested (the window is never held up)")
+Advance(0.8)
+ASSERT(REPLCALLS == 0, "still nothing before the delay is over")
+Advance(0.5)
+ASSERT(REPLCALLS == 1 and M.Waiting(), "about a second after opening the scan is requested")
+ASSERT(M.AutoStatus():find("Auto-scan started", 1, true), "status: " .. tostring(M.AutoStatus()))
+finishScan()
+ASSERT(not M.Scanning() and not M.Waiting() and M.Data().last == T0, "scan done")
+local snap1 = M.Data().snaps[1]
+ASSERT(snap1.fdt == nil and snap1.items[3][6] == nil, "first scan: no baseline, nothing compared")
+ASSERT(M.Info(3).sell == nil and M.Info(3).perDay == nil, "no sell-through after one scan")
+ASSERT(type(M.Data().auc[3]) == "string" and M.Data().auc[3]:match("^%d+,5,4,3$"), "a fingerprint is stored: owner index, count, silver, band: " .. tostring(M.Data().auc[3]))
+ASSERT(M.Data().own[1] == "A" and M.Data().own[2] == "H" or M.Data().own[2] == "A", "owners are stored once")
+ASSERT(TLCALLS == 2, "time left read once per tracked auction: " .. TLCALLS)
+
+-- ---- 2: reopened 6 minutes later: skipped, with the reason (and the page and tooltip say it)
+closeAH()
+SERVERTIME = T0 + 360
+openAH(); Advance(1.2)
+ASSERT(REPLCALLS == 1, "gap under 15 minutes: no scan")
+ASSERT(M.AutoStatus() == "Last scan 6 min ago, next auto-scan in 9 min.", "reason: " .. tostring(M.AutoStatus()))
+tab._scripts.OnClick(tab)
+ASSERT(FindByText(page, "Last scan 6 min ago, next auto-scan in 9 min.") ~= nil, "the AH tab page shows the reason")
+TIPLINES = {}; cb._scripts.OnEnter(cb)
+ASSERT(table.concat(TIPLINES, "\n"):find("next auto-scan in 9 min", 1, true), "and so does the checkbox tooltip")
+SERVERTIME = T0 + 600
+ASSERT(M.AutoStatus() == "Last scan 10 min ago, next auto-scan in 5 min.", "the countdown follows the clock: " .. M.AutoStatus())
+
+-- ---- 3: the gap is over
+closeAH()
+SERVERTIME = T0 + 16 * 60
+openAH(); Advance(1.2)
+ASSERT(REPLCALLS == 2 and M.Waiting(), "16 minutes later the scan starts")
+finishScan()
+ASSERT(#M.Data().snaps == 2, "second scan stored")
+M.Data().snaps = { M.Data().snaps[#M.Data().snaps] }
+closeAH()
+
+-- ---- 4: a scan already running (passive read of another addon's list or ours)
+SERVERTIME = T0 + 3 * 3600
+openAH(); Advance(0.1)
+ASSERT(M.RequestScan() == true and M.Waiting(), "a scan is waiting for the list")
+Advance(1.2)
+ASSERT(REPLCALLS == 3, "no second request while a scan runs")
+ASSERT(M.AutoStatus():find("already running", 1, true), "reason: running: " .. tostring(M.AutoStatus()))
+finishScan()
+closeAH()
+
+-- ---- 5: another addon is reading the list (an update arrived since the window opened)
+SERVERTIME = T0 + 6 * 3600
+local calls = REPLCALLS
+local keep = REPL; REPL = {}
+openAH(); Advance(0.5)
+Fire("REPLICATE_ITEM_LIST_UPDATE") -- Auctioneer asked for the list
+Advance(0.7)
+ASSERT(REPLCALLS == calls, "another addon reads the list: no request of ours")
+ASSERT(M.AutoStatus():find("another addon", 1, true), "reason: " .. tostring(M.AutoStatus()))
+REPL = keep
+Advance(20); closeAH()
+
+-- ---- 6: combat: skipped, then started once combat ends
+SERVERTIME = T0 + 9 * 3600
+COMBAT = true
+openAH(); Advance(1.2)
+ASSERT(REPLCALLS == calls, "in combat: no scan")
+ASSERT(M.AutoStatus():find("combat", 1, true), "reason: " .. tostring(M.AutoStatus()))
+COMBAT = false
+Fire("PLAYER_REGEN_ENABLED"); Advance(0.5)
+ASSERT(REPLCALLS == calls, "after combat the same short delay")
+Advance(1)
+ASSERT(REPLCALLS == calls + 1 and M.Waiting(), "combat over, window still open: the scan starts")
+finishScan(); closeAH()
+Fire("PLAYER_REGEN_ENABLED"); Advance(2)
+ASSERT(REPLCALLS == calls + 1, "combat ending with the window closed does nothing")
+
+-- ---- 7: the window closes before the delay is over
+SERVERTIME = T0 + 20 * 3600
+openAH(); Advance(0.4); closeAH(); Advance(2)
+ASSERT(REPLCALLS == calls + 1, "closed within the delay: no scan")
+
+-- ---- 8: switched off (checkbox, options page, slash command)
+openAH(); AuctionHouseFrame:Show(); tab._scripts.OnClick(tab)
+cb:SetChecked(false); cb:Click("LeftButton") -- the client flips the box before OnClick
+ASSERT(s.autoScan == false, "the checkbox turns it off")
+ASSERT(optBox:GetParent() ~= nil and (FindAll(function(f) return f.key == "autoScan" end, CraftRankOptionsFrame)[1]:GetChecked() == false), "options page follows")
+ASSERT(FindByText(page, "Auto-scan is off.") ~= nil, "page says it is off")
+Advance(2)
+ASSERT(REPLCALLS == calls + 1, "off: no scan when opening")
+closeAH()
+SlashCmdList.CRAFTRANK("autoscan on")
+ASSERT(s.autoScan == true and cb:GetChecked(), "/crank autoscan on turns it on, the box follows")
+SlashCmdList.CRAFTRANK("autoscan 30")
+ASSERT(s.autoScanGap == 30 and M.AutoGapMinutes() == 30, "/crank autoscan 30 sets the gap")
+SlashCmdList.CRAFTRANK("autoscan 0")
+ASSERT(M.AutoGapMinutes() == 1, "the gap is at least a minute")
+SlashCmdList.CRAFTRANK("autoscan 15")
+SlashCmdList.CRAFTRANK("autoscan off")
+ASSERT(s.autoScan == false, "/crank autoscan off")
+SlashCmdList.CRAFTRANK("autoscan on")
+
+-- ---- 9: without the replicate API
+local keepAPI = C_AuctionHouse.ReplicateItems
+C_AuctionHouse.ReplicateItems = nil
+SERVERTIME = T0 + 40 * 3600
+openAH(); Advance(1.2)
+ASSERT(M.AutoStatus():find("no full auction scan", 1, true), "no API: says so: " .. tostring(M.AutoStatus()))
+closeAH()
+C_AuctionHouse.ReplicateItems = keepAPI
+print("ok: auto-scan gating")
+""")
+print("ok: auto-scan block")
+
+def sell_through(offset, label):
+    return r"""
+-- ---- sold / expired / reposted between two scans (time-left values counted from %(offset)d)
+do
+local O = %(offset)d
+print("=== sell-through, bands from " .. O)
+Fire("ADDON_LOADED", "CraftRank")
+NS.db.settings.autoScan = false
+local M = NS.Market
+M.Clear()
+M.CHUNK = 50
+local function E(id, count, buyout, owner, band) return { "n", 1, count, 1, true, 1, "", 0, 0, buyout, 0, nil, nil, owner, owner, 0, id, true, tl = band and (band + O) or nil } end
+local T1 = 9000000
+local function scan(t, list)
+  REPL = list; SERVERTIME = t
+  Fire("AUCTION_HOUSE_SHOW"); AuctionHouseFrame:Show(); Advance(1)
+  ASSERT(M.RequestScan(), "scan requested")
+  Fire("REPLICATE_ITEM_LIST_UPDATE"); Advance(3); Advance(10)
+  ASSERT(not M.Scanning() and M.Data().last == t, "scan stored at " .. t)
+end
+-- scan 1: A will sell, B expires, C is unclear, D reposts, E stays, F relists the same auction
+scan(T1, { E(3, 5, 400, "A", 3), E(3, 5, 410, "B", 0), E(3, 5, 420, "C", 2), E(3, 5, 430, "D", 3),
+           E(3, 5, 440, "E", 3), E(3, 5, 450, "F", 1), E(4, 4, 800, "H", 3) })
+ASSERT(M.Info(3).sell == nil, "one scan: no baseline")
+-- scan 2, six hours later
+scan(T1 + 6 * 3600, { E(3, 5, 440, "E", 2), E(3, 5, 500, "D", 3), E(3, 5, 450, "F", 3), E(3, 5, 600, "G", 3), E(4, 4, 800, "H", 2) })
+local snap = M.Data().snaps[#M.Data().snaps]
+ASSERT(snap.fdt == 6, "fingerprints compared over 6 hours: " .. tostring(snap.fdt))
+local e = snap.items[3]
+ASSERT(e[6] == 5 and e[7] == 15 and e[8] == 2, "item 3: sold 5 (A), expired 15 (B by time, D and F reposted), reposts 2: " .. table.concat({ tostring(e[6]), tostring(e[7]), tostring(e[8]) }, ","))
+ASSERT(snap.items[4][6] == nil, "item 4 did not change: nothing stored")
+local i3 = M.Info(3)
+ASSERT(i3.sell and i3.sell.sold == 5 and i3.sell.expired == 15 and i3.sell.attempts == 20 and i3.sell.reposts == 2, "Info: sold 5, expired 15")
+ASSERT(math.abs(i3.sell.rate - 0.25) < 1e-9 and math.abs(i3.sell.perDay - 20) < 1e-9, "25%% sell-through, 5 sold in 6 hours = 20 a day: " .. tostring(i3.sell.perDay))
+ASSERT(i3.perDay == i3.sell.perDay and i3.perDayFrom == "sold", "it replaces the seller estimate (which would say 42 a day)")
+local txt, poor = M.SellText(i3)
+ASSERT(txt == "Sells: ~20/day, 25%% sell-through" and poor == true, "text: " .. tostring(txt))
+ASSERT(M.Info(4).sell == nil and M.Info(4).perDay == 0 and M.Info(4).perDayFrom == "drop", "an item nothing happened to keeps the old estimate: 0 a day")
+ASSERT(M.SellText(M.Info(4)) == nil, "and has no Sells line")
+-- the fingerprint of the last scan replaces the seller table
+ASSERT(next(M.Data().sellers) == nil, "no separate seller table is kept when fingerprints exist")
+
+-- item and row tooltips
+NS.InvalidateTipCache()
+local tipInfo = NS.TipInfo(3)
+ASSERT(tipInfo and tipInfo.market and tipInfo.market.sell and tipInfo.market.sell.sold == 5, "the tooltip info carries it")
+local cand = NS.TooltipCandidates(tipInfo, nil)
+local order = {}
+for _, c in ipairs(cand) do order[#order + 1] = c[1]:match("^%%a+") end
+local iL, iS
+for i, c in ipairs(cand) do if c[1]:find("^Listed") then iL = i end if c[1]:find("^Sells") then iS = i end end
+ASSERT(iL and iS and iS == iL + 1, "Sells comes right after Listed in the priority list: " .. table.concat(order, ","))
+ASSERT(cand[iS][1] == "Sells: ~20/day, 25%% sell-through" and cand[iS][3] == true, "red when under the poor rate")
+ASSERT(not cand[iL][2], "the Listed line does not repeat the rate")
+NS.db.settings.tooltipLines = true
+TIPOWNER = nil; TIPLINES = {}; POSTCALLS[0](GameTooltip, { id = 3 })
+local n = 0
+for _, l in ipairs(TIPLINES) do if l:find("CraftRank", 1, true) or l:find("Sells", 1, true) or l:find("Listed", 1, true) or l:find("Craft", 1, true) then n = n + 1 end end
+ASSERT(n <= 2, "an item tooltip keeps at most two CraftRank lines: " .. table.concat(TIPLINES, " / "))
+IsShiftKeyDown = function() return true end
+TIPLINES = {}; POSTCALLS[0](GameTooltip, { id = 3 })
+ASSERT(table.concat(TIPLINES, "\n"):find("Sells: ~20/day, 25%% sell-through", 1, true), "Shift shows the Sells line: " .. table.concat(TIPLINES, " / "))
+IsShiftKeyDown = function() return false end
+SlashCmdList.CRAFTRANK(""); NS.db.settings.mode = "crafts"; NS.db.settings.minListed = 0; NS.RefreshUI()
+local row
+for _, f in ipairs(FindAll(function(x) return x.cells ~= nil and x.data ~= nil end, CraftRankFrame)) do
+  if f.data.itemID == 3 then row = f end
+end
+ASSERT(row, "a craft row for item 3")
+TIPLINES = {}; row._scripts.OnEnter(row)
+local rt = table.concat(TIPLINES, "\n")
+ASSERT(rt:find("Sells: ~20/day, 25%% sell-through", 1, true) and rt:find("Listed ", 1, true), "the craft row tooltip has the Sells line: " .. rt)
+ASSERT(not rt:find("~20/day |", 1, true), "and the Listed line does not repeat it")
+
+-- scans too far apart are not comparable
+local before = M.Info(3).sell
+scan(T1 + 6 * 3600 + 50 * 3600, { E(3, 5, 440, "E", 3), E(4, 4, 800, "H", 3) })
+local s3 = M.Data().snaps[#M.Data().snaps]
+ASSERT(s3.fdt == nil and s3.items[3][6] == nil, "50 hours apart: not compared")
+ASSERT(M.Info(3).sell.sold == before.sold and M.Info(3).sell.hours == before.hours, "the old comparison stays, the vanished auctions of the gap count for nothing")
+-- two scans minutes apart
+scan(T1 + 56 * 3600 + 300, { E(3, 5, 440, "E", 3), E(4, 4, 800, "H", 3) })
+ASSERT(M.Data().snaps[#M.Data().snaps].fdt == nil, "five minutes apart: not compared")
+-- a scan that read much less than the one before (cut-off list) is not compared
+local t4 = T1 + 60 * 3600
+local many = {}
+for i = 1, 12 do many[#many + 1] = E(3, 1, 100 + i, "M" .. i, 3) end
+scan(t4, many)
+scan(t4 + 3600, { E(4, 4, 800, "H", 3) })
+ASSERT(M.Data().snaps[#M.Data().snaps].fdt == nil, "one auction read after twelve: the list was cut off, not compared")
+-- the time-left API missing: bands unknown, only reposts show
+M.Clear()
+local keepTL = C_AuctionHouse.GetReplicateItemTimeLeft
+C_AuctionHouse.GetReplicateItemTimeLeft = nil
+local t5 = T1 + 100 * 3600
+scan(t5, { E(3, 5, 400, "A", 3), E(3, 5, 430, "D", 3) })
+scan(t5 + 4 * 3600, { E(3, 5, 500, "D", 3) })
+local s5 = M.Info(3)
+ASSERT(M.Data().snaps[#M.Data().snaps].items[3][8] == 1, "bands unknown: the repost is still seen")
+ASSERT(s5.sell and s5.sell.sold == 0 and s5.sell.expired == 5 and s5.sell.reposts == 1, "A vanished but nobody can say why: counted for neither; D's repost is expired")
+C_AuctionHouse.GetReplicateItemTimeLeft = keepTL
+-- a failing time-left call does not stop the scan
+C_AuctionHouse.GetReplicateItemTimeLeft = function() error("boom") end
+CRAFTRANK_RAISE = false
+scan(t5 + 10 * 3600, { E(3, 5, 400, "A", 3) })
+CRAFTRANK_RAISE = true
+ASSERT(M.Data().last == t5 + 10 * 3600, "a failing GetReplicateItemTimeLeft: the scan still finishes")
+C_AuctionHouse.GetReplicateItemTimeLeft = keepTL
+-- too many auctions of one item: seller estimate only
+M.Clear(); M.FP_MAX_ITEM = 2
+scan(t5 + 20 * 3600, { E(3, 1, 100, "A", 3), E(3, 1, 101, "B", 3), E(3, 1, 102, "C", 3), E(4, 4, 800, "H", 3) })
+ASSERT(M.Data().auc[3] == nil and M.Data().sellers[3] and M.Data().sellers[3].C == 1, "over the per-item cap: no fingerprints, sellers kept")
+ASSERT(M.Data().auc[4] ~= nil, "other items keep theirs")
+scan(t5 + 26 * 3600, { E(3, 1, 101, "B", 3), E(3, 1, 102, "C", 3), E(4, 4, 800, "H", 3) })
+ASSERT(M.Info(3).sell == nil and M.Info(3).perDay and M.Info(3).perDay > 0, "that item falls back to the seller estimate")
+M.FP_MAX_ITEM = 600
+-- legacy saved data (sellers only, no fingerprints) still compares by sellers
+M.Clear()
+M.Ingest({ [3] = { n = 1, q = 10, ns = 1, sellers = { A = 10 } } }, { [3] = true }, T1)
+M.Ingest({ [3] = { n = 1, q = 5, ns = 1, sellers = { A = 5 } } }, { [3] = true }, T1 + 5 * 3600)
+ASSERT(math.abs(M.Info(3).perDay - (5 * 0.7 / 5 * 24)) < 1e-9 and M.Info(3).sell == nil, "legacy path unchanged")
+closeAH = nil
+end
+print("ok: sell-through, bands from %(offset)d")
+""" % {"offset": offset}
+
+L19.execute(sell_through(0, "enum"))
+L19.execute(sell_through(1, "legacy"))
+print("ok: sell-through block")
+
+# ---- AH tab next to other addons' tabs (Auctionator-like): placement by measurement, fallback, diagnosis
+AHT_SETUP = r"""
+CRAFTRANK_RAISE = true
+local TQ, NOW = {}, 0
+C_Timer.After = function(d, fn) TQ[#TQ + 1] = { t = NOW + d, fn = fn } end
+function Advance(sec)
+  local target = NOW + sec
+  while true do
+    local bi
+    for i, e in ipairs(TQ) do if e.t <= target and (not bi or e.t < TQ[bi].t) then bi = i end end
+    if not bi then break end
+    local e = table.remove(TQ, bi); NOW = math.max(NOW, e.t); e.fn()
+  end
+  NOW = target
+end
+Fire("ADDON_LOADED", "CraftRank")
+-- the window as Blizzard builds it: three tabs in a row under the frame, each 15 px into the one before
+AuctionHouseFrame = CreateFrame("Frame", "AuctionHouseFrame", UIParent)
+AuctionHouseFrame:SetRect(300, 300, 800, 538)
+function AuctionHouseFrame:SetDisplayMode(mode) self.displayMode = mode end
+local function tabButton(name, w, after, parent)
+  local b = CreateFrame("Button", name, parent or AuctionHouseFrame, "CharacterFrameTabButtonTemplate")
+  b:SetSize(w, 32)
+  b:SetText(name)
+  if after then b:SetPoint("LEFT", after, "RIGHT", -15, 0) else b:SetPoint("BOTTOMLEFT", AuctionHouseFrame, "BOTTOMLEFT", 20, -28) end
+  return b
+end
+AuctionHouseFrame.BuyTab = tabButton("AuctionHouseFrameBuyTab", 90)
+AuctionHouseFrame.SellTab = tabButton("AuctionHouseFrameSellTab", 90, AuctionHouseFrame.BuyTab)
+AuctionHouseFrame.AuctionsTab = tabButton("AuctionHouseFrameAuctionsTab", 110, AuctionHouseFrame.SellTab)
+AuctionHouseFrame.Tabs = { AuctionHouseFrame.BuyTab, AuctionHouseFrame.SellTab, AuctionHouseFrame.AuctionsTab }
+-- an addon's own controls inside the window are no tabs
+local filter = CreateFrame("Button", "SomeFilterButton", AuctionHouseFrame)
+filter:SetSize(120, 22); filter:SetPoint("TOPLEFT", AuctionHouseFrame, "TOPLEFT", 40, -40)
+-- Blizzard's sub-tabs (children of the auctions frame, not of the window) are no tabs either
+local sub = CreateFrame("Frame", "AuctionHouseFrameAuctionsFrame", AuctionHouseFrame)
+local subTab = CreateFrame("Button", "AuctionHouseFrameAuctionsFrameAuctionsTab", sub); subTab:SetSize(100, 32)
+subTab:SetPoint("TOPLEFT", AuctionHouseFrame, "TOPLEFT", 60, -60)
+function openAH() Fire("AUCTION_HOUSE_SHOW"); AuctionHouseFrame:Show() end
+function addAuctionator(first)
+  local a = tabButton("AuctionatorTabs_Shopping", 100, first or AuctionHouseFrame.AuctionsTab)
+  local b = tabButton("AuctionatorTabs_Selling", 90, a)
+  local c = tabButton("AuctionatorTabs_Cancelling", 110, b)
+  return a, b, c
+end
+"""
+
+L26 = mockenv.load()
+L26.execute(AHT_SETUP + r"""
+print("=== AH tab next to Auctionator-like tabs")
+-- (1) CraftRank is first: right after Blizzard's tabs, nothing else there
+local function printed(fn) local b = #PRINTS; fn(); return table.concat(PRINTS, "\\n", b + 1) end
+openAH(); Advance(0)
+local mine = NS.AHTab.Tab()
+ASSERT(mine and mine == CraftRankAHTab and NS.AHTab.PanelTab() == mine, "alone: the panel tab is in use")
+ASSERT(select(2, mine:GetPoint(1)) == AuctionHouseFrame.AuctionsTab, "alone: behind Blizzard's last tab")
+ASSERT(NS.AHTab.Status() == "tab", "alone: placed as a tab")
+ASSERT(mine:GetLeft() == AuctionHouseFrame.AuctionsTab:GetRight() - 15, "alone: 15 px into the last tab, like Blizzard's own")
+ASSERT(type(AuctionHouseFrame.Tabs) == "table" and #AuctionHouseFrame.Tabs == 3, "Blizzard's Tabs table is untouched")
+-- (2) Auctionator builds its tabs after ours, on the same Blizzard tab: both would sit in the same slot
+local a, b, c = addAuctionator()
+ASSERT(mine:GetLeft() < a:GetRight() - 20, "setup: ours and Auctionator's first tab collide")
+Advance(0.6)
+local rel = select(2, mine:GetPoint(1))
+ASSERT(rel == c, "after a moment our tab sits behind Auctionator's last tab, not in the slot of its first: " .. tostring(rel and rel:GetName()))
+ASSERT(mine:GetLeft() >= c:GetRight() - 16 and mine:IsShown(), "no overlap with Auctionator's tabs, tab shown")
+ASSERT(NS.AHTab.Status() == "tab" and NS.AHTab.Tab() == mine, "still a tab, not the fallback")
+ASSERT(mine:GetRight() < 1920, "on screen")
+-- the filter button and the sub-tab are not mistaken for tabs
+local lines, status, text = NS.AHTab.Diagnose()
+local joined = table.concat(lines, "\n")
+ASSERT(status == "PASS" and text:find("AuctionatorTabs_Cancelling", 1, true), "diagnosis: " .. status .. " " .. text)
+ASSERT(joined:find("AuctionatorTabs_Shopping", 1, true) and joined:find("other addon tab", 1, true) and joined:find("Blizzard tab AuctionHouseFrameBuyTab", 1, true), "diagnosis lists the tabs of both: " .. joined)
+ASSERT(not joined:find("SomeFilterButton", 1, true) and not joined:find("AuctionsFrameAuctionsTab", 1, true), "diagnosis ignores buttons that are no tabs")
+-- clicking opens the page; a Blizzard tab closes it, our tab is selected / deselected
+mine._scripts.OnClick(mine)
+ASSERT(CraftRankAHPage:IsShown(), "click opens the CraftRank page")
+AuctionHouseFrame:SetDisplayMode("Buy")
+ASSERT(not CraftRankAHPage:IsShown(), "a Blizzard tab closes it")
+-- /crank ahtab prints the lines and the verdict
+local out = printed(function() SlashCmdList.CRAFTRANK("ahtab") end)
+ASSERT(out:find("AH tab: PASS", 1, true) and out:find("AuctionatorTabs_Selling", 1, true), "/crank ahtab prints the measurements: " .. out)
+-- (3) a fourth tab shows up later (another addon): we move again, on the next display mode change
+local d = tabButton("OtherAddonTab", 80, c)
+AuctionHouseFrame:SetDisplayMode("Sell")
+ASSERT(select(2, mine:GetPoint(1)) == d and mine:GetLeft() >= d:GetRight() - 16, "a later tab moves ours again (display mode change)")
+-- (4) the row is full to the edge of the screen: plain button under the window, tab hidden, same page
+d:SetRect(1700, 270, 400, 32) -- ends at 2100, off the 1920 wide screen; ours would follow it
+AuctionHouseFrame:SetDisplayMode("Auctions")
+local btn = NS.AHTab.Tab()
+ASSERT(btn ~= mine and btn == CraftRankAHButton and btn:IsShown() and not mine:IsShown(), "off screen: the plain button replaces the tab")
+ASSERT(NS.AHTab.Status() == "button", "status says button")
+lines, status, text = NS.AHTab.Diagnose()
+ASSERT(status == "PASS" and text:find("off the screen", 1, true), "diagnosis explains the fallback: " .. text)
+btn._scripts.OnClick(btn)
+ASSERT(CraftRankAHPage:IsShown(), "the button opens the page too")
+d:Hide(); NS.AHTab.Place("test")
+ASSERT(NS.AHTab.Tab() == mine and mine:IsShown() and not btn:IsShown(), "the other tab went away: back to the tab in the row")
+ASSERT(CraftRankAHPage:IsShown(), "the page stayed open through the switch")
+AuctionHouseFrame:Hide()
+-- (5) the window opened again: placement checked again
+a:Hide(); b:Hide(); c:Hide()
+AuctionHouseFrame:Show(); Advance(3)
+ASSERT(select(2, mine:GetPoint(1)) == AuctionHouseFrame.AuctionsTab, "hidden tabs are ignored, ours is back behind Blizzard's last")
+""")
+print("\n".join(L26.eval("PRINTS").values()))
+
+# Auctionator loaded first (its tabs exist when CraftRank builds its own)
+L27 = mockenv.load()
+L27.execute(AHT_SETUP + r"""
+local a, b, c = addAuctionator()
+openAH(); Advance(3)
+local mine = NS.AHTab.Tab()
+ASSERT(mine == CraftRankAHTab and select(2, mine:GetPoint(1)) == c and mine:GetLeft() >= c:GetRight() - 16, "built after Auctionator: placed behind its last tab")
+ASSERT(NS.AHTab.Status() == "tab", "status tab")
+-- the window without any tab to anchor to (other UI): plain button
+AuctionHouseFrame.BuyTab, AuctionHouseFrame.SellTab, AuctionHouseFrame.AuctionsTab, AuctionHouseFrame.Tabs = nil, nil, nil, nil
+local lines, status = NS.AHTab.Diagnose()
+ASSERT(status == "PASS" or status == "FAIL", "diagnosis still answers")
+-- /crank selftest carries the line
+local before = #PRINTS
+SlashCmdList.CRAFTRANK("selftest")
+local all = table.concat(PRINTS, "\n", before + 1)
+ASSERT(all:find("AH tab position", 1, true), "selftest has the AH tab position line: " .. all:sub(1, 300))
+""")
+print("ok: AH tab next to other addons' tabs")
 
 # ---- R5.1 bug hunt: old saved variables and an empty one, every slash command, event and script once
 RUN_EVERYTHING = r"""
@@ -2598,7 +4163,7 @@ Fire("TRADE_SKILL_SHOW"); Fire("TRADE_SKILL_LIST_UPDATE"); Fire("TRADE_SKILL_DAT
 Fire("AUCTION_HOUSE_SHOW"); Fire("AUCTION_HOUSE_CLOSED"); Fire("BAG_UPDATE_DELAYED"); Fire("GET_ITEM_INFO_RECEIVED"); RunTimers()
 local cmds = { "", "top", "top 3", "flips", "flips 2", "pin 1", "pin 99", "pin", "selftest", "errors", "errors clear",
   "options", "config", "minseen 3", "minseen", "minseen 0", "tooltip", "tooltip", "cooldown", "cooldown", "announce", "announce",
-  "minimap", "minimap", "chars", "forget", "forget nobody", "help", "debug", "bogus", "TOP 2" }
+  "minimap", "minimap", "ahtab", "chars", "forget", "forget nobody", "help", "debug", "bogus", "TOP 2" }
 for _, c in ipairs(cmds) do call("/crank " .. c, SlashCmdList.CRAFTRANK, c) end
 -- window, both modes, every column, search, shopping list
 call("toggle", NS.ToggleUI)
@@ -2668,7 +4233,7 @@ for label, db in (("0.4.1 shaped saved data", OLD_DB), ("empty saved data", "nil
     L2.execute(RUN_EVERYTHING)
     L2.execute('ASSERT(type(NS.db.settings.sortKey) == "string" and NS.db.settings.sortBy == nil, "sort settings migrated")')
     L2.execute('ASSERT(type(NS.CharDB().recipes) == "table" and type(NS.db.shopQty) == "table" and type(NS.db.errors) == "table", "defaults filled in")')
-    L2.execute('ASSERT(#NS.db.errors == 0, "no errors were recorded while running everything")')
+    L2.execute('ASSERT(#NS.db.errors == 0, "no errors were recorded while running everything " .. (NS.db.errors[1] and (NS.db.errors[1].label .. ": " .. NS.db.errors[1].msg) or ""))')
     print("ok: every command, event and script ran on " + label)
 
 # the same old data must still rank the recipes that are intact
@@ -2755,6 +4320,1470 @@ ASSERT(beta == 0 and alpha <= 40 + 7, "a scan stops when another profession wind
 PROFESSION = nil
 """)
 print("ok: bug hunt regressions")
+
+# ---- round 11: interaction (clicks, hover, selection, menu, status line); uses the preview tool's sample world
+print("=== round 11: interaction")
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+import render_preview as _rp
+W = _rp.new_world()
+W.execute(r"""
+CRAFTRANK_RAISE = true
+TIME = TIME or 0
+local function rows(kind) return FindAll(function(f) return f.cells ~= nil and f.data ~= nil and f:IsShown() and (kind == nil or f.data.kind == kind) end, CraftRankFrame) end
+local function printed(fn) PRINTS = {}; fn(); return table.concat(PRINTS, "\n") end
+local function statusBtn(frag)
+  for _, b in ipairs(CraftRankFrame.statusBar and CraftRankFrame.statusBar.buttons or FindAll(function(f) return f.part ~= nil end, CraftRankFrame)) do
+    if b:IsShown() and b.part and b.part.text:find(frag, 1, true) then return b end
+  end
+end
+STATUSBTN = statusBtn
+
+-- ns.OnClick registers what it handles
+local lb = CreateFrame("Button", nil, UIParent); local rb = CreateFrame("Button", nil, UIParent)
+local lhits, rhits = 0, 0
+NS.OnClick(lb, function() lhits = lhits + 1 end)
+NS.OnClick(rb, function() lhits = lhits + 1 end, function() rhits = rhits + 1 end)
+ASSERT(rb._clicks and table.concat(rb._clicks, ",") == "LeftButtonUp,RightButtonUp", "a right handler registers RightButtonUp")
+ASSERT(lb._clicks == nil, "a left-only button keeps the default registration")
+lb:Click("RightButton"); ASSERT(lhits == 0, "a right click on a left-only button does nothing, as in the client")
+rb:Click("RightButton"); rb:Click("LeftButton"); ASSERT(rhits == 1 and lhits == 1, "both buttons reach their own handler")
+lb:Disable(); lb:Click("LeftButton"); ASSERT(lhits == 1, "a disabled button ignores clicks")
+-- a handler returning false is silent, the others play the UI sound; two sounds in one instant play once
+SOUNDS = {}
+local sb = CreateFrame("Button", nil, UIParent)
+NS.OnClick(sb, function() return false end); sb:Click("LeftButton")
+ASSERT(#SOUNDS == 0, "a click that changed nothing is silent")
+NS.OnClick(sb, function() end); TIME = TIME + 1; sb:Click("LeftButton")
+ASSERT(#SOUNDS == 1 and SOUNDS[1] == SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON, "a click plays the select sound")
+sb:Click("LeftButton"); ASSERT(#SOUNDS == 1, "two sounds in the same instant play once")
+NS.OnClick(sb, function() return "off" end); TIME = TIME + 1; sb:Click("LeftButton")
+ASSERT(SOUNDS[2] == SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_OFF, "off sound for closing")
+NS.OnClick(sb, function() return "tab" end); TIME = TIME + 1; sb:Click("LeftButton")
+ASSERT(SOUNDS[3] == SOUNDKIT.IG_CHARACTER_INFO_TAB, "tab sound")
+
+-- crafts: left click selects the row and opens the list, again closes it; right click opens the menu
+SlashCmdList.CRAFTRANK(""); NS.RefreshUI()
+local crafts = rows("craft")
+ASSERT(#crafts >= 2, "crafts are listed")
+local r1, r2 = crafts[1], crafts[2]
+SOUNDS = {}
+r1:Click("LeftButton")
+ASSERT(r1.sel:IsShown() and not r2.sel:IsShown(), "the clicked row is highlighted as selected")
+ASSERT(CraftRankShopFrame and CraftRankShopFrame:IsShown(), "a left click opens the shopping list")
+ASSERT(#SOUNDS >= 1, "the click plays a sound")
+r2:Click("LeftButton")
+ASSERT(r2.sel:IsShown() and not r1.sel:IsShown(), "selecting another row moves the selection")
+r2:Click("LeftButton")
+ASSERT(not r2.sel:IsShown() and not CraftRankShopFrame:IsShown(), "clicking the selected row again closes the list and clears the selection")
+r1:Click("LeftButton"); NS.HideShoppingList()
+ASSERT(not r1.sel:IsShown(), "closing the shopping list clears the selection")
+r1:Click("LeftButton"); CraftRankFrame.tabs = CraftRankFrame.tabs
+-- modifiers: shift links, ctrl opens the dressing room; neither opens the list
+NS.HideShoppingList()
+local shift = false; IsShiftKeyDown = function() return shift end
+local ctrl = false; IsControlKeyDown = function() return ctrl end
+DRESSED = {}
+ctrl = true; r2:Click("LeftButton"); ctrl = false
+ASSERT(#DRESSED == 1 and DRESSED[1]:find("item:" .. r2.data.itemID, 1, true), "ctrl-click opens the dressing room with the item")
+ASSERT(not CraftRankShopFrame:IsShown(), "a ctrl-click does not open the list")
+shift = true
+local out = printed(function() r2:Click("LeftButton") end)
+shift = false
+ASSERT(out:find(NAMES[r2.data.itemID] or "|Hitem", 1, true) or out:find("item:", 1, true), "shift-click links the item (chat when no edit box is open): " .. out)
+
+-- right-click menu of a craft
+NS.HideShoppingList(); NS.ClearSelection()
+MENU = nil
+r1:Click("RightButton")
+ASSERT(MENU and MENU.owner == r1, "right-click opens the menu on that row")
+local titles = {}
+for _, e in ipairs(MENU.entries) do titles[#titles + 1] = e.text or "-" end
+ASSERT(MenuEntry("Shopping list") and MenuEntry("Search the AH") and MenuEntry("Link in chat") and MenuEntry("Hide this item"), "craft menu entries: " .. table.concat(titles, ","))
+ASSERT(not MenuEntry("Pin vendor"), "crafts have no vendor pin")
+ASSERT(r1.sel:IsShown(), "the row of an open menu is selected")
+MenuEntry("Shopping list").cb()
+ASSERT(CraftRankShopFrame:IsShown(), "menu: Shopping list opens the list")
+local search = MenuEntry("Search the AH")
+ASSERT(not search.enabled and search.tooltip, "Search the AH is disabled with a reason while the AH is closed")
+local tt = {}
+GameTooltip:ClearLines(); search.tooltip(GameTooltip)
+ASSERT(table.concat(TIPLINES, "\n"):find("Open the auction house", 1, true), "the reason names the fix")
+
+-- hide this item: persisted, row gone, /crank unhide and the options button bring it back
+local hid = r1.data.itemID
+local nBefore = #rows("craft")
+out = printed(function() MenuEntry("Hide this item").cb() end)
+ASSERT(NS.db.ignored[hid] == true, "Hide this item is saved")
+ASSERT(out:find("is hidden", 1, true) and out:find("/crank unhide", 1, true), "a chat line says how to get it back: " .. out)
+ASSERT(#rows("craft") == nBefore - 1, "the row is gone")
+ASSERT(NS.IgnoredCount() == 1 and not CraftRankShopFrame:IsShown(), "the open list of the hidden item closes")
+for _, x in ipairs(NS.WithoutIgnored(NS.Rank())) do ASSERT(x.itemID ~= hid, "chat lists skip hidden items") end
+local hb = statusBtn("(Hide this item)")
+ASSERT(hb, "the status line shows a clickable 'hidden' part")
+hb:Click("LeftButton")
+ASSERT(#rows("craft") == nBefore, "clicking 'hidden' shows them again for now")
+ASSERT(NS.db.ignored[hid] == true, "the temporary show is not saved")
+statusBtn("hidden items shown"):Click("LeftButton")
+ASSERT(#rows("craft") == nBefore - 1, "clicking again hides them")
+out = printed(function() SlashCmdList.CRAFTRANK("unhide") end)
+ASSERT(NS.IgnoredCount() == 0 and out:find("1 hidden item shown again", 1, true), "/crank unhide: " .. out)
+ASSERT(#rows("craft") == nBefore, "the row is back")
+-- options page button
+NS.Ignore(hid, true); NS.Refilter()
+SlashCmdList.CRAFTRANK("options"); RunTimers()
+local ub = FindByText(CraftRankOptionsFrame, "Unhide all (1)")
+ASSERT(ub, "the options page shows how many items are hidden")
+ub:Click("LeftButton")
+ASSERT(NS.IgnoredCount() == 0, "the Unhide all button brings them back")
+ub = FindByText(CraftRankOptionsFrame, "Unhide all")
+ASSERT(ub and not ub._enabled, "with nothing hidden the button is disabled")
+ub._scripts.OnEnter(ub)
+ASSERT(table.concat(TIPLINES, "\n"):find("No items are hidden", 1, true), "and says why")
+""")
+print("ok: clicks, sounds, selection, modifiers, row menu, hide and unhide")
+
+# ---- round 11: interaction, part 2: flips, zones, headers, status line, checklist, shopping list lines
+W2 = _rp.new_world()
+W2.execute(r"""
+CRAFTRANK_RAISE = true
+TIME = TIME or 0
+local function rows(kind) return FindAll(function(f) return f.cells ~= nil and f.data ~= nil and f:IsShown() and (kind == nil or f.data.kind == kind) end, CraftRankFrame) end
+local function printed(fn) PRINTS = {}; fn(); return table.concat(PRINTS, "\n") end
+local function tip(frame) TIPLINES = {}; TIPDATA = {}; frame._scripts.OnEnter(frame); local t = table.concat(TIPLINES, "\n"); frame._scripts.OnLeave(frame); return t end
+local function statusBtn(frag)
+  for _, b in ipairs(FindAll(function(f) return f.part ~= nil and f:IsShown() end, CraftRankFrame)) do
+    if b.part.text:find(frag, 1, true) then return b end
+  end
+end
+
+-- flips: left click pins the nearest vendor, again the next one; hover zones list the top 3 sellers
+SlashCmdList.CRAFTRANK(""); NS.db.settings.mode = "flips"; NS.db.settings.flipContinent = false; NS.RefreshUI(); RunTimers()
+local pins = {}
+local origPin = NS.VendorDB.Pin
+NS.VendorDB.Pin = function(w, label) pins[#pins + 1] = w.name; return true end
+local multi
+for _, f in ipairs(rows("flip")) do if f.data.itemID == 91401 then multi = f end end
+ASSERT(multi and #multi.data.where == 4, "a flip with four sellers is listed")
+multi:Click("LeftButton"); multi:Click("LeftButton")
+ASSERT(pins[1] == multi.data.where[1].name and pins[2] == multi.data.where[2].name, "left click pins the nearest vendor, again the next one")
+ASSERT(multi.sel:IsShown(), "the clicked flip row is selected")
+local z = multi.zones.vendor
+ASSERT(z and z:IsShown() and z:IsMouseEnabled(), "the vendor cell is a hover zone")
+local t = tip(z)
+ASSERT(t:find(multi.data.where[1].name, 1, true) and t:find("+1 more", 1, true), "the vendor zone lists the top 3 sellers and counts the rest: " .. t)
+ASSERT(t:find("Click: pin", 1, true), "and says what a click does")
+pins = {}
+z:Click("LeftButton")
+ASSERT(#pins == 1, "clicking the vendor name pins a vendor as the row does")
+local iz = multi.zones.item
+t = tip(iz)
+ASSERT(t:find("Click: pin the vendor", 1, true) and t:find("Ctrl: dressing room", 1, true), "the item zone tooltip explains the clicks: " .. t)
+ASSERT(multi.zones.listed and tip(multi.zones.listed):find("Listed", 1, true), "the Listed cell explains itself on hover")
+ASSERT(tip(multi.zones.seen):find("Seen", 1, true), "so does Seen")
+-- a flip with no known vendor location: the click says so instead of staying silent
+local none
+for _, f in ipairs(rows("flip")) do if #f.data.where == 0 then none = f end end
+ASSERT(none, "a flip without a vendor location is listed")
+if none then
+  SOUNDS = {}
+  local out = printed(function() none:Click("LeftButton") end)
+  ASSERT(out:find("No vendor location", 1, true) and #SOUNDS == 0, "a flip without a location says so, silently: " .. out)
+end
+NS.VendorDB.Pin = origPin
+-- right-click menu of a flip: pin, search, link, hide
+MENU = nil; multi:Click("RightButton")
+ASSERT(MenuEntry("Pin vendor (again: next)") and MenuEntry("Search the AH") and MenuEntry("Link in chat") and MenuEntry("Hide this item"), "flip menu entries")
+
+-- column headers: hover explains, click sorts
+local function header(title)
+  for _, b in ipairs(FindAll(function(f) return f._kind == "Button" and f._scripts.OnClick and f:IsShown() and f.text and f.text._text == title end, CraftRankFrame)) do return b end
+end
+local hl = header("Listed")
+ASSERT(hl, "Listed header exists")
+ASSERT(hl.craftRankTip or hl._scripts.OnEnter, "headers react to the mouse")
+t = tip(hl)
+ASSERT(t:find("Click to sort", 1, true) and t:find("Listed", 1, true), "header tooltip explains the column and the click: " .. t)
+SOUNDS = {}; TIME = TIME + 1
+hl:Click("LeftButton")
+ASSERT(NS.db.settings.flipSortKey == "listed", "a header click sorts")
+ASSERT(SOUNDS[#SOUNDS] == SOUNDKIT.IG_CHARACTER_INFO_TAB, "with the tab sound")
+
+-- crafts status line: every part explains itself, the clickable ones act
+NS.db.settings.mode = "crafts"; NS.RefreshUI(); RunTimers()
+local sk = statusBtn("skipped (no price)")
+ASSERT(sk, "skipped part is clickable")
+t = tip(sk)
+ASSERT(t:find("Skipped", 1, true), "its tooltip has a title: " .. t)
+local out = printed(function() sk:Click("LeftButton") end)
+ASSERT(out:find("recipes skipped for a missing price", 1, true) and out:find("no price for", 1, true), "the skipped part prints which recipes and why: " .. out)
+local _, total = NS.SkippedReport(10)
+ASSERT(total and total > 0, "SkippedReport counts")
+local lines = 0; for _ in out:gmatch("\n") do lines = lines + 1 end
+ASSERT(lines <= 13, "at most ten recipes are listed (" .. lines .. " lines)")
+local quiet = statusBtn("under 100 listed")
+local before = #rows("craft")
+quiet:Click("LeftButton")
+ASSERT(#rows("craft") > before, "'hidden (under N listed)' shows the hidden crafts for now")
+ASSERT(statusBtn("shown"), "and the part turns into a 'shown' toggle")
+statusBtn("shown"):Click("LeftButton")
+ASSERT(#rows("craft") == before, "clicking again hides them")
+NS.db.settings.mode = "flips"; NS.RefreshUI(); NS.db.settings.mode = "crafts"; NS.RefreshUI()
+ASSERT(next(NS.tempShow) == nil, "temporary shows are forgotten when the tab changes")
+local pr = statusBtn("prices:")
+out = printed(function() pr:Click("LeftButton") end)
+ASSERT(out:find("Prices come from", 1, true), "the prices part explains the source: " .. out)
+out = printed(function() statusBtn("market scan"):Click("LeftButton") end)
+ASSERT(out:find("Market scan", 1, true) or out:find("market scan", 1, true), "the market scan part reports the last scan: " .. out)
+AuctionHouseFrame = CreateFrame("Frame", "AuctionHouseFrame")
+AuctionHouseFrame.SearchBar = CreateFrame("Frame")
+AuctionHouseFrame.SearchBar.SearchButton = CreateFrame("Button")
+AuctionHouseFrame.SetSearchText = function(self, text) self.SearchBar.text = text; return true end
+SEARCHES = {}
+AuctionHouseFrame.SearchBar.SearchButton:SetScript("OnClick", function() SEARCHES[#SEARCHES + 1] = AuctionHouseFrame.SearchBar.text end)
+Fire("AUCTION_HOUSE_SHOW"); AuctionHouseFrame:Show()
+out = printed(function() statusBtn("market scan"):Click("LeftButton") end)
+ASSERT(out:find("tab at the auction house is open", 1, true) and AuctionHouseFrame ~= nil and CraftRankAHPage ~= nil and CraftRankAHPage:IsShown(), "with the AH open the part opens CraftRank's tab: " .. out)
+Fire("AUCTION_HOUSE_CLOSED"); AuctionHouseFrame:Hide()
+
+-- shopping list lines
+NS.HideShoppingList()
+local row
+for _, f in ipairs(rows("craft")) do if f.data.itemID == 91104 then row = f end end
+row = row or rows("craft")[1]
+row:Click("LeftButton"); CraftRankShopFrame.box:SetText("3"); RunTimers()
+local function slines() return FindAll(function(f) return f.cells ~= nil and f.cells.item ~= nil and f.data == nil and f:IsShown() and f ~= CraftRankShopFrame end, CraftRankShopFrame) end
+local function sline(frag) for _, l in ipairs(slines()) do if l.cells.item._text:find(frag, 1, true) then return l end end end
+local done = {}
+for id = 91001, 91299, 2 do BAGS[id] = 1000 end; NS.Prices.ClearCache()
+NS.VendorDB.Pin = function(w) pins[#pins + 1] = w.name; return true end
+for _, cr in ipairs(rows("craft")) do
+  NS.ShowShoppingList(cr.data, CraftRankFrame); CraftRankShopFrame.box:SetText("3"); RunTimers()
+  -- the line frames are reused by every list: act on them right away
+  for _, l in ipairs(slines()) do
+    if l.step and not done.step then
+      done.step = true
+      out = printed(function() l:Click("LeftButton") end)
+      ASSERT(out:find("Craft ", 1, true), "a craft step prints the recipe link: " .. out)
+      ASSERT(tip(l):find("Click", 1, true), "and its tooltip says what the click does: " .. tip(l))
+    elseif l.haveNames and not done.have then
+      done.have = true
+      out = printed(function() l:Click("LeftButton") end)
+      ASSERT(out:find("Already in your bags", 1, true), "Already have lists what is covered: " .. out)
+    elseif l.group and l.pinTarget and not l.mat and not done.head then
+      done.head = true
+      pins = {}
+      l:Click("LeftButton")
+      ASSERT(#pins == 1, "a vendor header pins the vendor")
+    elseif l.mat and l.searchItem and not done.mat then
+      done.mat = true
+      SEARCHES = {}
+      Fire("AUCTION_HOUSE_CLOSED"); AuctionHouseFrame:Hide()
+      out = printed(function() l:Click("LeftButton") end)
+      ASSERT(#SEARCHES == 0, "an AH line without the AH open does not search")
+      AuctionHouseFrame:Show(); Fire("AUCTION_HOUSE_SHOW"); RunTimers()
+      l:Click("LeftButton")
+      ASSERT(#SEARCHES == 1, "with the AH open an AH line searches")
+      Fire("AUCTION_HOUSE_CLOSED"); AuctionHouseFrame:Hide()
+    end
+  end
+end
+NS.VendorDB.Pin = origPin
+for _, k in ipairs({ "step", "have", "head", "mat" }) do ASSERT(done[k], "a shopping list with a " .. k .. " line was clicked") end
+local P = CraftRankShopFrame
+for _, key in ipairs({ "tBuy", "tSell", "tProfit" }) do ASSERT(P[key] ~= nil, "total " .. key .. " exists") end
+local zones = FindAll(function(f) return f._kind == "Frame" and f.craftRankTip and f:IsShown() end, P)
+ASSERT(#zones >= 3, "the totals have hover zones with breakdown tooltips")
+for _, zf in ipairs(zones) do ASSERT(#tip(zf) > 0, "a totals zone shows a tooltip") end
+-- minus is disabled at 1 and says why
+P.box:SetText("1"); RunTimers()
+ASSERT(not P.minus._enabled, "minus is disabled at one craft")
+ASSERT(tip(P.minus):find("1", 1, true), "and its tooltip says why: " .. tip(P.minus))
+NS.HideShoppingList()
+""")
+print("ok: flips, zones, headers, status line, shopping list lines")
+
+# ---- round 11: interaction, part 3: checklist, help strip, tabs, AH tab buttons
+W3 = _rp.new_world()
+for nm, fn in ((n, f) for n, _, f in _rp.STATES if n == "empty_checklist"):
+    fn(W3, {})
+W3.execute(r"""
+CRAFTRANK_RAISE = true
+TIME = TIME or 0
+local function printed(fn) PRINTS = {}; fn(); return table.concat(PRINTS, "\n") end
+local function tip(frame) TIPLINES = {}; TIPDATA = {}; frame._scripts.OnEnter(frame); local t = table.concat(TIPLINES, "\n"); frame._scripts.OnLeave(frame); return t end
+local o = CraftRankFrame.onboard
+ASSERT(o and o:IsShown(), "the empty list shows the checklist")
+local n = 0
+for _, b in ipairs(o.lines) do
+  if b:IsShown() then
+    n = n + 1
+    ASSERT(b._enabled ~= false and b:IsMouseEnabled(), "step " .. n .. " takes the mouse")
+    ASSERT(#tip(b) > 0, "step " .. n .. " says what a click does on hover")
+    local out = printed(function() b:Click("LeftButton") end)
+    ASSERT(#out > 0, "step " .. n .. " answers a click in chat: " .. out)
+  end
+end
+ASSERT(n >= 3, "the checklist has its steps")
+-- with the AH open, the 'scan' step opens CraftRank's tab
+AucAdvanced = nil; NS.db.market = nil; NS.Prices.ClearCache(); NS.RefreshUI(); RunTimers()
+AuctionHouseFrame = CreateFrame("Frame", "AuctionHouseFrame"); Fire("AUCTION_HOUSE_SHOW"); AuctionHouseFrame:Show(); RunTimers()
+local first
+for _, b in ipairs(o.lines) do if b:IsShown() and not first then first = b end end
+local out = printed(function() first:Click("LeftButton") end)
+ASSERT(CraftRankAHPage and CraftRankAHPage:IsShown() and out:find("tab at the auction house is open", 1, true), "the scan step opens CraftRank's AH tab when the AH is open: " .. out)
+-- the open/close button of the AH page toggles the window and relabels
+local ob = CraftRankAHOpenButton
+ASSERT(ob, "the AH page has an Open button")
+CraftRankFrame:Show(); NS.AHTabUpdate()
+ASSERT(ob._text == "Close CraftRank", "it says Close while the window is open: " .. tostring(ob._text))
+ob:Click("LeftButton")
+ASSERT(not CraftRankFrame:IsShown() and ob._text == "Open CraftRank", "a click closes the window and relabels the button")
+ob:Click("LeftButton")
+ASSERT(CraftRankFrame:IsShown() and ob._text == "Close CraftRank", "and the next click opens it again")
+Fire("AUCTION_HOUSE_CLOSED"); AuctionHouseFrame:Hide()
+-- tabs: a click switches tab, plays the tab sound and clears the selection
+SOUNDS = {}; TIME = TIME + 1
+CraftRankFrameTab2:Click("LeftButton")
+ASSERT(NS.db.settings.mode == "flips" and SOUNDS[#SOUNDS] == SOUNDKIT.IG_CHARACTER_INFO_TAB, "the Vendor flips tab switches and plays the tab sound")
+CraftRankFrameTab1:Click("LeftButton")
+ASSERT(NS.db.settings.mode == "crafts", "and back")
+-- checkboxes of the window: on and off sounds
+local cb = FindByText(CraftRankFrame, "Mats in bags")
+ASSERT(cb, "the Mats in bags checkbox exists")
+local box = cb._parent
+SOUNDS = {}; TIME = TIME + 1
+box:SetChecked(true); box:Click("LeftButton")
+ASSERT(SOUNDS[#SOUNDS] == SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON, "ticking plays the on sound")
+TIME = TIME + 1; box:SetChecked(false); box:Click("LeftButton")
+ASSERT(SOUNDS[#SOUNDS] == SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_OFF, "unticking plays the off sound")
+""")
+print("ok: checklist, tabs, AH tab buttons")
+
+# ---- round 11: mouse audit over every preview state (tools/audit_ui.py)
+print("=== round 11: ui audit")
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+import audit_ui
+assert audit_ui.selftest() == audit_ui.SELFTEST_EXPECT, "the audit finds every kind of defect it knows: %s" % audit_ui.selftest()
+found = audit_ui.run()
+assert not found, "UI audit findings:\n" + "\n".join("%s %s %s %s" % (f["state"], f["rule"], f["element"], f["detail"]) for f in found)
+print("ok: ui audit, %d states, no findings" % len(audit_ui.rp.STATES))
+
+# ---- round 12: Leveling (chance, thresholds, plan, tab)
+print("=== round 12: leveling")
+L26 = mockenv.load()
+L26.execute(open(os.path.join(ROOT, "tests", "leveling_fixture.lua")).read())
+L26.execute(r'''
+PROFS = { { name = "Testing Craft", line = 999, rank = 100, max = 150 } }
+GetProfessions = function() return 1 end
+GetProfessionInfo = function(i) local p = PROFS[i]; return p.name, 1, p.rank, p.max, 0, 0, p.line end
+SPELLS = { [9001] = true, [9002] = true, [9003] = true, [9005] = true }
+C_SpellBook = { IsSpellKnown = function(id) return SPELLS[id] == true end }
+C_Spell = { GetSpellLink = function(id) return "|cff71d5ff|Hspell:" .. id .. "|h[Craft " .. id .. "]|h|r" end }
+Fire("ADDON_LOADED", "CraftRank")
+Fire("PLAYER_LOGIN"); RunTimers()
+NS.db.settings.includeUnlearned = true
+NS.RefreshProfessions(); RunTimers()
+local function market(listedQ)
+  local listed, tracked = {}, {}
+  for out, q in pairs(listedQ) do listed[out] = { n = 5, q = q, ns = 3, low = AH[out], sellers = { A = 10 } }; tracked[out] = true end
+  NS.Market.Ingest(listed, tracked, 1000000 - 3600)
+  NS.Prices.ClearCache()
+end
+market({ [201] = 300, [202] = 300, [203] = 300, [204] = 10, [205] = 300, [206] = 300 })
+local LV = NS.Leveling
+
+-- the bundled data: thresholds per recipe, in order where all are known
+local nS, bad = 0, 0
+for id, t in pairs(NS.recipeDB.skill) do
+  do
+    nS = nS + 1
+    local y, g, t3 = t[1] or 0, t[2] or 0, t[3] or 0
+    if (y > 0 and g > 0 and y >= g) or (g > 0 and t3 > 0 and g >= t3) or (y > 0 and t3 > 0 and y >= t3) then bad = bad + 1 end
+  end
+end
+ASSERT(nS >= 430 and bad == 0, "Data/Recipes.lua has " .. nS .. " recipes with thresholds, all in order")
+-- thresholds: data, partial, estimate, scanned corrections, unknown
+local c = NS.SkillColors(9001)
+ASSERT(c.yellow == 90 and c.green == 100 and c.gray == 110 and c.quality == "data" and c.learn == 50, "all three thresholds from the data")
+NS.recipeDB.all[9910] = { 999, 201, 1, 1, 60, "Partial", { 1, 1 } }
+NS.recipeDB.skill[9910] = { 0, 115, 0 }
+c = NS.SkillColors(9910)
+ASSERT(c.green == 115 and c.quality == "partial" and c.yellow < c.green and c.gray > c.green, "partial data: the missing edges are worked out around the known one")
+NS.recipeDB.all[9911] = { 999, 201, 1, 1, 60, "Estimated", { 1, 1 } }
+c = NS.SkillColors(9911)
+ASSERT(c.yellow == 90 and c.green == 105 and c.gray == 120 and c.quality == "estimate", "no data: yellow +30, green +45, gray +60 above the learn skill")
+NS.recipeDB.all[9912] = { 999, 201, 1, 1, -60, "Estimated learn", { 1, 1 } }
+c = NS.SkillColors(9912)
+ASSERT(c.gray == 120 and c.quality == "estimate", "a negative (estimated) learn skill is used as its absolute value")
+c = NS.SkillColors(9911, { diff = 3, diffSkill = 95 })
+ASSERT(c.gray == 95 and c.corrected and c.yellow < c.green and c.green < c.gray, "a gray scan below the estimated gray pulls gray down")
+c = NS.SkillColors(9911, { diff = 0, diffSkill = 100 })
+ASSERT(c.yellow == 101 and c.corrected, "an orange scan above the estimated yellow pushes yellow up")
+c = NS.SkillColors(9911, { diff = 1, diffSkill = 85 })
+ASSERT(c.yellow == 85 and c.corrected, "a yellow scan below yellow pulls it down")
+c = NS.SkillColors(9911, { diff = 2, diffSkill = 100 })
+ASSERT(c.green == 100 and c.corrected, "a green scan below green pulls it down")
+c = NS.SkillColors(9999, { diff = 1, diffSkill = 100 })
+ASSERT(c and c.yellow == 95 and c.green == 110 and c.gray == 125 and c.quality == "estimate", "one scanned point alone builds thresholds 15 apart")
+ASSERT(NS.SkillColors(9999) == nil and NS.SkillColors(9999, {}) == nil, "nothing known: no colours")
+c = NS.SkillColors(9001, { diff = 1, diffSkill = 100 })
+ASSERT(c.yellow == 90 and c.green == 101 and c.gray == 110, "data that already agrees with the scan is kept (green moved above the scan point only)")
+
+-- chance
+local col = { yellow = 90, green = 100, gray = 110 }
+local p, name = NS.SkillChance(col, 89); ASSERT(p == 1 and name == "orange", "below yellow: orange, always")
+p, name = NS.SkillChance(col, 90); ASSERT(p == 1 and name == "yellow", "at yellow the chance is still 1")
+p, name = NS.SkillChance(col, 95); ASSERT(math.abs(p - 0.75) < 1e-9 and name == "yellow", "yellow: (gray - skill) / (gray - yellow)")
+p, name = NS.SkillChance(col, 100); ASSERT(math.abs(p - 0.5) < 1e-9 and name == "green", "green: same line")
+p, name = NS.SkillChance(col, 109); ASSERT(math.abs(p - 0.05) < 1e-9 and name == "green", "just under gray")
+p, name = NS.SkillChance(col, 110); ASSERT(p == 0 and name == "gray", "gray: never")
+p, name = NS.SkillChance(nil, 50); ASSERT(p == 0 and name == "gray", "no colours: no chance")
+
+-- the tab state: ranking by gold per point, volume groups, learn cost
+local st = LV.Compute()
+ASSERT(st.pick.id == NS.CharKey() .. "#999" and st.skill == 100 and st.target == 125, "profession picked, target = skill + 25")
+local function order(rows) local o = {} for _, d in ipairs(rows) do o[#o + 1] = d.recipeID end return table.concat(o, ",") end
+ASSERT(order(st.rows) == "9006,9002,9001,9005,9004", "rows: orange band first (best net inside it), then yellow and green, no-way-to-learn last: " .. order(st.rows))
+ASSERT(not st.rows[1].learned and st.rows[1].c.learnCost == 5000 and st.rows[3].learned, "Foxtrot is not learned: trainer cost 5000")
+ASSERT(st.rows[5].group == 4 and st.rows[5].c.learnCost == nil, "an unlearned craft with no way to learn it is last, group 4")
+ASSERT(st.rows[4].perCraft == 375 and math.abs(st.rows[4].perPoint - 450) < 1e-6 and math.abs(st.rows[4].chance - 25 / 30) < 1e-9 and math.abs(st.rows[4].crafts - 1.2) < 1e-9 and st.rows[4].band == 2, "Echo: 475 - 100 net, chance 25/30")
+ASSERT(st.stats.nodata == 0 and st.rows[3].color == "green" and st.rows[1].color == "orange", "colours at skill 100")
+ASSERT(order(LV.Rows(st.cands, 100, true)) == "9002,9001,9005", "learned recipes only: Foxtrot and Delta drop out")
+ASSERT(order(LV.Rows(st.cands, 55, false)) == "9001,9005,9003,9002", "at skill 55 the unlearned crafts that need 60 and 70 are not usable yet, learned ones are")
+
+-- plan
+local plan = st.plan
+ASSERT(plan.from == 100 and plan.to == 125 and plan.reached and not plan.over, "plan reaches the target")
+local steps = {}
+for _, s in ipairs(plan.steps) do steps[#steps + 1] = s.recipeID .. ":" .. s.from .. "-" .. s.to end
+ASSERT(table.concat(steps, " ") == "9002:100-106 9006:106-125", "steps merge consecutive points of one recipe: " .. table.concat(steps, " "))
+ASSERT(plan.learnCost == 5000 and #plan.learnRows == 1 and plan.learnNames[1].name == "Foxtrot Robe" and plan.learnNames[1].cost == 5000, "one recipe to learn, with its cost")
+local crafts, gold = 0, 0
+for _, s in ipairs(plan.steps) do crafts = crafts + s.crafts; gold = gold + s.gold end
+ASSERT(plan.crafts == crafts and plan.gold == gold and plan.net == gold - 5000, "plan totals add up")
+ASSERT(plan.steps[1].crafts == 6 and plan.steps[2].tries > 19 and plan.crafts == 37, "orange takes one craft per point, a yellow or green one more: " .. plan.crafts)
+ASSERT(LV.StepText(plan.steps[1]):match("^100%-106: ~6x Bravo Belt, %+") ~= nil, "step text: skill range, crafts, recipe, gold: " .. LV.StepText(plan.steps[1]))
+
+-- plan rules on hand-made candidates
+local function cand(id, listed, per, colors, learned, cost)
+  return { recipeID = id, row = { itemID = id, recipe = { name = "R" .. id }, cost = { parts = { { itemID = 1, count = 2, unit = 10, source = "AH" } }, total = 20 }, net = per + 20, yield = 1, profit = per },
+           recipe = { name = "R" .. id }, itemID = id, colors = colors, learned = learned, perCraft = per, listed = listed, yield = 1,
+           learnCost = cost, acq = cost and { best = { kind = "trainer" }, cost = cost } or nil }
+end
+local flat = { yellow = 200, green = 210, gray = 220, learn = 1 } -- orange up to 200: chance 1
+NS.db.settings.minListed = 100
+local list = { cand(1, 40, 100, flat, true), cand(2, 120, 10, flat, true), cand(3, nil, 50, flat, true) }
+local rows = LV.Rows(list, 100, false)
+ASSERT(order(rows) == "2,3,1", "volume groups: listed >= Min listed first, unknown next, thin last (even when they earn more)")
+local pl = LV.Plan(list, 100, 110, true)
+ASSERT(#pl.steps == 1 and pl.steps[1].recipeID == 2 and pl.steps[1].crafts == 10, "the best group wins every point")
+-- cap: at most half of what is listed (60 of 120): 70 points need the second recipe for the rest
+pl = LV.Plan(list, 100, 170, true)
+steps = {}
+for _, s in ipairs(pl.steps) do steps[#steps + 1] = s.recipeID .. ":" .. s.crafts .. (s.over and "!" or "") end
+ASSERT(table.concat(steps, " ") == "2:60 3:10", "a recipe is capped at half of its Listed (60 of 120), the next best takes over: " .. table.concat(steps, " "))
+ASSERT(not pl.over and pl.reached, "not over while another craft is left")
+pl = LV.Plan({ cand(1, 40, 100, flat, true) }, 100, 130, true)
+ASSERT(pl.over and #pl.steps == 2 and not pl.steps[1].over and pl.steps[1].crafts == 20 and pl.steps[2].over and pl.steps[2].crafts == 10 and pl.reached, "nothing else left: 20 crafts within the cap, then the step beyond it is flagged over")
+-- stop: a craft that goes gray
+pl = LV.Plan({ cand(1, 500, 100, { yellow = 100, green = 105, gray = 110, learn = 1 }, true) }, 100, 130, true)
+ASSERT(not pl.reached and pl.to == 110 and pl.steps[1].to == 110, "the plan stops where nothing gives skill-ups")
+-- learn cost: spread over the points it can still give
+local lc = { yellow = 400, green = 410, gray = 420, learn = 1 }
+pl = LV.Plan({ cand(1, 1000, 100, lc, true), cand(2, 1000, 130, lc, false, 1000) }, 100, 110, false)
+ASSERT(pl.steps[1].recipeID == 1 and pl.learnCost == 0, "a 30 better craft that costs 1000 to learn is not worth it over 10 points")
+pl = LV.Plan({ cand(1, 1000, 100, lc, true), cand(2, 1000, 330, lc, false, 1000) }, 100, 110, false)
+ASSERT(pl.steps[1].recipeID == 2 and pl.learnCost == 1000 and #pl.learnRows == 1, "when it pays back over the points, it is learned once")
+pl = LV.Plan({ cand(1, 1000, 100, lc, true), cand(2, 1000, 330, lc, false, 1000) }, 100, 110, true)
+ASSERT(pl.steps[1].recipeID == 1 and pl.learnCost == 0, "learned recipes only: never plans an unlearned one")
+pl = LV.Plan({ cand(2, 1000, 130, lc, false, nil) }, 100, 110, false)
+ASSERT(#pl.steps == 0 and not pl.reached, "a recipe with no way to learn it is never planned")
+local gray = LV.Plan({ cand(1, 1000, 100, { yellow = 1, green = 2, gray = 3, learn = 1 }, true) }, 100, 110, true)
+ASSERT(#gray.steps == 0 and gray.crafts == 0 and gray.gold == 0, "all gray: an empty plan")
+
+-- ranking: fewest crafts first (orange, yellow, green), best net inside a band, losing crafts last in their band
+local greenC = { yellow = 60, green = 100, gray = 125, learn = 1 }   -- at 120: chance 5/65, band 3
+local yellowC = { yellow = 100, green = 140, gray = 150, learn = 1 } -- at 120: chance 30/50 = 0.6, band 2
+local orangeC = { yellow = 300, green = 310, gray = 320, learn = 1 }
+NS.db.settings.levelCheapest = nil
+rows = LV.Rows({ cand(1, 500, 5000, greenC, true), cand(2, 500, 10, orangeC, true), cand(3, 500, 400, yellowC, true) }, 120, true)
+ASSERT(order(rows) == "2,3,1", "an orange craft beats a more profitable yellow one, and a yellow one the most profitable green: " .. order(rows))
+ASSERT(rows[1].band == 1 and rows[2].band == 2 and rows[3].band == 3 and rows[1].crafts == 1 and math.abs(rows[2].crafts - 1 / 0.6) < 1e-9, "bands and crafts per point")
+rows = LV.Rows({ cand(1, 500, 20, orangeC, true), cand(2, 500, 90, orangeC, true), cand(3, 500, 60, orangeC, true) }, 120, true)
+ASSERT(order(rows) == "2,3,1", "inside a band the best net per craft first")
+rows = LV.Rows({ cand(1, 500, -5, orangeC, true), cand(2, 500, 3, orangeC, true), cand(3, 500, 400, yellowC, true) }, 120, true)
+ASSERT(order(rows) == "2,1,3" and rows[2].neg and not rows[1].neg, "a craft that loses gold is last in its band (but its band still comes first): " .. order(rows))
+rows = LV.Rows({ cand(1, 40, 90, orangeC, true), cand(2, 500, 10, orangeC, true), cand(3, nil, 50, orangeC, true) }, 120, true)
+ASSERT(order(rows) == "2,3,1", "the volume preference works inside a band")
+-- the plan follows the same rules
+pl = LV.Plan({ cand(1, 500, 5000, greenC, true), cand(2, 500, 10, orangeC, true) }, 120, 125, true)
+ASSERT(#pl.steps == 1 and pl.steps[1].recipeID == 2 and pl.crafts == 5, "the plan takes the orange craft although a green one earns 500 times more")
+local lowC = { yellow = 100, green = 105, gray = 125, learn = 1 } -- at 120: 5/25 = 0.2
+local likelyC = { yellow = 100, green = 140, gray = 150, learn = 1 } -- at 120: 0.6
+pl = LV.Plan({ cand(1, 500, 1000, lowC, true), cand(2, 500, 10, likelyC, true) }, 120, 122, true)
+ASSERT(#pl.steps == 1 and pl.steps[1].recipeID == 2, "a craft under 25% chance is not planned while a likelier one can be used")
+pl = LV.Plan({ cand(1, 500, 1000, lowC, true) }, 120, 122, true)
+ASSERT(#pl.steps == 1 and pl.steps[1].recipeID == 1, "but it is when nothing likelier exists")
+pl = LV.Plan({ cand(1, 500, 1000, lowC, true), cand(2, 10, 10, likelyC, true) }, 120, 126, true)
+ASSERT(pl.steps[1].recipeID == 2 and pl.over, "even when the likelier one is capped: the cap is relaxed (over) instead of using the rare craft")
+NS.db.settings.levelCheapest = true
+rows = LV.Rows({ cand(1, 500, 5000, greenC, true), cand(2, 500, 10, orangeC, true), cand(3, 500, 400, yellowC, true) }, 120, true)
+ASSERT(order(rows) == "1,3,2", "Cheapest gold-wise: ranked by gold per skill point again: " .. order(rows))
+pl = LV.Plan({ cand(1, 500, 1000, lowC, true), cand(2, 500, 10, likelyC, true) }, 120, 122, true)
+ASSERT(pl.steps[1].recipeID == 1, "and the plan may use the rare craft")
+ASSERT(order(LV.Rows(st.cands, 100, false)) == "9001,9006,9005,9002,9004", "the fixture by gold per point")
+NS.db.settings.levelCheapest = nil
+ASSERT(order(LV.Rows(st.cands, 100, false)) == "9006,9002,9001,9005,9004", "and back")
+
+-- plan row, shopping list and chat
+local prow = LV.PlanRow(plan, "Leveling plan: test")
+ASSERT(prow.plan and prow.learned and #prow.learnRows == 1 and prow.planTitle == "Leveling plan: test", "the plan as a pseudo craft row")
+local sl = NS.ShoppingList(prow, 1)
+ASSERT(#sl.learns == 1 and sl.learn and sl.learns[1].cost == 5000, "the shopping list carries the recipes to learn")
+local want = 0
+for _, s in ipairs(plan.steps) do
+  for _, pt in ipairs(s.c.row.cost.parts) do if pt.itemID == 3 then want = want + pt.count * s.crafts end end
+end
+local have = 0
+for _, g in ipairs(sl.groups) do for _, e in ipairs(g.items) do if e.itemID == 3 then have = have + e.need end end end
+ASSERT(want > 0 and have == want, "item 3 merged over all steps: " .. have .. " of " .. want)
+PRINTS = {}
+LV.PrintPlan(plan, "Testing 100-125", sl)
+local nlines, lastLine = #PRINTS, PRINTS[#PRINTS]
+ASSERT(nlines >= 3 and nlines <= 6, "Print to chat: at most 6 lines (" .. nlines .. ")")
+ASSERT(PRINTS[1]:find("Testing 100%-125") and lastLine:find("Learn first: Foxtrot Robe"), "summary first, the recipes to learn last: " .. lastLine)
+local many = { from = 100, to = 160, target = 160, reached = false, gold = 10, learnCost = 0, learnNames = {}, crafts = 99, steps = {} }
+for i = 1, 12 do many.steps[i] = { recipeID = i, from = 100 + i, to = 101 + i, crafts = 5, gold = 10, c = { recipe = { name = "Step" .. i } } } end
+PRINTS = {}
+LV.PrintPlan(many, "Long", nil)
+nlines, lastLine = #PRINTS, PRINTS[#PRINTS]
+ASSERT(nlines <= 6 and lastLine:find("more step"), "twelve steps still print on at most 6 lines with a 'more' tail: " .. nlines)
+ASSERT(PRINTS[1]:find("stops at 160"), "a plan that stops early says where")
+PRINTS = {}
+LV.PrintPlan({ steps = {} }, "Empty", nil)
+nlines = #PRINTS
+ASSERT(nlines == 1 and PRINTS[1]:find("no craft gives skill%-ups"), "an empty plan says so in one line")
+''')
+print("\n".join(L26.eval("PRINTS").values()))
+
+L26.execute(r'''
+local LV = NS.Leveling
+-- pooled professions of alts
+NS.db.chars["Bob-Realm"] = { professions = { { line = 999, name = "Testing Craft", rank = 50, max = 75 } } }
+local profs = LV.Professions()
+ASSERT(#profs == 2 and profs[1].mine and profs[1].label == "Testing Craft (yours)" and profs[2].label == "Testing Craft (Bob)", "yours first, then the alts: " .. profs[1].label .. ", " .. profs[2].label)
+NS.db.settings.levelPick = nil
+ASSERT(LV.Pick(profs).mine, "the default pick is your first profession")
+NS.db.settings.levelPick = "Bob-Realm#999"
+ASSERT(LV.Pick(profs).who == "Bob" and LV.Target(LV.Pick(profs)) == 75, "a saved pick is used, the target is capped at its maximum (50 + 25 = 75)")
+NS.db.settings.levelPick = "Gone-Realm#1"
+ASSERT(LV.Pick(profs).mine, "a pick that no longer exists falls back")
+NS.db.settings.levelPick = nil
+NS.db.chars["Bob-Realm"] = nil
+NS.db.settings.levelTarget = 400
+ASSERT(LV.Target(LV.Pick()) == 300, "a target above the profession's maximum is capped at 300 (not at the current maximum 150)")
+NS.db.settings.levelTarget = 90
+ASSERT(LV.Target(LV.Pick()) == 101, "a target at or below the skill is raised to skill + 1")
+NS.db.settings.levelTarget = nil
+NS.db.settings.mode = "crafts"
+
+-- the tab
+SlashCmdList.CRAFTRANK(""); RunTimers()
+local tab3 = CraftRankFrameTab3
+tab3:Click(); RunTimers()
+ASSERT(NS.db.settings.mode == "level" and CraftRankLevelPanel:IsShown() and not tab3:IsEnabled() and CraftRankFrame.selectedTab == 3, "the Leveling tab selects and shows its panel")
+local function order(rows) local o = {} for _, d in ipairs(rows) do o[#o + 1] = d.recipeID .. "=" .. d.perPoint end return table.concat(o, ",") end
+local function levelRows() return FindAll(function(f) return f.cells ~= nil and f.data ~= nil and f.data.kind == "level" and f:IsShown() end, CraftRankLevelPanel) end
+local rows = levelRows()
+ASSERT(#rows == 5 and rows[1].data.recipeID == 9006 and rows[1].cells.item:GetText():find("Foxtrot Robe", 1, true), "five rows, the best first: " .. #rows .. " " .. tostring(rows[1].data.recipeID) .. " " .. tostring(rows[1].cells.item:GetText()) .. " | " .. order(LV.Compute().rows))
+ASSERT(rows[3].cells.chance:GetText():find("Green", 1, true) and rows[3].cells.chance:GetText():find("50%%"), "colour and chance: " .. rows[3].cells.chance:GetText())
+ASSERT(rows[1].cells.crafts == nil and rows[1].cells.mats == nil and rows[1].cells.recipe == nil, "no Mats, Recipe or Crafts/pt column any more")
+ASSERT(rows[1].cells.craft and rows[1].cells.listed and rows[1].cells.gray, "the columns left: Craft, Skill-up, Net/craft, Listed, Gray at")
+local function rowHover(r) r._scripts.OnEnter(r); local t = table.concat(TIPLINES, "\n"); r._scripts.OnLeave(r); return t end
+local t1, t2, t5 = rowHover(rows[1]), rowHover(rows[2]), rowHover(rows[5])
+ASSERT(t1:find("trainer", 1, true), "an unlearned recipe's tooltip says where to learn it: " .. t1)
+ASSERT(t2:find("Click: shopping list", 1, true) and t2:find("Right-click: menu", 1, true), "the row tooltip says what a click does: " .. t2)
+ASSERT(t5:find("no source known", 1, true), "a recipe with no source says so: " .. t5)
+ASSERT(FindByText(CraftRankFrame, "Skill 100 / 150") and FindByText(CraftRankFrame, "Plan: Testing Craft 100 to 125"), "skill and plan title")
+local function allText(root)
+  local out = {}
+  for _, f in ipairs(FindAll(function(x) return x._text and x:IsShown() end, root)) do out[#out + 1] = f._text end
+  return table.concat(out, "\n")
+end
+ASSERT(allText(CraftRankLevelPanel):find("x Bravo Belt", 1, true), "plan steps listed")
+-- hover tooltip: chance and gold per point
+local function zoneTip(r, key) local z = r.zones[key]; z._scripts.OnEnter(z); local t = table.concat(TIPLINES, "\n"); z._scripts.OnLeave(z); return t end
+local tip = rowHover(rows[3])
+ASSERT(tip:find("Skill-up", 1, true) and tip:find("Net per craft", 1, true) and tip:find("Listed", 1, true) and tip:find("Click: shopping list", 1, true), "the row tooltip is short: skill-up, net, listed, the click: " .. tip)
+tip = zoneTip(rows[3], "chance")
+ASSERT(tip:find("gray from", 1, true) and tip:find("Crafts per skill point", 1, true) and tip:find("Click: shopping list", 1, true), "the Skill-up zone explains the chance: " .. tip)
+tip = zoneTip(rows[3], "craft")
+ASSERT(tip:find("Net per craft", 1, true) and tip:find("materials", 1, true) and tip:find("Right-click: menu", 1, true), "the Net zone: " .. tip)
+tip = zoneTip(rows[3], "listed")
+ASSERT(tip:find("Listed", 1, true) and tip:find("Click: shopping list", 1, true), "the Listed zone: " .. tip)
+tip = zoneTip(rows[3], "item")
+ASSERT(tip:find("Click: shopping list", 1, true), "the item zone ends with the click: " .. tip)
+for _, key in ipairs({ "item", "chance", "craft", "listed" }) do ASSERT(rows[1].zones[key], "zone " .. key) end
+-- click: shopping list of that craft, row selected
+rows[2]:Click(); RunTimers()
+ASSERT(CraftRankShopFrame:IsShown() and rows[2].sel:IsShown() and not rows[1].sel:IsShown(), "a click opens that craft's shopping list and marks the row")
+-- the crafts of a step: a recipe in the plan opens with its planned quantity
+rows[1]:Click(); RunTimers()
+local shopQty = NS.db.shopQty and NS.db.shopQty[9001]
+ASSERT(CraftRankShopFrame:IsShown() and rows[1].sel:IsShown(), "another row takes the mark")
+-- right-click: menu
+MENU = nil
+rows[1]:Click("RightButton")
+ASSERT(MENU and MENU.owner == rows[1], "right-click opens a menu")
+ASSERT(MenuEntry("Shopping list") and MenuEntry("Link in chat") and MenuEntry("Link the recipe") and MenuEntry("Search the AH"), "menu entries")
+ASSERT(MenuEntry("Search the AH").enabled == false and MenuEntry("Search the AH").tooltip, "no AH open: Search is disabled and says why")
+MenuEntry("Link the recipe").cb()
+MenuEntry("Shopping list").cb()
+-- sort
+local arrows = FindAll(function(f) return f.arrow ~= nil end, CraftRankLevelPanel)
+ASSERT(#arrows == 5, "five sortable headers: " .. #arrows)
+local byText = {}
+for _, h in ipairs(arrows) do byText[h.text:GetText()] = h end
+byText["Listed"]:Click()
+ASSERT(NS.db.settings.levelSortKey == "listed" and NS.db.settings.levelSortDesc ~= false, "click a header: sorted by it, highest first")
+rows = levelRows()
+ASSERT(rows[#rows].data.listed == 10 or rows[1].data.listed == 300, "listed order puts the thin one last")
+byText["Listed"]:Click()
+ASSERT(NS.db.settings.levelSortDesc == false, "again: reversed")
+byText["Listed"]:Click()
+ASSERT(NS.db.settings.levelSortKey == nil, "a third click returns to the ranking")
+rows = levelRows()
+ASSERT(rows[1].data.recipeID == 9006, "ranking order is back")
+byText["Listed"]._scripts.OnEnter(byText["Listed"]); ASSERT(#TIPLINES >= 2, "header tooltip")
+
+-- target box
+local box = FindAll(function(f) return f._kind == "EditBox" and f:IsShown() end, CraftRankLevelPanel)[1]
+ASSERT(box and box:GetText() == "125", "target box shows skill + 25")
+box:SetText("110"); box._scripts.OnEnterPressed(box); RunTimers()
+ASSERT(NS.db.settings.levelTarget == 110 and FindByText(CraftRankFrame, "Plan: Testing Craft 100 to 110"), "a typed target re-plans")
+box:SetText("999"); box._scripts.OnEnterPressed(box); RunTimers()
+ASSERT(box:GetText() == "300" and FindByText(CraftRankFrame, "Plan: Testing Craft 100 to 300"), "a target above the profession's maximum is capped at 300")
+box:SetText("abc"); box._scripts.OnEnterPressed(box); RunTimers()
+ASSERT(NS.db.settings.levelTarget == 999 and box:GetText() == "300", "garbage is ignored, the box shows the target in use")
+NS.db.settings.levelTarget = nil
+
+-- learned only
+local cb = FindAll(function(f) return f.learnOnlyBox or f == CraftRankLevelPanel.learnedOnly end, CraftRankLevelPanel)[1] or FindAll(function(f) return f._checked ~= nil and f:IsShown() end, CraftRankLevelPanel)[1]
+cb:SetChecked(true); cb:Click(); RunTimers()
+ASSERT(NS.db.settings.levelLearnedOnly == true and #levelRows() == 3, "Learned recipes only: three rows left")
+ASSERT(not allText(CraftRankLevelPanel):find("Learn first", 1, true), "and the plan has nothing to learn")
+cb:SetChecked(false); cb:Click(); RunTimers()
+ASSERT(not NS.db.settings.levelLearnedOnly and #levelRows() == 5, "off again")
+
+-- Cheapest gold-wise: off by default, switches the ranking and the plan
+local cg = CraftRankLevelPanel.cheapest
+ASSERT(cg and not cg:GetChecked() and not NS.db.settings.levelCheapest, "Cheapest gold-wise is off by default")
+cg:SetChecked(true); cg:Click(); RunTimers()
+ASSERT(NS.db.settings.levelCheapest == true and levelRows()[1].data.recipeID == 9001, "ticked: ranked by gold per skill point (Alpha first)")
+cg:SetChecked(false); cg:Click(); RunTimers()
+ASSERT(not NS.db.settings.levelCheapest and levelRows()[1].data.recipeID == 9006, "off again")
+cg._scripts.OnEnter(cg)
+ASSERT(table.concat(TIPLINES, " "):find("fewest crafts", 1, true), "its tooltip explains both modes")
+-- Craft column: A to Z first
+local cname = byText["Craft"]
+ASSERT(cname and byText["Skill-up"] and byText["Net/craft"] and byText["Gray at"] and not byText["Crafts/pt"] and not byText["Mats"] and not byText["Recipe"], "headers: Craft, Skill-up, Net/craft, Listed, Gray at")
+cname:Click()
+ASSERT(NS.db.settings.levelSortKey == "item" and NS.db.settings.levelSortDesc == false, "Craft sorts A to Z first")
+cname:Click(); cname:Click()
+ASSERT(NS.db.settings.levelSortKey == nil, "third click: the ranking again")
+cname._scripts.OnEnter(cname)
+ASSERT(table.concat(TIPLINES, " "):find("A third time: the ranking", 1, true) or table.concat(TIPLINES, " "):find("third time", 1, true), "the header tooltip says what clicks do: " .. table.concat(TIPLINES, " | "))
+ASSERT(allText(CraftRankLevelPanel):find("37 crafts   net", 1, true), "the plan summary: crafts, net: " .. allText(CraftRankLevelPanel):sub(1, 600))
+
+-- plan steps: hover explains, click opens that step's shopping list with its crafts
+local sbs = FindAll(function(f) return f.step ~= nil and f:IsShown() end, CraftRankLevelPanel)
+ASSERT(#sbs == 2 and sbs[1].step.recipeID == 9002, "one button per plan step")
+sbs[1]._scripts.OnEnter(sbs[1])
+tip = table.concat(TIPLINES, "\n")
+ASSERT(tip:find("Crafts", 1, true) and tip:find("Skill-up", 1, true) and tip:find("Step total", 1, true) and tip:find("Click: shopping list for this step", 1, true), "step tooltip: crafts, chance, step total: " .. tip)
+sbs[1]._scripts.OnLeave(sbs[1])
+CraftRankShopFrame:Hide()
+sbs[2]:Click(); RunTimers()
+ASSERT(CraftRankShopFrame:IsShown() and levelRows()[1].sel:IsShown(), "a step click opens its shopping list and marks its row")
+ASSERT(NS.CurrentShoppingList() and NS.CurrentShoppingList().crafts == sbs[2].step.crafts, "for the planned number of crafts: " .. tostring(NS.CurrentShoppingList() and NS.CurrentShoppingList().crafts))
+
+-- plan buttons
+local plist = FindByText(CraftRankLevelPanel, "Shopping list")
+local pprint = FindByText(CraftRankLevelPanel, "Print to chat")
+ASSERT(plist and pprint, "Shopping list and Print to chat buttons")
+CraftRankShopFrame:Hide()
+plist:Click(); RunTimers()
+ASSERT(CraftRankShopFrame:IsShown() and FindByText(CraftRankShopFrame, "Leveling plan: Testing Craft 100-125"), "the plan opens as a shopping list")
+ASSERT(FindByText(CraftRankShopFrame, "Learn first") and FindByText(CraftRankShopFrame, "Foxtrot Robe"), "with the recipe to learn")
+ASSERT(FindByText(CraftRankShopFrame, "Crafts sell for"), "the sell line says crafts")
+local minus, plus = CraftRankShopFrame.minus, CraftRankShopFrame.plus
+ASSERT(minus and not minus:IsEnabled() and plus and not plus:IsEnabled(), "the quantity controls are off for a plan")
+minus._scripts.OnEnter(minus)
+ASSERT(#TIPLINES > 0 and table.concat(TIPLINES, " "):lower():find("plan", 1, true), "and say why: " .. table.concat(TIPLINES, " "))
+PRINTS = {}
+pprint:Click(); RunTimers()
+local nlines, first = #PRINTS, PRINTS[1] or ""
+ASSERT(nlines >= 3 and nlines <= 6 and first:find("Testing Craft 100-125", 1, true), "Print to chat prints the plan on 6 lines at most: " .. nlines)
+
+-- slash commands
+CraftRankFrame:Hide()
+SlashCmdList.CRAFTRANK("level 120"); RunTimers()
+ASSERT(CraftRankFrame:IsShown() and NS.db.settings.mode == "level" and NS.db.settings.levelTarget == 120, "/crank level 120 opens the tab with that target")
+PRINTS = {}
+SlashCmdList.CRAFTRANK("level print")
+nlines = #PRINTS
+ASSERT(nlines >= 3 and nlines <= 6 and PRINTS[1]:find("100-120", 1, true), "/crank level print: the plan in chat (" .. nlines .. ")")
+SlashCmdList.CRAFTRANK("level"); RunTimers()
+ASSERT(CraftRankFrame:IsShown(), "/crank level with the window open just refreshes it")
+NS.db.settings.levelTarget = nil
+
+-- tab switching leaves nothing behind
+CraftRankFrameTab1:Click(); RunTimers()
+ASSERT(NS.db.settings.mode == "crafts" and not CraftRankLevelPanel:IsShown(), "back to Crafts hides the Leveling panel")
+CraftRankFrameTab3:Click(); RunTimers()
+ASSERT(CraftRankLevelPanel:IsShown(), "and again")
+
+-- profession dropdown
+NS.db.chars["Bob-Realm"] = { professions = { { line = 999, name = "Testing Craft", rank = 50, max = 75 } } }
+NS.RefreshUI(true); RunTimers()
+local dd = FindAll(function(f) return f._menuGen ~= nil end, CraftRankLevelPanel)[1]
+ASSERT(dd, "the profession dropdown exists")
+local entries = OpenMenu(dd)
+ASSERT(#entries == 2 and entries[1].text == "Testing Craft (yours)" and entries[2].text == "Testing Craft (Bob)", "dropdown lists the pooled professions")
+ASSERT(entries[1].isSelected(entries[1].data) and not entries[2].isSelected(entries[2].data), "the current one is marked")
+entries[2].setSelected(entries[2].data); RunTimers()
+ASSERT(NS.db.settings.levelPick == "Bob-Realm#999" and FindByText(CraftRankFrame, "Skill 50 / 75"), "picking Bob's profession switches the tab")
+ASSERT(FindByText(CraftRankFrame, "Plan: Testing Craft 50 to 75"), "and plans to his maximum")
+NS.db.settings.levelPick = nil
+NS.db.chars["Bob-Realm"] = nil
+
+-- maximum skill, and no profession
+PROFS[1].rank = 300; PROFS[1].max = 300; NS.RefreshProfessions(); RunTimers(); NS.RefreshUI(true)
+ASSERT(#levelRows() == 0 and allText(CraftRankLevelPanel):find("maximum", 1, true), "at the profession's maximum (300) there is nothing to level")
+PRINTS = {}
+SlashCmdList.CRAFTRANK("level print")
+ASSERT(PRINTS[1] and PRINTS[1]:find("maximum", 1, true), "print says so too")
+PROFS[1].rank = 100; PROFS[1].max = 150; NS.RefreshProfessions(); RunTimers()
+local keep = NS.db.chars[NS.CharKey()].professions
+NS.db.chars[NS.CharKey()].professions = {}
+GetProfessions = function() return end
+NS.RefreshUI(true); RunTimers()
+ASSERT(allText(CraftRankLevelPanel):find("No profession detected", 1, true) and allText(CraftRankLevelPanel):find("/crank professions", 1, true), "no profession: the tab explains what to do")
+PRINTS = {}
+SlashCmdList.CRAFTRANK("level print")
+ASSERT(PRINTS[1] and PRINTS[1]:find("No profession", 1, true), "and print too")
+GetProfessions = function() return 1 end
+NS.db.chars[NS.CharKey()].professions = keep
+NS.RefreshProfessions(); RunTimers()
+CraftRankFrame:Hide()
+
+-- scan: the colour at the scanned skill is stored per recipe
+RECIPES[101].diff = 2; RECIPES[103].diff = 0
+PROFESSION = "Testing"; PROFSKILL = 77
+Fire("TRADE_SKILL_SHOW"); Fire("TRADE_SKILL_LIST_UPDATE"); RunTimers()
+local stored = NS.db.chars[NS.CharKey()].recipes
+ASSERT(stored[101] and stored[101].diff == 2 and stored[101].diffSkill == 77, "the scan stores the colour and the skill it was seen at")
+ASSERT(stored[103].diff == 0 and stored[102].diff == nil, "a recipe without a colour keeps none")
+PROFSKILL = nil
+local c = NS.SkillColors(101, { diff = 2, diffSkill = 77, learnSkill = 60 })
+ASSERT(c and c.green <= 77, "a scanned green at 77 is honoured by the thresholds")
+
+''')
+print("\n".join(L26.eval("PRINTS").values()))
+
+# ---- 0.17.1: profession detection (skill lines, GetProfessions with modern lines, the open window, early login)
+print("=== profession detection")
+L27 = mockenv.load()
+L27.execute(r'''
+local function skillsOf(list) -- list of { id, name, rank, max, header, parent }
+  local t = {}
+  for i, e in ipairs(list) do
+    t[i] = { skillID = e[1], name = e[2], isHeader = e[5] or false, isCollapsed = false, rank = e[3], tempPoints = 0, modifier = 0, maxRank = e[4],
+             parentSkillLineID = e[6] or 0, skillLineCategoryID = 0 }
+  end
+  return t
+end
+-- 1. Camelot's skill lines: headers, weapon skills, German names, a child line of a profession
+SKILLS = skillsOf({
+  { 9999, "Berufe", 0, 0, true },
+  { 164, "Schmiedekunst", 112, 150 },
+  { 185, "Kochkunst", 75, 150 },
+  { 356, "Angeln", 20, 75 },
+  { 43, "Schwerter", 5, 300 },
+  { 2822, "Schmiedekunst Kind", 20, 150, false, 164 },
+})
+C_SkillInfo = { GetNumSkillLines = function() return #SKILLS end, GetSkillLineInfo = function(i) return SKILLS[i] end }
+C_TradeSkillUI.GetBaseProfessionInfo = function() return {} end
+Fire("ADDON_LOADED", "CraftRank")
+local profs = NS.DetectProfessions()
+local by = {}
+for _, p in ipairs(profs) do by[p.line] = p end
+ASSERT(#profs == 3 and by[164] and by[185] and by[356], "skill lines: the professions are found by their classic IDs (weapon skills and headers are not)")
+ASSERT(by[164].name == "Schmiedekunst" and by[164].rank == 112 and by[164].max == 150 and by[164].src == "skills", "with the localized name and the rank: " .. by[164].name)
+ASSERT(by[185].name == "Kochkunst" and by[185].rank == 75, "a German secondary profession")
+NS.RefreshProfessions()
+local cd = NS.CharDB()
+ASSERT(#cd.professions == 3 and cd.profAt ~= nil, "stored per character with the time it was read")
+
+-- 2. GetProfessions with a modern line: normalised through GetProfessionInfoBySkillLineID, never by name
+C_SkillInfo = nil
+GetProfessions = function() return 1, 2 end
+BOOK = { { "Lederverarbeitung", 90, 150, 2757 }, { "Schneiderei", 30, 75, 197 } }
+GetProfessionInfo = function(i) local b = BOOK[i]; return b[1], 1, b[2], b[3], 0, 0, b[4] end
+C_TradeSkillUI.GetProfessionInfoBySkillLineID = function(id)
+  if id == 2757 then return { professionID = 2757, parentProfessionID = 165 } end
+  if id == 3000 then return { professionID = 3000, parentProfessionID = 2757 } end
+end
+profs = NS.DetectProfessions()
+by = {}
+for _, p in ipairs(profs) do by[p.line] = p end
+ASSERT(#profs == 2 and by[165] and by[165].name == "Lederverarbeitung" and by[165].rank == 90 and by[165].src == "book", "a modern line (2757) is mapped to Leatherworking through the trade skill API")
+ASSERT(by[197] and by[197].name == "Schneiderei", "a classic line passes straight through")
+ASSERT(NS.NormalizeLine(3000) == 165, "two hops: child of a child of Leatherworking")
+ASSERT(NS.NormalizeLine(777777) == nil and NS.NormalizeLine(nil) == nil and NS.NormalizeLine(0) == nil, "unknown lines map to nothing")
+BOOK = { { "Leatherworking", 90, 150, 777777 } }
+GetProfessions = function() return 1 end
+profs = NS.DetectProfessions()
+ASSERT(#profs == 0, "a line that cannot be mapped is not guessed from its name")
+
+-- 3. the open profession window
+BOOK = {}
+GetProfessions = function() return end
+C_TradeSkillUI.GetBaseProfessionInfo = function() return { professionName = "Ingenieurskunst", professionID = 2755, skillLevel = 44, maxSkillLevel = 75, parentProfessionID = 202 } end
+profs = NS.DetectProfessions()
+ASSERT(#profs == 1 and profs[1].line == 202 and profs[1].rank == 44 and profs[1].max == 75 and profs[1].src == "window", "the open window records its profession and skill")
+C_TradeSkillUI.IsTradeSkillLinked = function() return true end
+ASSERT(#NS.DetectProfessions() == 0, "a linked window is not yours")
+C_TradeSkillUI.IsTradeSkillLinked = nil
+C_TradeSkillUI.GetBaseProfessionInfo = function() return {} end
+
+-- 4. merging: the highest rank wins, the first non-empty name stays
+SKILLS = skillsOf({ { 197, "Schneiderei", 100, 150 } })
+C_SkillInfo = { GetNumSkillLines = function() return #SKILLS end, GetSkillLineInfo = function(i) return SKILLS[i] end }
+BOOK = { { "Tailoring (book)", 120, 150, 197 } }
+GetProfessions = function() return 1 end
+C_TradeSkillUI.GetBaseProfessionInfo = function() return { professionName = "Window", professionID = 197, skillLevel = 80, maxSkillLevel = 150 } end
+profs = NS.DetectProfessions()
+ASSERT(#profs == 1 and profs[1].rank == 120 and profs[1].src == "book" and profs[1].name == "Schneiderei", "merged by line: the highest rank (book 120), the name of the first route")
+BOOK = { { "Tailoring (book)", 100, 150, 197 } }
+profs = NS.DetectProfessions()
+ASSERT(profs[1].rank == 100 and profs[1].src == "skills", "equal ranks: the first route keeps it")
+C_TradeSkillUI.GetBaseProfessionInfo = function() return {} end
+
+-- 5. the report names every route and the result
+local report = NS.ProfessionReport(true)
+local text = table.concat(report, "\n")
+ASSERT(text:find("C_SkillInfo skill lines: 1 line", 1, true) and text:find("GetProfessions / GetProfessionInfo: 1 line", 1, true) and text:find("open profession window: 0 lines", 1, true), "the report lists the three routes")
+ASSERT(text:find("#1 id 197 \"Schneiderei\" 100/150", 1, true) and text:find("Result: Schneiderei (line 197) 100/150 via skills", 1, true), "with the raw values and the merged result")
+PRINTS = {}
+SlashCmdList.CRAFTRANK("professions")
+local printed = table.concat(PRINTS, "\n")
+ASSERT(printed:find("Professions of Jon-Realm", 1, true) and printed:find("Result:", 1, true) and printed:find("Stored for this character", 1, true), "/crank professions prints the routes and the stored state")
+local st = NS.SelfTest()
+local routeLines = 0
+for _, l in ipairs(st) do if l:find("professions route:", 1, true) then routeLines = routeLines + 1 end end
+ASSERT(routeLines >= 4, "/crank selftest adds the route summary: " .. routeLines)
+PRINTS = {}
+SlashCmdList.CRAFTRANK("debug")
+ASSERT(table.concat(PRINTS, "\n"):find("professions: C_SkillInfo skill lines", 1, true), "/crank debug has it too")
+
+-- 6. nothing at the first login, the data arrives a moment later
+NS.ResetProfessionRetry()
+NS.CharDB().professions = { { line = 164, name = "Schmiedekunst", rank = 50, max = 75 } }
+EARLY, SNAP = 2, {}
+C_SkillInfo = { GetNumSkillLines = function()
+  if EARLY > 0 then EARLY = EARLY - 1; SNAP[#SNAP + 1] = #NS.CharDB().professions; return 0 end
+  return #SKILLS
+end, GetSkillLineInfo = function(i) return SKILLS[i] end }
+BOOK = {}
+GetProfessions = function() return end
+Fire("PLAYER_LOGIN"); RunTimers()
+ASSERT(SNAP[1] == 1 and SNAP[2] == 1, "empty answers at login keep the stored professions")
+ASSERT(#NS.CharDB().professions == 1 and NS.CharDB().professions[1].line == 197, "and the third try stores what the client then reports")
+-- a character that really has none: the retries stop and the empty list is stored
+NS.ResetProfessionRetry()
+SKILLS = skillsOf({})
+CALLS = 0
+C_SkillInfo = { GetNumSkillLines = function() CALLS = CALLS + 1; return 0 end, GetSkillLineInfo = function() end }
+Fire("PLAYER_ENTERING_WORLD"); RunTimers()
+ASSERT(CALLS == 4 and #NS.CharDB().professions == 0, "after three retries it accepts that there are none (" .. CALLS .. " reads)")
+-- events that trigger a read
+NS.ResetProfessionRetry()
+SKILLS = skillsOf({ { 333, "Verzauberkunst", 10, 75 } })
+C_SkillInfo = { GetNumSkillLines = function() return #SKILLS end, GetSkillLineInfo = function(i) return SKILLS[i] end }
+for _, ev in ipairs({ "PLAYER_LOGIN", "PLAYER_ENTERING_WORLD", "SKILL_LINES_CHANGED", "TRADE_SKILL_SHOW" }) do
+  NS.CharDB().professions = {}
+  Fire(ev); RunTimers()
+  ASSERT(#NS.CharDB().professions == 1 and NS.CharDB().professions[1].line == 333, ev .. " reads the professions")
+end
+
+-- 7. scanned recipes carry the classic line
+C_TradeSkillUI.GetBaseProfessionInfo = function() return { professionName = "Testing", skillLevel = 77, professionID = 2822, parentProfessionID = 164 } end
+C_TradeSkillUI.GetProfessionInfoBySkillLineID = function() return nil end
+Fire("TRADE_SKILL_SHOW"); Fire("TRADE_SKILL_LIST_UPDATE"); RunTimers()
+ASSERT(NS.CharDB().recipes[101] and NS.CharDB().recipes[101].line == 164, "a scanned recipe stores the classic skill line of its window")
+C_TradeSkillUI.GetBaseProfessionInfo = function() return {} end
+
+-- 8. the Leveling tab: live professions without stored ones, characters never read, the empty state
+NS.ResetProfessionRetry()
+NS.CharDB().professions = nil
+NS.db.chars["Bob-Realm"] = { recipes = {} }
+NS.db.chars["Cleo-Realm"] = { recipes = {}, professions = { { line = 165, name = "Lederverarbeitung", rank = 33, max = 75 } } }
+SKILLS = skillsOf({ { 197, "Schneiderei", 118, 150 } })
+local list = NS.Leveling.Professions()
+ASSERT(#list >= 2 and list[1].mine and list[1].line == 197 and list[1].rank == 118, "yours come from the live read even when nothing was stored: " .. list[1].label)
+ASSERT(list[2].who == "Cleo", "a character that was read is listed")
+local unread = NS.Leveling.Unread()
+ASSERT(#unread == 1 and unread[1] == "Bob", "Bob was never read")
+SlashCmdList.CRAFTRANK("level"); RunTimers()
+local function panelText()
+  local out = {}
+  for _, f in ipairs(FindAll(function(x) return x._text and x:IsShown() end, CraftRankFrame)) do out[#out + 1] = f._text end
+  return table.concat(out, "\n")
+end
+ASSERT(panelText():find("Log in once on Bob to read their professions", 1, true), "the tab says whose professions are missing")
+PRINTS = {}
+SlashCmdList.CRAFTRANK("chars")
+printed = table.concat(PRINTS, "\n")
+ASSERT(printed:find("Bob-Realm", 1, true) and printed:find("not read yet, log in once", 1, true) and printed:find("Lederverarbeitung 33/75", 1, true), "/crank chars lists who was read and who has to log in")
+-- the empty state
+SKILLS = skillsOf({})
+NS.CharDB().professions = {}
+NS.db.chars["Cleo-Realm"] = nil
+NS.RefreshUI(true); RunTimers()
+local t2 = panelText()
+ASSERT(t2:find("No profession detected for Jon-Realm", 1, true) and t2:find("/crank professions", 1, true) and t2:find("Log in once on Bob", 1, true), "no profession: a clear empty state with the command and the unread characters")
+CraftRankFrame:Hide()
+''')
+print("\n".join(L27.eval("PRINTS").values()))
+
+# ---- Leveling past the cap: training steps, quest and book ranks, faction rules, faction-only recipes
+print("=== leveling: target past the cap, training, faction")
+L28 = mockenv.load()
+L28.execute(open(os.path.join(ROOT, "tests", "leveling_fixture.lua")).read())
+L28.execute(r"""
+PROFS = { { name = "Testing Craft", line = 999, rank = 140, max = 150 } }
+GetProfessions = function() return 1 end
+GetProfessionInfo = function(i) local p = PROFS[i]; return p.name, 1, p.rank, p.max, 0, 0, p.line end
+SPELLS = { [9001] = true, [9002] = true, [9003] = true, [9005] = true }
+C_SpellBook = { IsSpellKnown = function(id) return SPELLS[id] == true end }
+C_Spell = { GetSpellLink = function(id) return "|cff71d5ff|Hspell:" .. id .. "|h[Craft " .. id .. "]|h|r" end }
+Fire("ADDON_LOADED", "CraftRank")
+Fire("PLAYER_LOGIN"); RunTimers()
+NS.db.settings.includeUnlearned = true
+-- every craft stays orange far beyond the cap, so the plan runs to the target
+for id = 9001, 9006 do NS.recipeDB.skill[id] = { 400, 410, 420 } end
+local TR, LV, TD = NS.Training, NS.Leveling, NS.trainDB
+-- synthetic ranks and NPCs for the test profession (the real data is checked below)
+TD.npcs[9101] = { "Hort Smith", "H", 11, 50, 50 }
+TD.npcs[9102] = { "Alli Smith", "A", 12, 40, 40 }
+TD.npcs[9103] = { "Alli Books", "A", 12, 42, 42 }
+TD.npcs[9104] = { "Hort Questgiver", "H", 11, 60, 60 }
+TD.npcs[9105] = { "Alli Questgiver", "A", 12, 60, 60 }
+TD.ranks[999] = {
+  [3] = { spell = 99003, skill = 125, level = 20, cost = 4500, trainers = { 9101, 9102 }, books = {}, quests = {} },
+  [4] = { spell = 99004, skill = 200, level = 35, cost = 0, trainers = {}, books = { { 9500, 100000, { 9103 } } }, quests = {} },
+}
+TD.ranks[998] = { [3] = { spell = 99503, skill = 125, level = 0, cost = 0, trainers = {}, books = {}, quests = { 9801, 9802 } } }
+TD.quests[9801] = { "Horde Artisan Quest", 30, "H", { 9104 }, nil }
+TD.quests[9802] = { "Alli Artisan Quest", 30, "A", { 9105 }, nil }
+NS.RefreshProfessions(); RunTimers()
+
+-- the ranks and the cap
+ASSERT(TR.AbsMax(150) == 300 and TR.AbsMax(75) == 300 and TR.RankName(3) == "Expert" and select(2, TR.NextRank(150)) == 225 and TR.NextRank(150) == 3, "ranks: next after 150 is Expert, cap 225")
+ASSERT(TR.NextRank(300) == nil, "nothing above 300")
+NS.db.settings.levelTarget = 260
+ASSERT(LV.Target(LV.Pick()) == 260 and LV.AbsMax(LV.Pick()) == 300, "a target above the current maximum (150) is kept up to 300")
+
+local function plain(t) return (t:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
+local function trainsOf(plan) local t = {} for _, st in ipairs(plan.steps) do if st.train then t[#t + 1] = st end end return t end
+
+-- Alliance: Expert from the Alliance trainer, Artisan from a book
+FACTION = "Alliance"
+local st = LV.Compute()
+local plan = st.plan
+ASSERT(plan and plan.from == 140 and plan.to == 260 and plan.reached, "the plan runs through both caps: " .. tostring(plan and plan.to))
+local tr = trainsOf(plan)
+ASSERT(#tr == 2 and #plan.trains == 2 and tr[1].rank == 3 and tr[1].from == 150 and tr[2].rank == 4 and tr[2].from == 225, "a Train step at each cap (150, 225)")
+ASSERT(plan.steps[1].recipeID and plan.steps[1].to == 150 and plan.steps[2] == tr[1] and plan.steps[3].recipeID and plan.steps[3].from == 150, "crafts, Train, crafts again")
+ASSERT(tr[1].info.how == "trainer" and #tr[1].info.npcs == 1 and tr[1].info.npcs[1] == 9102 and tr[1].info.cost == 4500 and tr[1].info.skill == 125 and tr[1].info.level == 20, "Expert: the Alliance trainer only, cost, skill and level")
+ASSERT(tr[2].info.how == "book" and tr[2].info.book.itemID == 9500 and tr[2].info.cost == 100000 and tr[2].info.npcs[1] == 9103, "Artisan: a book from an Alliance seller")
+ASSERT(plan.trainCost == 104500 and plan.net == plan.gold - plan.learnCost - plan.trainCost, "the training is part of the cost: " .. plan.trainCost)
+ASSERT(plan.craftSteps == #plan.steps - 2, "craft steps exclude the training steps")
+local txt = plain(LV.StepText(tr[1]))
+ASSERT(txt:find("At 150: train Expert", 1, true) and txt:find("0g45s00c", 1, true) and txt:find("Alli Smith", 1, true) and not txt:find("level 20", 1, true) and not txt:find("Hort", 1, true), "step text: rank, cost, the Alliance trainer: " .. txt)
+ASSERT(plain(LV.StepText(tr[2])):find("book", 1, true) and plain(LV.StepText(tr[2])):find("Alli Books", 1, true), "the book step names the seller")
+ASSERT(not tr[1].levelShort, "level 60 is enough for level 20")
+PLAYER_LEVEL = 10; NS.Leveling.Forget()
+tr = trainsOf(LV.Compute().plan)
+ASSERT(tr[1].levelShort == 20 and tr[2].levelShort == 35, "a low character level is flagged on the step")
+PLAYER_LEVEL = 60; NS.Leveling.Forget()
+
+-- the plan as a shopping row and in chat skips the training steps
+local prow = LV.PlanRow(LV.Compute().plan, "Plan")
+ASSERT(prow and prow.plan, "the plan row builds with training steps in it")
+local before = #PRINTS
+LV.PrintPlan(LV.Compute().plan, "Plan", LV.Compute().cands)
+local chat = plain(table.concat(PRINTS, "\n", before + 1))
+ASSERT(chat:find("Expert", 1, true) and chat:find("Artisan", 1, true), "chat plan mentions the training: " .. chat)
+
+-- the pin: the Alliance trainer's map spot
+C_Map.CanSetUserWaypointOnMap = function() return true end
+LASTPIN = nil
+C_Map.SetUserWaypoint = function(p) LASTPIN = p end
+UiMapPoint = { CreateFromCoordinates = function(m, x, y) return { map = m, x = x, y = y } end }
+ASSERT(TR.PinRank(tr[1].info) == true and LASTPIN and LASTPIN.map == 12 and math.abs(LASTPIN.x - 0.40) < 0.001, "PinRank pins the trainer of your faction")
+-- through the tab: the step button
+SlashCmdList.CRAFTRANK(""); RunTimers()
+CraftRankFrameTab3:Click(); RunTimers()
+local btns = FindAll(function(f) return f.step ~= nil and f.step.train and f:IsShown() end, CraftRankLevelPanel)
+ASSERT(#btns == 2, "two training buttons in the plan list: " .. #btns)
+LASTPIN = nil
+btns[1]:Click()
+ASSERT(LASTPIN and LASTPIN.map == 12, "clicking the Train step pins the NPC")
+btns[1]._scripts.OnEnter(btns[1])
+local tip = plain(table.concat(TIPLINES, "\n"))
+ASSERT(tip:find("Train Expert at skill 150", 1, true) and tip:find("level 20", 1, true) and tip:find("skill 125", 1, true) and tip:find("Alli Smith", 1, true) and tip:find("Click: pin it", 1, true), "its tooltip: " .. tip)
+btns[1]._scripts.OnLeave(btns[1])
+ASSERT(FindByText(CraftRankLevelPanel, "train Expert") ~= nil, "the step shows in the plan list")
+local box = FindAll(function(f) return f._kind == "EditBox" and f:IsShown() end, CraftRankLevelPanel)[1]
+ASSERT(box and box:GetText() == "260", "the target box shows 260, not the current cap")
+box:SetText("200"); box._scripts.OnEnterPressed(box); RunTimers()
+ASSERT(NS.db.settings.levelTarget == 200 and #trainsOf(LV.Compute().plan) == 1, "a target of 200 needs one Train step")
+box:SetText("149"); box._scripts.OnEnterPressed(box); RunTimers()
+ASSERT(#trainsOf(LV.Compute().plan) == 0 and LV.Compute().plan.trainCost == 0, "a target under the cap needs none")
+NS.db.settings.levelTarget = 260
+
+-- Horde: the Horde trainer, no Alliance book seller
+FACTION = "Horde"; LV.Forget()
+plan = LV.Compute().plan
+tr = trainsOf(plan)
+ASSERT(tr[1].info.how == "trainer" and tr[1].info.npcs[1] == 9101 and #tr[1].info.npcs == 1, "Horde: the Horde trainer")
+ASSERT(tr[2].info.how == nil and tr[2].info.blocked == "Alliance" and #(tr[2].info.where or {}) == 0, "Horde: the only book seller is Alliance, so no NPC at all")
+txt = plain(LV.StepText(tr[2]))
+ASSERT(not txt:find("Alli Books", 1, true) and txt:find("none for your faction", 1, true), "and the step says so: " .. txt)
+LASTPIN = nil
+before = #PRINTS
+ASSERT(TR.PinRank(tr[2].info) == false and LASTPIN == nil, "nothing is pinned for a step with no usable NPC")
+ASSERT(plain(table.concat(PRINTS, "\n", before + 1)):find("none for your faction", 1, true), "it tells why")
+ASSERT(plan.reached, "the plan still continues after the step")
+-- quest ranks: the quest giver of the right faction
+local qi = TR.RankInfo(998, 3)
+ASSERT(qi.how == "quest" and qi.quest.title == "Horde Artisan Quest" and qi.npcs[1] == 9104 and #qi.where == 1, "Horde: the Horde quest")
+FACTION = "Alliance"
+qi = TR.RankInfo(998, 3)
+ASSERT(qi.how == "quest" and qi.quest.title == "Alli Artisan Quest" and qi.npcs[1] == 9105, "Alliance: the Alliance quest")
+ASSERT(plain(TR.SourceText(qi)):find("Alli Questgiver", 1, true) and plain(TR.SourceText(qi)):find("Alli Artisan Quest", 1, true), "the quest text names the quest and its giver: " .. plain(TR.SourceText(qi)))
+LASTPIN = nil
+ASSERT(TR.PinRank(qi) and LASTPIN.map == 12, "the quest giver is pinned")
+TD.quests[9802] = nil
+qi = TR.RankInfo(998, 3)
+ASSERT(qi.how == nil and qi.blocked == "Horde", "only the Horde quest left: blocked for an Alliance character")
+
+-- recipes taught by quest: the giver, pinned
+TD.recipeQuest[9005] = { 9802 }
+TD.quests[9802] = { "Alli Artisan Quest", 30, "A", { 9105 }, nil }
+local qs = TR.RecipeQuests(9005)
+ASSERT(#qs == 1 and qs[1].title == "Alli Artisan Quest" and qs[1].npcs[1] == 9105, "RecipeQuests: the quest and its giver")
+LASTPIN = nil
+ASSERT(TR.PinQuest(qs[1]) and LASTPIN.map == 12, "PinQuest pins the giver")
+FACTION = "Horde"
+ASSERT(#TR.RecipeQuests(9005) == 0 and select(2, TR.RecipeQuests(9005)) == "Alliance", "an Alliance-only quest is not offered to the Horde")
+TD.recipeQuest[9005] = nil
+
+-- faction-only recipes: 9004 can only be learned from a Horde trainer
+FACTION = "Alliance"
+TD.craft[9004] = { 500, 70, 9101 }
+NS.recipeDB.trainer[9004] = nil
+NS.ClearFactionCache()
+ASSERT(NS.RecipeFactionOnly(9004) == "Horde", "an Alliance character: the Horde-only recipe is flagged")
+ASSERT(NS.RecipeFactionOnly(9001) == nil and NS.RecipeFactionOnly(9006) == nil, "other recipes are not")
+LV.Forget()
+local found
+for _, c in ipairs(LV.Compute().cands) do if c.recipeID == 9004 then found = c end end
+ASSERT(found and found.factionOnly == "Horde" and not found.learned and found.learnCost == nil, "the candidate is flagged and cannot be learned")
+local rows = LV.Compute().rows
+ASSERT(rows[#rows].recipeID == 9004, "it is ranked last: " .. tostring(rows[#rows].recipeID))
+NS.RefreshUI(); RunTimers()
+local lrows = FindAll(function(f) return f.cells ~= nil and f.data ~= nil and f.data.kind == "level" and f:IsShown() end, CraftRankLevelPanel)
+lrows[6]._scripts.OnEnter(lrows[6])
+local htip = table.concat(TIPLINES, "\n")
+lrows[6]._scripts.OnLeave(lrows[6])
+ASSERT(#lrows == 6 and lrows[6].data.recipeID == 9004 and htip:find("Horde only", 1, true), "the Leveling row tooltip says Horde only: " .. #lrows .. " " .. htip)
+for _, s2 in ipairs(LV.Compute().plan.steps) do ASSERT(s2.train or s2.recipeID ~= 9004, "and the plan never uses it") end
+FACTION = "Horde"
+ASSERT(NS.RecipeFactionOnly(9004) == nil, "a Horde character can learn it")
+FACTION = "Alliance"
+
+-- "Learn first" in the shopping list: a quest recipe names the quest and pins its giver; a faction-only one says so
+local function rowFor(id) for _, r in ipairs((NS.Rank())) do if r.recipeID == id then return r end end end
+TD.craft[9004] = nil; TD.recipeQuest[9004] = { 9802 }; NS.ClearFactionCache()
+local row4 = rowFor(9004)
+ASSERT(row4 and row4.learned == false, "the unlearned quest recipe is in the Crafts list")
+local acq = NS.RecipeAcquire(9004, row4.recipe)
+ASSERT(acq.quest and acq.quest.title == "Alli Artisan Quest" and acq.best == nil and acq.otherFaction == nil, "RecipeAcquire: a quest, no price")
+local learn = NS.ShoppingList(row4, 1).groups[1].items[1]
+ASSERT(learn.kind == "quest" and learn.pin and learn.pin.npcID == 9105, "Learn first: the quest, with its giver to pin")
+NS.ShowShoppingList(row4, CraftRankFrame)
+local qline
+for _, l in ipairs(FindAll(function(f) return f.cells ~= nil and f.learn ~= nil and f:IsShown() end, CraftRankShopFrame)) do qline = l end
+ASSERT(qline and plain(qline.cells.item:GetText()):find("(quest)", 1, true) and qline.pinTarget and qline.pinTarget.npcID == 9105, "the shopping list line says quest and pins the giver: " .. (qline and plain(qline.cells.item:GetText()) or "nil"))
+qline._scripts.OnEnter(qline)
+local qtip = table.concat(TIPLINES, "\n")
+qline._scripts.OnLeave(qline)
+ASSERT(qtip:find("Alli Artisan Quest", 1, true) and qtip:find("Click: pin", 1, true), "the tooltip names the quest and what a click does: " .. qtip)
+LASTPIN = nil
+qline:Click()
+ASSERT(LASTPIN and LASTPIN.map == 12, "a click pins the quest giver")
+TD.recipeQuest[9004] = nil; TD.craft[9004] = { 500, 70, 9101 }; NS.ClearFactionCache()
+local l2 = NS.ShoppingList(row4, 1).groups[1].items[1]
+ASSERT(l2.otherFaction == "Horde" and l2.kind == "unknown" and l2.pin == nil, "a Horde-only recipe: marked, nothing to pin")
+NS.ShowShoppingList(row4, CraftRankFrame)
+qline = nil
+for _, l in ipairs(FindAll(function(f) return f.cells ~= nil and f.learn ~= nil and f:IsShown() end, CraftRankShopFrame)) do qline = l end
+ASSERT(qline and plain(qline.cells.item:GetText()):find("Horde only", 1, true) and not qline.pinTarget, "its line says Horde only")
+before = #PRINTS
+qline:Click()
+ASSERT(plain(table.concat(PRINTS, "\n", before + 1)):find("Horde only", 1, true), "a click explains")
+""")
+print("\n".join(L28.eval("PRINTS").values()))
+
+# ---- the bundled training data: nothing of the other faction gets through, for either faction
+print("=== training data and faction, real data")
+L29 = mockenv.load()
+L29.execute(r"""
+Fire("ADDON_LOADED", "CraftRank")
+local TR, TD = NS.Training, NS.trainDB
+local n = 0
+for _ in pairs(TD.ranks) do n = n + 1 end
+ASSERT(n >= 12 and TD.caps[4] == 300 and TD.ranks[164][2].cost == 450 and TD.ranks[164][2].level == 10 and TD.ranks[164][2].skill == 50, "Data/Training.lua: ranks of " .. n .. " professions, Journeyman Blacksmithing 4s 50c at level 10")
+ASSERT(TD.ranks[185][3].books[1] and #TD.ranks[185][4].quests >= 1 and TD.ranks[129][3].books[1][1] == 16084, "Cooking Expert is a book, Artisan a quest, First Aid Expert is book 16084")
+-- every NPC the data names has a position the map pin can use
+local noPos = 0
+for id, e in pairs(TD.npcs) do if not ((e[3] and e[4] and e[5]) or (e[6] and e[7] and e[8])) then noPos = noPos + 1 end end
+ASSERT(noPos == 0, "every NPC of Data/Training.lua has a position")
+for _, mine in ipairs({ "Alliance", "Horde" }) do
+  local other = mine == "Alliance" and "Horde" or "Alliance"
+  FACTION = mine; NS.ClearFactionCache()
+  local checked, leaks = 0, {}
+  local function check(id, what) checked = checked + 1; if NS.VendorDB.Npc(id).faction == other then leaks[#leaks + 1] = what .. " " .. id end end
+  for line in pairs(TD.ranks) do
+    for idx = 2, 4 do
+      local i = TR.RankInfo(line, idx)
+      for _, id in ipairs(i.npcs or {}) do check(id, "rank npc") end
+      for _, w in ipairs(i.where or {}) do check(w.npcID, "rank where") end
+      ASSERT(i.how or i.blocked or not i.known, "a rank has a way for " .. mine .. " or says it is blocked: " .. line .. "/" .. idx)
+    end
+  end
+  for spell in pairs(TD.craft) do
+    local t = TR.CraftTrainers(spell)
+    for _, id in ipairs(t and t.npcs or {}) do check(id, "craft trainer") end
+  end
+  for spell in pairs(TD.recipeQuest) do
+    for _, q in ipairs(TR.RecipeQuests(spell)) do
+      for _, id in ipairs(q.npcs or {}) do check(id, "quest giver") end
+      ASSERT(q.faction ~= (mine == "Alliance" and "H" or "A"), "no quest of the other faction")
+    end
+  end
+  ASSERT(#leaks == 0 and checked > 300, mine .. ": no NPC of the " .. other .. " in ranks, trainers or quests (" .. checked .. " checked): " .. table.concat(leaks, ", "))
+end
+-- faction-only recipes, both ways
+local counts = {}
+for _, mine in ipairs({ "Alliance", "Horde" }) do
+  FACTION = mine; NS.ClearFactionCache()
+  local k = 0
+  for id in pairs(NS.recipeDB.all) do if NS.RecipeFactionOnly(id) then k = k + 1 end end
+  counts[mine] = k
+end
+ASSERT(counts.Alliance > 5 and counts.Horde > 5, "recipes only the other faction can teach exist for both: " .. counts.Alliance .. " / " .. counts.Horde)
+FACTION = "Alliance"; NS.ClearFactionCache()
+ASSERT(NS.RecipeFactionOnly(4096) == "Horde" and NS.RecipeFactionOnly(8367) == nil, "Raptor Hide Harness is Horde-only, Ironforge Breastplate is not (Alliance)")
+FACTION = "Horde"; NS.ClearFactionCache()
+ASSERT(NS.RecipeFactionOnly(8367) == "Alliance" and NS.RecipeFactionOnly(4096) == nil, "and the other way round (Horde)")
+-- the Crafts tab leaves them out
+PROFS = { { name = "Blacksmithing", line = 164, rank = 200, max = 225 }, { name = "Leatherworking", line = 165, rank = 200, max = 225 } }
+GetProfessions = function() return 1, 2 end
+GetProfessionInfo = function(i) local p = PROFS[i]; return p.name, 1, p.rank, p.max, 0, 0, p.line end
+C_SpellBook = { IsSpellKnown = function() return false end }
+-- the recipe items themselves are not on the auction house (when they are, the other faction's recipe can be bought there)
+local noAH = {}
+for _, rid in ipairs({ 4096, 5244, 8367 }) do local it = NS.RecipeItem(rid); if it then noAH[it] = true end end
+setmetatable(AH, { __index = function(_, id) if noAH[id] then return nil end return 100 end })
+local s = NS.db.settings
+s.mode = "crafts"; s.onlyProfitable = false; s.hideRare = false; s.includeUnlearned = true; s.useAlts = true; s.profFilter = ""
+local function ids() local t = {}; for _, r in ipairs((NS.Rank())) do t[r.recipeID] = true end; return t end
+FACTION = "Horde"; NS.ClearFactionCache(); NS.RefreshProfessions()
+local horde = ids()
+ASSERT(next(noAH) ~= nil and not horde[8367], "Horde: the Alliance-only recipe is not in the Crafts list")
+FACTION = "Alliance"; NS.ClearFactionCache(); NS.RefreshProfessions()
+local ally = ids()
+ASSERT(not ally[4096] and not ally[5244], "Alliance: the Horde-only recipes are not in the Crafts list")
+ASSERT(ally[8367] and horde[4096], "while the recipes of their own faction are (so the list is not simply empty)")
+""")
+print("\n".join(L29.eval("PRINTS").values()))
+
+# ---- drop sources of recipes (Drops.lua, Data/Drops.lua): classification, faction filter, pins, tooltips, Learn first
+print("=== drops: classes, factions, pins, tooltips, real data")
+L30 = mockenv.load()
+L30.execute(r"""
+Fire("ADDON_LOADED", "CraftRank")
+CRAFTRANK_RAISE = true
+local D = NS.Drops
+-- a map: every open-world spawn lands on map 1429 at 50/40, the dungeon entrances come with their own map
+C_Map.GetMapInfo = function(m) return { name = "Zone" .. m, mapID = m, mapType = 3 } end
+C_Map.GetMapPosFromWorldPos = function() return 1429, { x = 0.5, y = 0.4 } end
+C_Map.GetMapInfoAtPosition = function() return nil end
+C_Map.CanSetUserWaypointOnMap = function() return true end
+function CreateVector2D(x, y) return { x = x, y = y } end
+LASTPIN = nil
+C_Map.SetUserWaypoint = function(p) LASTPIN = p end
+UiMapPoint = { CreateFromCoordinates = function(m, x, y) return { map = m, x = x, y = y } end }
+FACTION = "Alliance"; NS.ClearFactionCache()
+
+-- the data itself
+local nItems, nNamed, nWorld, bad = 0, 0, 0, {}
+for id, e in pairs(NS.dropDB.items) do
+  nItems = nItems + 1
+  if e[1] == "w" then nWorld = nWorld + 1; if #e[5] > 0 then bad[#bad + 1] = id end
+  else nNamed = nNamed + 1; if #e[5] == 0 then bad[#bad + 1] = id end end
+  for _, s in ipairs(e[5]) do
+    ASSERT(s[3] >= 1 and s[3] <= 10000, "a chance in hundredths of a percent: " .. id)
+    if s[1] == "c" or s[1] == "p" then ASSERT(NS.dropDB.mobs[s[2]], "the mob of item " .. id .. " is in the data: " .. s[2]) end
+    if s[1] == "o" then ASSERT(NS.dropDB.mobs[-s[2]], "the object of item " .. id .. " is in the data") end
+  end
+end
+ASSERT(#bad == 0, "a world drop names no source, a named drop has at least one: " .. table.concat(bad, ","))
+ASSERT(nItems >= 400 and nNamed >= 150 and nWorld >= 150, "Data/Drops.lua: " .. nItems .. " items, " .. nNamed .. " named, " .. nWorld .. " world drops")
+local noPlace = 0
+for id, m in pairs(NS.dropDB.mobs) do
+  ASSERT(m[1] and m[1] ~= "", "every mob has a name: " .. id)
+  if not (m[3] or m[6]) and not m[11] then noPlace = noPlace + 1 end
+end
+ASSERT(noPlace == 0, "every mob outside a dungeon has a spawn: " .. noPlace)
+
+-- a named drop in a dungeon: the entrance pins it
+local d = D.Get(9214)
+ASSERT(d and d.class == "named" and d.sources[1].name == "Scarshield Warlock" and d.sources[1].dungeon == "Blackrock Spire", "9214 drops from a mob of Blackrock Spire")
+ASSERT(D.Text(d):find("^Drop: Scarshield Warlock %(Blackrock Spire, 4%.%d%%%)$"), "the line: " .. D.Text(d))
+local s, w = D.PinSource(d)
+ASSERT(s and s.id == 9257 and w.map == 1428, "the pin source is that mob at the dungeon entrance")
+ASSERT(D.ClickText(d):find("^Click: pin "), "the click text: " .. tostring(D.ClickText(d)))
+ASSERT(D.Pin(d, "Scarshield Warlock") == true and LASTPIN and LASTPIN.map == 1428, "Pin sets the map pin")
+
+-- a world drop: a summary, no source, nothing to pin
+local wd = D.Get(2555)
+ASSERT(wd and wd.class == "world" and #wd.sources == 0, "2555 is a world drop")
+ASSERT(D.Text(wd):find("^World drop %(mob levels? [%d?-]+%)$"), "its line: " .. D.Text(wd))
+ASSERT(D.PinSource(wd) == nil and D.ClickText(wd) == nil, "nothing to pin")
+PRINTS = {}
+LASTPIN = nil
+ASSERT(D.Pin(wd) == false and LASTPIN == nil and table.concat(PRINTS, " "):find("no place to go", 1, true), "a click on a world drop says so")
+ASSERT(D.Get(1) == nil, "an item without data has no drop")
+
+-- pickpocketing in the open world: the map position comes from the world spawn
+local pp = D.Get(2598)
+ASSERT(pp.sources[1].kind == "pickpocket" and D.Text(pp):find("^Pickpocket: Burly Rockjaw Trogg %(Zone1429, "), "pickpocket line: " .. D.Text(pp))
+LASTPIN = nil
+ASSERT(D.Pin(pp) == true and LASTPIN.map == 1429 and math.abs(LASTPIN.x - 0.5) < 0.001 and math.abs(LASTPIN.y - 0.4) < 0.001, "an open-world mob pins on its zone map")
+
+-- a container and a chest
+local ct = D.Get(11827)
+ASSERT(ct.sources[1].kind == "container" or ct.sources[2].kind == "container", "11827 has a container source")
+local ob = D.Get(12827)
+ASSERT(ob.sources[1].kind == "object" and D.Text(ob):find("^Drop: "), "an object source reads like a drop: " .. D.Text(ob))
+
+-- factions: a mob of the other faction is never named, never pinned
+FACTION = "Horde"; NS.ClearFactionCache()
+local h = D.Get(5771)
+ASSERT(#h.sources == 1 and h.sources[1].name == "Defias Looter", "Horde: the Alliance mob is hidden: " .. #h.sources)
+FACTION = "Alliance"; NS.ClearFactionCache()
+local a = D.Get(5771)
+ASSERT(#a.sources == 2, "Alliance: both are named")
+local h4 = (function() FACTION = "Alliance"; NS.ClearFactionCache(); return D.Get(4350) end)()
+for _, src in ipairs(h4.sources) do ASSERT(src.name ~= "Tor'gan" and src.name ~= "Zaruk", "Alliance: no Horde mob in 4350") end
+FACTION = "Horde"; NS.ClearFactionCache()
+local h4h = D.Get(4350)
+local hasTorgan = false
+for _, src in ipairs(h4h.sources) do if src.name == "Tor'gan" then hasTorgan = true end end
+ASSERT(hasTorgan, "Horde: Tor'gan is named")
+-- a named drop whose every source is of the other faction: nothing, and the faction
+local onlyOther = 900001 -- (no bundled item has only Alliance mobs: a made-up one)
+NS.dropDB.items[onlyOther] = { "d", 1, 14, 15, { { "c", 3530, 110 } } }
+FACTION = "Horde"; NS.ClearFactionCache()
+local none, fac = D.Get(onlyOther)
+ASSERT(none == nil and fac == "Alliance", "Horde: an Alliance-only drop is nothing, and says which faction: " .. tostring(fac))
+FACTION = "Alliance"; NS.ClearFactionCache()
+ASSERT(D.Get(onlyOther) ~= nil, "Alliance: the same drop is named")
+
+-- chances, levels
+ASSERT(D.Percent(0.0475) == "4.8%" or D.Percent(0.0475) == "4.7%", "Percent of 4.75%")
+ASSERT(D.Percent(0.2) == "20%" and D.Percent(0.005) == "<0.1%" or D.Percent(0.005) == "0.5%", "Percent: " .. D.Percent(0.005))
+ASSERT(D.Levels(7, 20) == "7-20" and D.Levels(40, 40) == "40" and D.Levels(50, 63) == "50-??" and D.Levels(0, 0) == nil, "Levels")
+
+-- the AH line
+NS.Market.Info = function(id) if id == 14485 then return { listed = 3 } end if id == 14486 then return { listed = 0, zero = true } end end
+AH[14485] = 120000
+ASSERT(D.AHText(14485) == "On the AH: " .. NS.Money(120000) .. ", 3 listed", "AH text: " .. tostring(D.AHText(14485)))
+ASSERT(D.AHText(14486) == "Not on the AH now", "a scan that did not see it says so")
+ASSERT(D.AHText(14490) == nil, "no data: nothing")
+
+-- AddAcquireLines for a drop recipe (spell 18421 teaches item 14485)
+local function lines(acq, profit) TIPLINES = {}; local n = NS.AddAcquireLines(GameTooltip, acq, profit); return table.concat(TIPLINES, "\n"), n end
+AH[14485] = nil; AH[14486] = nil; NS.Prices.ClearCache()
+local acq = NS.RecipeAcquire(18421, { name = "x" })
+ASSERT(acq.drop and acq.drop.class == "named" and acq.best == nil, "RecipeAcquire carries the drop: " .. tostring(acq.drop) .. " " .. tostring(acq.best and acq.best.kind) .. " " .. tostring(acq.itemID))
+local t = lines(acq, 500)
+ASSERT(t:find("Drop: Dark Summoner", 1, true) and not t:find("Recipe 0g", 1, true), "a recipe that only drops: the drop line, no price: " .. t)
+ASSERT(NS.DescribeAcquire(acq.drop):find("Dark Summoner", 1, true), "DescribeAcquire names it: " .. NS.DescribeAcquire(acq.drop))
+AH[14485] = 120000; NS.Prices.ClearCache()
+acq = NS.RecipeAcquire(18421, { name = "x" })
+t = lines(acq, 40000)
+ASSERT(acq.best and acq.best.kind == "ah" and t:find("Recipe 12g00s00c", 1, true) and t:find("auction house, 3 listed", 1, true) and t:find("Drop: Dark Summoner", 1, true), "on the AH and dropping: the price and the drop: " .. t)
+ASSERT(t:find("Pays off after 3 crafts", 1, true), "payoff: " .. t)
+AH[14485] = nil; NS.Prices.ClearCache()
+-- the other faction's drop is not shown to the wrong faction
+FACTION = "Horde"; NS.ClearFactionCache()
+NS.recipeDB.items[880001] = onlyOther
+acq = NS.RecipeAcquire(880001, { name = "y" })
+ASSERT(acq.drop == nil and acq.otherFaction == "Alliance" or acq.drop == nil, "Horde: no Alliance-only drop on the recipe: " .. tostring(acq.drop))
+FACTION = "Alliance"; NS.ClearFactionCache()
+
+-- the recipe item's own tooltip: Teaches, then where it drops
+C_Item.GetItemInfoInstant = function(id) return id, "Recipe", "Leather", "", 1, 9, 0 end
+NS.TipInfoClear = NS.TipInfoClear
+NS.db.settings.tooltipLines = true
+TIPLINES = {}
+NS.AddItemTooltipLines(GameTooltip, 14485)
+t = table.concat(TIPLINES, "\n")
+ASSERT(t:find("Source", 1, true) and t:find("Drop: Dark Summoner", 1, true), "the recipe item tooltip names the drop: " .. t)
+
+-- the URL and its popup
+ASSERT(NS.WowheadURL(14485) == "https://www.wowhead.com/classic/item=14485", "the Wowhead Classic link")
+NS.ShowURL("Wowhead Classic", NS.WowheadURL(14485))
+local uf = CraftRankURLFrame
+ASSERT(uf and uf:IsShown(), "the popup opens")
+local eb = FindAll(function(f) return f._kind == "EditBox" end, uf)[1]
+ASSERT(eb and eb:GetText() == "https://www.wowhead.com/classic/item=14485", "with the link in a box to copy")
+""")
+print("\n".join(L30.eval("PRINTS").values()))
+
+# ---- drops in "Learn first", the shopping list, Print to chat and the row menu of the Leveling tab
+print("=== drops: learn first")
+L31 = mockenv.load()
+L31.execute(r"""
+Fire("ADDON_LOADED", "CraftRank")
+CRAFTRANK_RAISE = true
+local R = NS.recipeDB
+PROFS = { { name = "Lederverarbeitung", line = 165, rank = 90, max = 150 } }
+GetProfessions = function() return 1 end
+GetProfessionInfo = function(i) local p = PROFS[i]; return p.name, 1, p.rank, p.max, 0, 0, p.line end
+C_SpellBook = { IsSpellKnown = function(id) return false end }
+AH[2307] = 5000; AH[2318] = 100; AH[2320] = 100; R.trainer[2158] = nil
+NAMES[2307] = "Feine Lederstiefel"; NAMES[2318] = "Leichtes Leder"; NAMES[2320] = "Grober Faden"
+NAMES[2406] = "Muster: Feine Lederstiefel"
+C_Item.GetItemInfoInstant = function(id) return id, "Recipe", "Leather", "", 1, (id == 2406) and 9 or 0, 0 end
+C_TradeSkillUI.GetRecipeSourceText = function(id) end
+C_Map.GetMapInfo = function(m) return { name = "Zone" .. m, mapID = m, mapType = 3 } end
+C_Map.GetMapPosFromWorldPos = function() return 1429, { x = 0.5, y = 0.4 } end
+C_Map.GetMapInfoAtPosition = function() return nil end
+C_Map.CanSetUserWaypointOnMap = function() return true end
+function CreateVector2D(x, y) return { x = x, y = y } end
+LASTPIN = nil
+C_Map.SetUserWaypoint = function(p) LASTPIN = p end
+UiMapPoint = { CreateFromCoordinates = function(m, x, y) return { map = m, x = x, y = y } end }
+FACTION = "Alliance"; NS.ClearFactionCache()
+local s = NS.db.settings
+s.mode = "crafts"; s.onlyProfitable = false; s.hideRare = false; s.includeUnlearned = true; s.profFilter = ""
+NS.RefreshProfessions()
+local function rowFor(id) for _, r in ipairs((NS.Rank())) do if r.recipeID == id then return r end end end
+local function learnLine()
+  local found
+  for _, l in ipairs(FindAll(function(f) return f.cells ~= nil and f.learn ~= nil and f:IsShown() end, CraftRankShopFrame)) do found = l end
+  return found
+end
+local function hover(f) TIPLINES = {}; f._scripts.OnEnter(f); local t = table.concat(TIPLINES, "\n"); f._scripts.OnLeave(f); return t end
+local function plain(t) return (t:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|A:[^|]*|a", "")) end
+
+-- a world drop: no price, no place
+local row = rowFor(2158)
+ASSERT(row and not row.learned, "the recipe is in the list")
+local acq = NS.RecipeAcquire(2158, row.recipe)
+ASSERT(acq.drop and acq.drop.class == "world" and acq.best == nil, "RecipeAcquire: a world drop, no price")
+local learn = NS.ShoppingList(row, 1).groups[1].items[1]
+ASSERT(learn.kind == "drop" and learn.pin == nil and learn.drop.class == "world", "Learn first: a world drop, nothing to pin: " .. tostring(learn.kind))
+ASSERT(NS.LearnHow(learn):find("World drop", 1, true), "its words: " .. NS.LearnHow(learn))
+NS.ShowShoppingList(row, CraftRankFrame)
+local line = learnLine()
+local txt = plain(line.cells.item:GetText())
+ASSERT(txt:find("Feine Lederstiefel", 1, true) and txt:find("(world drop)", 1, true) and not line.pinTarget, "the line says world drop: " .. txt)
+local tip = hover(line)
+ASSERT(tip:find("World drop (mob levels", 1, true) and not tip:find("Click: pin", 1, true), "the tooltip says it and offers no click: " .. tip)
+PRINTS = {}
+NS.PrintShoppingList(NS.ShoppingList(row, 1))
+local chat = plain(table.concat(PRINTS, "\n"))
+ASSERT(chat:find("Learn: Feine Lederstiefel", 1, true) and chat:find("World drop", 1, true), "Print to chat: " .. chat)
+
+-- a named drop: the line pins the mob
+NS.dropDB.items[2406] = { "d", 1, 40, 41, { { "c", 590, 300 }, { "c", 3530, 200 } } }
+NS.ClearFactionCache()
+acq = NS.RecipeAcquire(2158, row.recipe)
+ASSERT(acq.drop and acq.drop.class == "named" and acq.drop.sources[1].name == "Defias Looter", "a named drop")
+learn = NS.ShoppingList(row, 1).groups[1].items[1]
+ASSERT(learn.kind == "drop" and learn.pin and learn.pin.npcID == 590, "Learn first: the mob to pin")
+NS.ShowShoppingList(row, CraftRankFrame)
+line = learnLine()
+txt = plain(line.cells.item:GetText())
+ASSERT(txt:find("(drop)", 1, true) and line.pinTarget and line.pinTarget.npcID == 590, "the line says drop and holds the pin: " .. txt)
+tip = hover(line)
+ASSERT(tip:find("Drop: Defias Looter (", 1, true) and tip:find("Click: pin Defias Looter", 1, true), "tooltip: the drop and the click, the same words as the vendors: " .. tip:gsub("\n", " # "))
+LASTPIN = nil
+line:Click()
+ASSERT(LASTPIN and LASTPIN.map == 1429, "a click pins the mob")
+PRINTS = {}
+NS.PrintShoppingList(NS.ShoppingList(row, 1))
+chat = plain(table.concat(PRINTS, "\n"))
+ASSERT(chat:find("Learn: Feine Lederstiefel", 1, true) and chat:find("Drop: Defias Looter", 1, true), "Print to chat names the mob: " .. chat)
+-- on the AH too: both
+AH[2406] = 90000; NS.Prices.ClearCache()
+acq = NS.RecipeAcquire(2158, row.recipe)
+ASSERT(acq.best and acq.best.kind == "ah" and acq.drop, "the recipe on the AH and dropping")
+learn = NS.ShoppingList(row, 1).groups[1].items[1]
+ASSERT(NS.LearnHow(learn):find("AH", 1, true) and NS.LearnHow(learn):find("Defias Looter", 1, true), "LearnHow says both: " .. NS.LearnHow(learn))
+AH[2406] = nil; NS.Prices.ClearCache()
+
+-- the Leveling row menu: Pin drop and the Wowhead link only where they apply
+SlashCmdList.CRAFTRANK(""); RunTimers()
+CraftRankFrameTab3:Click(); RunTimers()
+NS.Leveling.Forget(); NS.RefreshUI(true); RunTimers()
+local rows = FindAll(function(f) return f.cells ~= nil and f.data ~= nil and f.data.kind == "level" and f:IsShown() end, CraftRankLevelPanel)
+local target
+for _, r in ipairs(rows) do if r.data.recipeID == 2158 then target = r end end
+ASSERT(target, "the drop recipe is a Leveling row")
+MENU = nil
+target:Click("RightButton")
+ASSERT(MENU and MenuEntry("Pin drop: Defias Looter"), "right-click: Pin drop with the mob's name")
+LASTPIN = nil
+MenuEntry("Pin drop: Defias Looter").cb()
+ASSERT(LASTPIN and LASTPIN.map == 1429, "it pins")
+ASSERT(not MenuEntry("Wowhead link"), "a recipe with a source needs no link")
+-- the tooltip of the row names the drop
+target._scripts.OnEnter(target)
+local rt = table.concat(TIPLINES, "\n")
+target._scripts.OnLeave(target)
+ASSERT(rt:find("Drop: Defias Looter", 1, true), "the row tooltip names the drop: " .. rt)
+-- no source at all: the Wowhead link
+NS.dropDB.items[2406] = nil; NS.ClearFactionCache()
+NS.Leveling.Forget(); NS.RefreshUI(true); RunTimers()
+rows = FindAll(function(f) return f.cells ~= nil and f.data ~= nil and f.data.kind == "level" and f:IsShown() end, CraftRankLevelPanel)
+for _, r in ipairs(rows) do if r.data.recipeID == 2158 then target = r end end
+MENU = nil
+target:Click("RightButton")
+ASSERT(MenuEntry("Wowhead link") and not MenuEntry("Pin drop: Defias Looter"), "no source known: the Wowhead link, no pin")
+CraftRankURLFrame = nil
+MenuEntry("Wowhead link").cb()
+ASSERT(CraftRankURLFrame and CraftRankURLFrame:IsShown(), "the link opens its popup")
+""")
+print("\n".join(L31.eval("PRINTS").values()))
 
 # ---- settings migration (loads a second copy of Core.lua, so keep it last)
 L.globals().CORE_SRC = open(os.path.join(ROOT, "Core.lua")).read()

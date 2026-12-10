@@ -9,7 +9,7 @@ local function typeName(v) return v == nil and "nil" or type(v) end
 
 local function checkPriceSource(out)
   local src = ns.Prices.SourceName()
-  if not src then out("FAIL", "price source: no price addon found (Auctioneer or Auctionator)"); return end
+  if not src then out("FAIL", "price source: no prices yet (scan the auction house with CraftRank, CraftRank tab at the AH, or install Auctioneer or Auctionator)"); return end
   ns.Prices.ClearCache()
   for _, id in ipairs(COMMON) do
     local p = ns.Prices.AH(id)
@@ -142,9 +142,11 @@ local function checkProfessions(out)
   out(total > 0 and "PASS" or "FAIL", ("bundled recipes: %d in %d professions"):format(total, nl))
   local profs = ns.DetectProfessions()
   if not profs then
-    out("SKIP", "professions: GetProfessions / GetProfessionInfo missing, the bundled list cannot follow your professions")
+    out("SKIP", "professions: no profession API found (C_SkillInfo, GetProfessions), the bundled list cannot follow your professions")
     return
   end
+  local report = ns.ProfessionReport(false)
+  for _, line in ipairs(report) do out("PASS", "professions route: " .. line) end
   if #profs == 0 then
     out("PASS", "professions: none learned on this character")
   else
@@ -179,10 +181,75 @@ local function checkMarket(out)
   end
   local st = M.Stats()
   if st.last then
-    out("PASS", ("market data: %d scans, last %s, %d items in it, sales records for %d items"):format(
-      st.snapshots, ns.FormatAge(ns.Now() - st.last), st.items, st.sales))
+    out("PASS", ("market data: %d scans, last %s, %d of %d tracked items listed in it, prices for %d items, sales records for %d items"):format(
+      st.snapshots, ns.FormatAge(ns.Now() - st.last), st.items, st.tracked, st.priced, st.sales))
   else
-    out("SKIP", "market data: no scan yet (open the auction house and click Scan market)")
+    out("SKIP", "market data: no scan yet (open the auction house, CraftRank tab, Scan auction house)")
+  end
+  -- sell-through: time-left values and band lengths (verify in game: what the client really returns)
+  local C = C_AuctionHouse
+  if not (C and C.GetReplicateItemTimeLeft) then
+    out("SKIP", "sell-through: C_AuctionHouse.GetReplicateItemTimeLeft is missing, sold and expired auctions cannot be told apart (reposts still count)")
+  else
+    local okN, n = pcall(C.GetNumReplicateItems)
+    if okN and type(n) == "number" and n > 0 then
+      local seen, bad = {}, 0
+      for i = 1, math.min(n, 300) do
+        local ok, v = pcall(C.GetReplicateItemTimeLeft, i)
+        if ok and type(v) == "number" then seen[v] = (seen[v] or 0) + 1 else bad = bad + 1 end
+      end
+      local keys = {}
+      for v in pairs(seen) do keys[#keys + 1] = v end
+      table.sort(keys)
+      local parts = {}
+      for _, v in ipairs(keys) do parts[#parts + 1] = ("%s x%d"):format(tostring(v), seen[v]) end
+      local base = seen[4] and "1 (Short = 1 .. Very long = 4)" or (seen[0] and "0 (Short = 0 .. Very long = 3)" or "unclear, assumed 0")
+      out(bad == 0 and "PASS" or "FAIL", ("sell-through: time-left values %s; counted from %s"):format(#parts > 0 and table.concat(parts, ", ") or "none", base))
+    else
+      out("SKIP", "sell-through: GetReplicateItemTimeLeft exists, but no replicate list is loaded to read (scan once, then run this again)")
+    end
+    if C.GetTimeLeftBandInfo and M.BAND_LOW then
+      local diff = {}
+      for band = 0, 3 do
+        local ok, lo, hi = pcall(C.GetTimeLeftBandInfo, band)
+        if ok and type(lo) == "number" and type(hi) == "number" then
+          lo, hi = lo / 3600, hi / 3600
+          if math.abs(lo - M.BAND_LOW[band]) > 0.01 or math.abs(hi - M.BAND_HIGH[band]) > 0.01 then
+            diff[#diff + 1] = ("band %d is %.2f to %.2f h, CraftRank assumes %s to %s"):format(band, lo, hi, M.BAND_LOW[band], M.BAND_HIGH[band])
+          end
+        else
+          diff[#diff + 1] = ("band %d: GetTimeLeftBandInfo gave nothing"):format(band)
+        end
+      end
+      if #diff == 0 then out("PASS", "sell-through: the four time-left bands last as CraftRank assumes (under 30 min, to 2 h, to 12 h, to 48 h)")
+      else out("FAIL", "sell-through: " .. table.concat(diff, "; ")) end
+    else
+      out("SKIP", "sell-through: GetTimeLeftBandInfo missing, the band lengths are assumed (under 30 min, to 2 h, to 12 h, to 48 h)")
+    end
+  end
+  if st.fingerprints and st.fingerprints > 0 then
+    out("PASS", ("sell-through: %d auctions fingerprinted in the last scan%s"):format(st.fingerprints,
+      st.compared and (", compared with the one before over %.1f h"):format(st.compared) or " (no comparison yet: needs a second scan 15 minutes to 48 hours later)"))
+  else
+    out("SKIP", "sell-through: no fingerprints stored yet (scan once, and again later)")
+  end
+  out("PASS", ("auto-scan: %s, at least %d minutes after the last scan%s"):format(ns.db.settings.autoScan and "on" or "off",
+    M.AutoGapMinutes(), M.AutoStatus() and (" (" .. M.AutoStatus() .. ")") or ""))
+  if ns.AHTab then
+    if not AuctionHouseFrame then
+      out("SKIP", "AH tab: the auction house window is not loaded yet (open the auction house once, then run this again)")
+    elseif ns.AHTab.Tab() and ns.AHTab.Page() then
+      local t = ns.AHTab.Tab()
+      out("PASS", ("AH tab: CraftRank %s exists (%s)"):format(t.panelTab and "tab" or "button", t.panelTab and "PanelTabButtonTemplate" or "plain button, the template was not available"))
+      -- where it sits next to other addons' tabs (Auctionator, Auctioneer, TSM): measured, /crank ahtab lists every tab
+      local lines, status, text = ns.AHTab.Diagnose()
+      out(status, "AH tab position: " .. text .. (status == "FAIL" and " (run /crank ahtab and send the lines)" or ""))
+      local n = 0
+      for _, l in ipairs(lines) do if l:find("other addon tab", 1, true) then n = n + 1 end end
+      if n > 0 then out("PASS", ("AH tab: %d tab(s) of other addons found in the row, see /crank ahtab"):format(n)) end
+    else
+      out("FAIL", "AH tab: AuctionHouseFrame exists but the CraftRank tab was not created (/crank errors)")
+    end
   end
   if M.MailFormats() then
     out("PASS", "mail: auction mail subject formats known, sold and expired auctions are read when you open the mailbox")
@@ -202,9 +269,45 @@ local function checkData(out)
   out(errs == 0 and "PASS" or "FAIL", errs == 0 and "no errors recorded" or ("%d error(s) recorded, see /crank errors"):format(errs))
 end
 
+-- Faction and training (0.20.0): the faction API, the level, the profession ranks the client reports, the bundled data.
+local function checkFaction(out)
+  local ok, group, localized = pcall(UnitFactionGroup, "player")
+  if not ok then out("FAIL", "UnitFactionGroup failed: " .. tostring(group)); return end
+  if group == "Alliance" or group == "Horde" then
+    out("PASS", ("faction: UnitFactionGroup gives %s (%s); NPCs of the other faction are never pinned or suggested"):format(group, tostring(localized)))
+  else
+    out("SKIP", ("faction: UnitFactionGroup gives %s: no faction filter is applied (neutral characters see every NPC)"):format(tostring(group)))
+  end
+  local okL, lv = pcall(UnitLevel, "player")
+  out(okL and type(lv) == "number" and "PASS" or "FAIL", ("character level: %s (Train steps flag a rank that needs a higher level)"):format(tostring(lv)))
+  -- the ranks the client reports for your professions against the caps CraftRank assumes (75 / 150 / 225 / 300)
+  local caps, odd = {}, {}
+  for _, c in ipairs(ns.Training.Caps()) do caps[c] = true end
+  for _, p in ipairs(ns.DetectProfessions and ns.DetectProfessions() or {}) do
+    if p.max and not caps[p.max] then odd[#odd + 1] = ("%s %d"):format(tostring(p.name), p.max) end
+  end
+  if #odd == 0 then out("PASS", "profession maximums match the rank caps 75 / 150 / 225 / 300")
+  else out("FAIL", "profession maximum is no rank cap: " .. table.concat(odd, ", ") .. " (Train steps would be placed wrongly, send this line)") end
+  local td = ns.trainDB
+  local n = 0
+  if td and td.ranks then for _ in pairs(td.ranks) do n = n + 1 end end
+  out(n >= 12 and "PASS" or "FAIL", ("training data: %d professions with ranks, built %s"):format(n, tostring(td and td.built)))
+  -- one real lookup: Journeyman of the first profession with data, from an NPC of your faction
+  for line in pairs(td and td.ranks or {}) do
+    local info = ns.Training.RankInfo(line, 2)
+    local w = info.where and info.where[1]
+    if w then
+      out("PASS", ("training lookup: %s %s by %s (%s) in %s"):format(tostring(line), info.name, tostring(w.name), tostring(w.faction or "neutral"), tostring(w.zone)))
+      if not ns.FactionAllows(w.faction) then out("FAIL", "training lookup returned an NPC of the other faction") end
+      break
+    end
+  end
+end
+
 -- Runs every check. Returns the result lines (without color codes) for tests.
 function ns.SelfTest()
   local lines = {}
+  ns.Print("Version " .. ns.version)
   local COLORS = { PASS = "|cff40ff40", FAIL = "|cffff4040", SKIP = "|cffb0b0b0" }
   local function out(status, text)
     lines[#lines + 1] = ("%s: %s"):format(status, text)
@@ -221,6 +324,7 @@ function ns.SelfTest()
     function() checkUnlearned(out) end,
     function() checkProfessions(out) end,
     function() checkMarket(out) end,
+    function() checkFaction(out) end,
     function() checkData(out) end,
   }
   ns.Print("Self-test, client build " .. tostring((select(2, GetBuildInfo()))) .. ":")

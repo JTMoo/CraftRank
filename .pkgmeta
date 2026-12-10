@@ -4,6 +4,8 @@ package-as: CraftRank
 ignore:
   - tests
   - tools
+  - installer
+  - dist
   - CLAUDE.md
   - RELEASING.md
   - .github

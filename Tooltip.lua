@@ -56,8 +56,10 @@ local function teachesInfo(r, itemID)
   local e = spell and (r.pool[spell] or extra)
   if not e then return { name = craftName } end -- profession not read yet: only the name is known
   local row = ns.EvalRecipe(r, spell, e)
+  local source
+  if not e.learned then source = ns.Drops.Text((ns.Drops.Get(itemID))) end -- "Drop: Mob (Zone, 4%)" or "World drop (mob levels 7-20)"
   return { name = ns.RecipeName(e.recipe) or craftName, learned = e.learned, crafters = e.crafters, mine = e.mine,
-           profit = row and row.profit or nil }
+           profit = row and row.profit or nil, source = source }
 end
 
 -- What CraftRank knows about an item: { craft = {...}, vendor = {...}, flip = {...}, teaches = {...} } or false.
@@ -81,15 +83,21 @@ local function computeInfo(itemID)
   -- Vendor price and nearest vendor.
   local v = ns.VendorDB.Get(itemID)
   if v and v.unit and v.unit > 0 then
-    local where = ns.VendorDB.Where(v)
+    local common = ns.VendorDB.Common(itemID, v) -- many vendors sell it: name the kind, not one vendor
+    local where = common and ns.VendorDB.CommonWhere(common) or ns.VendorDB.Where(v)
     local w = where[1]
-    info.vendor = { price = v.unit, limited = v.limited, name = w and w.name, zone = w and w.zone }
+    info.vendor = { price = v.unit, limited = v.limited, name = w and w.name, zone = w and w.zone,
+                    common = common and ns.VendorDB.CommonText(common, w) or nil }
     -- Flip: sells for more on the AH than the vendor asks.
     local ah, _, profit, seen = ns.FlipEconomics(itemID, v)
     if ah and profit > 0 then info.flip = { profit = profit, seen = seen } end
   end
 
-  if ns.Market then info.market = ns.Market.Summary(itemID) end
+  if ns.Market then
+    local m = ns.Market.Info(itemID)
+    -- "Listed 0" for every item the scan did not see would clutter item tooltips: lists show it, tooltips skip it
+    if m and not m.zero then info.market = { listed = m.listed, perDay = m.perDay, sell = m.sell, sales = ns.Market.Sold(itemID) } end
+  end
 
   if info.craft or info.vendor or info.teaches or info.market then return info end
   return false
@@ -159,58 +167,102 @@ function ns.BestUse(itemID)
 end
 
 local GOLD = { 1, 0.82, 0 }
+local MAX_LINES = 2 -- CraftRank lines on an item tooltip without Shift
 
-local function rareNote(seen)
-  if seen and seen < (ns.db.settings.minSeen or 5) then return " |cffff8040(rarely seen)|r" end
-  return ""
+-- "+45s" or, when negative, "-45s" in red.
+local function signed(copper)
+  copper = tonumber(copper) or 0
+  if copper ~= copper then copper = 0 end
+  if copper < 0 then return "|cffff4040-" .. ns.Money(-copper) .. "|r" end
+  return "+" .. ns.Money(copper)
 end
+ns.SignedMoney = signed
 
--- Up to four compact lines. `tooltip` is the GameTooltip (or ItemRefTooltip).
-function ns.AddItemTooltipLines(tooltip, itemID)
-  local info = ns.TipInfo(itemID)
-  local use = ns.BestUse(itemID)
-  if not info and not use then return end
-  local head = "|cff33ff99CraftRank|r "
-  if use then
-    local row = use.row
-    local who = (not row.mine and row.crafters[1]) and (" (" .. row.crafters[1] .. ")") or ""
-    tooltip:AddLine(("%sBest use: %s%s (+%s)"):format(head, ns.ItemName(row.itemID), who, ns.Money(use.gain)), 0.4, 1, 0.4)
-    head = ""
-  end
-  if not info then return end
-  if info.teaches then
-    local t = info.teaches
-    local right = t.profit and ("profit " .. ns.Money(t.profit) .. " per craft") or "no price yet"
-    tooltip:AddDoubleLine(head .. "Teaches: " .. (t.name or "?"), right, GOLD[1], GOLD[2], GOLD[3], 1, 1, 1)
-    head = ""
-    if t.learned == true then
-      tooltip:AddLine("Already known by " .. table.concat(t.crafters, ", ") .. ".", 0.4, 1, 0.4)
-    elseif t.learned == false then
-      tooltip:AddLine("None of your characters knows it yet.", 1, 0.5, 0.25)
+-- The things worth saying about an item, most important first: each { left, right, red }. The cached
+-- part comes from computeInfo, "Best use" depends on what is in your bags right now.
+--   1 Craft, 2 Vendor flip, 3 Recipe item (Teaches, then its Source when it drops), 4 Best use, 5 Market (Listed), 6 Sells (sell-through),
+--   7 Vendor price and place
+local function candidates(info, use)
+  local out = {}
+  if info then
+    if info.craft then
+      local c = info.craft
+      out[#out + 1] = { c.mine and "Craft" or "Craft (Alt)",
+        ("cost %s, profit %s"):format(ns.Money(c.cost), signed(c.profit)) }
+    end
+    if info.flip then
+      out[#out + 1] = { "Vendor flip", ("buy %s, profit %s"):format(ns.Money(info.vendor.price), signed(info.flip.profit)) }
+    end
+    if info.teaches then
+      local t = info.teaches
+      local bits = {}
+      if t.profit then bits[#bits + 1] = signed(t.profit) .. "/craft" end
+      if t.learned == true then
+        bits[#bits + 1] = "known by " .. table.concat(t.crafters, ", ")
+      elseif t.learned == false then
+        bits[#bits + 1] = "not known"
+      end
+      if #bits == 0 then bits[1] = "no price yet" end
+      out[#out + 1] = { "Teaches " .. (t.name or "?"), table.concat(bits, ", ") }
+      if t.source then out[#out + 1] = { "Source", t.source } end
     end
   end
-  if info.craft then
-    local c = info.craft
-    local who = c.mine and "craft" or ("craft (" .. (c.crafters[1] or "alt") .. ")")
-    tooltip:AddDoubleLine(head .. who, "cost " .. ns.Money(c.cost), GOLD[1], GOLD[2], GOLD[3], 1, 1, 1)
-    tooltip:AddDoubleLine((c.via == "AH" and "AH after cut" or "Vendor pays") .. rareNote(c.seen),
-      ns.Money(c.net) .. "  profit " .. ns.Money(c.profit), GOLD[1], GOLD[2], GOLD[3], 1, 1, 1)
-    head = ""
+  if use then
+    out[#out + 1] = { "Best use", ("%s %s"):format(ns.ItemName(use.row.itemID), signed(use.gain)) }
   end
-  if info.vendor then
+  if info and info.market then
+    local m = info.market
+    local right, red
+    if m.sales then
+      right = ("you sold %d/%d"):format(m.sales.sold, m.sales.attempts)
+      red = m.sales.attempts >= ns.Market.MIN_ATTEMPTS and m.sales.rate < ns.Market.POOR_RATE
+    elseif m.perDay and not m.sell then -- with a Sells line the rate is not said twice
+      right = "~" .. ns.Market.Rate(m.perDay) .. "/day"
+    end
+    out[#out + 1] = { "Listed " .. m.listed, right, red }
+    local sells, poor = ns.Market.SellText(m)
+    if sells then out[#out + 1] = { sells, nil, poor } end
+  end
+  if info and info.vendor then
     local v = info.vendor
-    local where = v.name and (v.name .. (v.zone and (", " .. v.zone) or "")) or "vendor"
-    tooltip:AddDoubleLine(head .. "sold by " .. where, ns.Money(v.price) .. (v.limited and " (L)" or ""),
-      GOLD[1], GOLD[2], GOLD[3], 1, 1, 1)
-    head = ""
+    local where = v.common or (v.name and (v.name .. (v.zone and (", " .. v.zone) or "")) or nil)
+    out[#out + 1] = { "Vendor", ns.Money(v.price) .. (v.limited and " (L)" or "") .. (where and (", " .. where) or "") }
   end
-  if info.market then
-    tooltip:AddLine(head .. "Market: " .. info.market, GOLD[1], GOLD[2], GOLD[3])
+  return out
+end
+
+-- The lines to show: at most MAX_LINES by priority (all of them while Shift is held). The vendor price is
+-- only worth a line when nothing else applies, so without Shift it is dropped as soon as another candidate exists.
+local function pick(list, all)
+  if all then return list end
+  if #list > 1 and list[#list][1] == "Vendor" then list[#list] = nil end
+  local out = {}
+  for i = 1, math.min(MAX_LINES, #list) do out[i] = list[i] end
+  return out
+end
+ns.TooltipCandidates = candidates
+
+-- Up to two compact lines (all candidates with Shift). `tooltip` is the GameTooltip (or ItemRefTooltip).
+function ns.AddItemTooltipLines(tooltip, itemID)
+  local info = ns.TipInfo(itemID)
+  local list = candidates(info, ns.BestUse(itemID))
+  if #list == 0 then return end
+  local shift = IsShiftKeyDown and IsShiftKeyDown()
+  local head = "|cff33ff99CraftRank|r "
+  for _, l in ipairs(pick(list, shift)) do
+    local left = head .. l[1]
     head = ""
-  end
-  if info.flip then
-    tooltip:AddDoubleLine("Flip: AH beats vendor" .. rareNote(info.flip.seen), "profit " .. ns.Money(info.flip.profit),
-      GOLD[1], GOLD[2], GOLD[3], 1, 1, 1)
+    if l[2] then
+      if l[3] then
+        tooltip:AddDoubleLine(left, l[2], GOLD[1], GOLD[2], GOLD[3], 1, 0.25, 0.25)
+      else
+        tooltip:AddDoubleLine(left, l[2], GOLD[1], GOLD[2], GOLD[3], 1, 1, 1)
+      end
+    elseif l[3] then
+      tooltip:AddLine(left, 1, 0.25, 0.25)
+    else
+      tooltip:AddLine(left, GOLD[1], GOLD[2], GOLD[3])
+    end
   end
 end
 

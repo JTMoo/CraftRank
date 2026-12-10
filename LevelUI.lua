@@ -1,0 +1,890 @@
+local _, ns = ...
+
+-- The Leveling tab: crafts that still raise a profession skill, fewest crafts per skill point first (orange, yellow, green; the best net per craft inside each), and a plan to a target
+-- skill. The arithmetic is in Leveling.lua. Everything here follows the same interaction rules as the other tabs
+-- (Interact.lua): hover highlight, tooltip, a click that shows something.
+
+local L = ns.Leveling
+local ROWS, ROW_H = 10, 20
+local TOP, HEAD_Y, ROW_Y = -40, -66, -82
+local PLAN_Y = ROW_Y - ROWS * ROW_H - 20
+local STEP_LINES = 6
+-- Columns: what decides which craft to level with. Mats and Recipe are in the shopping list, Crafts/pt is 1 / Skill-up
+-- (the Skill-up tooltip says it), so the freed width goes to the Craft column.
+local COLS = {
+  { key = "rank",   title = "#",         w = 30,  justify = "RIGHT" },
+  { key = "item",   title = "Craft",     w = 404, justify = "LEFT" },
+  { key = "chance", title = "Skill-up",  w = 130, justify = "LEFT" },
+  { key = "craft",  title = "Net/craft", w = 110, justify = "RIGHT" },
+  { key = "listed", title = "Listed",    w = 80,  justify = "RIGHT" },
+  { key = "gray",   title = "Gray at",   w = 80,  justify = "RIGHT" },
+}
+local COLOR_CODE = { orange = "|cffff8040", yellow = "|cffffff00", green = "|cff40c040", gray = "|cff808080" }
+local COLOR_NAME = { orange = "Orange", yellow = "Yellow", green = "Green", gray = "Gray" }
+local LINK = "|cff66ccff" -- the colour of a clickable line of text (plan steps)
+
+-- What each column means (header tooltip).
+local HELP = {
+  item = "What the craft makes. A greyed icon: you have not learned the recipe.",
+  chance = "Colour at your skill and the chance one craft raises it. ~ = estimated colours.",
+  craft = "Sale after the AH cut minus materials, per craft. Red = it loses gold.",
+  listed = "Listed on the AH in your latest CraftRank scan.",
+  gray = "The skill at which the craft stops giving skill-ups.",
+}
+local SORT = {
+  item = function(d) return (ns.ItemName(d.itemID) or ""):lower() end,
+  chance = function(d) return d.chance end,
+  craft = function(d) return d.perCraft end,
+  listed = function(d) return d.listed end,
+  gray = function(d) return d.c.colors.gray end,
+}
+local SORT_ASC = { item = true }
+
+local panel, rowFrames, headerBtns = nil, {}, {}
+local state -- the last L.Compute result
+local view = {} -- state.rows in the order shown
+local offset = 0
+local selID -- recipe ID of the selected row
+local planList, planRowData -- shopping list and pseudo row of the current plan (built on demand)
+
+local function money(c)
+  if c < 0 then return "|cffff4040" .. ns.Money(c) .. "|r" end
+  return ns.Money(c)
+end
+
+local function title()
+  local p = state and state.pick
+  if not p then return "Leveling" end
+  if state.plan then
+    return ("%s %d-%d"):format(p.name, state.plan.from, state.plan.to)
+  end
+  return ("%s %d"):format(p.name, p.rank)
+end
+
+-- ---- Shopping list of the plan
+
+local function planRow()
+  if not (state and state.plan and (state.plan.craftSteps or #state.plan.steps) > 0) then return end
+  return L.PlanRow(state.plan, "Leveling plan: " .. title())
+end
+
+local function openPlanList()
+  local pr = planRow()
+  if not pr then return false end
+  ns.ShowPlanList(pr, ns.UI.Frame())
+end
+
+local function printPlan()
+  local plan = state and state.plan
+  if not plan then return false end
+  local pr = planRow()
+  L.PrintPlan(plan, title(), pr and ns.ShoppingList(pr, 1) or nil)
+end
+
+function ns.LevelPrint()
+  if not state then state = L.Compute() end
+  local plan = state.plan
+  if not plan then
+    ns.Print(state.pick and ("%s is already at its maximum skill."):format(state.pick.name) or "No profession detected. Type /crank professions to see what the client reports.")
+    return
+  end
+  printPlan()
+end
+
+-- ---- Rows
+
+local function stepOf(recipeID)
+  local crafts = 0
+  for _, st in ipairs(state and state.plan and state.plan.steps or {}) do
+    if st.recipeID == recipeID then crafts = crafts + st.crafts end
+  end
+  return crafts > 0 and crafts or nil
+end
+
+local function paintSelection()
+  for _, row in ipairs(rowFrames) do
+    row.sel:SetShown(row.data ~= nil and selID ~= nil and row.data.recipeID == selID)
+  end
+end
+
+function ns.LevelClearSelection()
+  if selID == nil then return end
+  selID = nil
+  if panel then paintSelection() end
+end
+
+local function openRowList(d)
+  selID = d.recipeID
+  paintSelection()
+  ns.ShowShoppingList(d.row, ns.UI.Frame(), stepOf(d.recipeID))
+end
+
+local function modifiedClick(d)
+  if IsShiftKeyDown() then ns.InsertLink(d.itemID); return true end
+  if IsControlKeyDown and IsControlKeyDown() then ns.DressUp(d.itemID); return true end
+end
+
+local function rowLeft(row)
+  local d = row.data
+  if not d then return false end
+  if modifiedClick(d) then return end
+  if selID == d.recipeID then
+    selID = nil
+    paintSelection()
+    ns.HideShoppingList()
+    return "off"
+  end
+  openRowList(d)
+end
+
+local function recipeLink(d)
+  if C_Spell and C_Spell.GetSpellLink then
+    local ok, link = pcall(C_Spell.GetSpellLink, d.recipeID)
+    if ok and type(link) == "string" and link ~= "" then return link end
+  end
+end
+
+local function rowMenu(row)
+  local d = row.data
+  if not d then return false end
+  selID = d.recipeID
+  paintSelection()
+  local function build(_, root)
+    root:CreateTitle(ns.ItemName(d.itemID))
+    root:CreateButton("Shopping list", function() openRowList(d) end)
+    local search = root:CreateButton("Search the AH", function() ns.AH.Search(d.itemID) end)
+    if not ns.AH.IsOpen() then
+      search:SetEnabled(false)
+      search:SetTooltip(function(tt) tt:AddLine("Open the auction house first.", 1, 0.5, 0.25, true) end)
+    end
+    root:CreateButton("Link in chat", function() ns.InsertLink(d.itemID) end)
+    if not d.learned and d.c.acq then
+      local c = d.c
+      local best = c.acq.best
+      if best and best.kind == "trainer" and best.npcs then
+        local w = ns.Training.Where(best.npcs)[1]
+        local b = root:CreateButton("Pin trainer" .. (w and (": " .. (w.name or "?")) or ""), function() if w then ns.VendorDB.Pin(w, "Trainer") end end)
+        if not w then b:SetEnabled(false); b:SetTooltip(function(tt) tt:AddLine("No place known for this trainer.", 1, 0.5, 0.25, true) end) end
+      end
+      if c.quest then
+        local w = ns.Training.Where(c.quest.npcs)[1]
+        local b = root:CreateButton("Pin quest giver" .. (w and (": " .. (w.name or "?")) or ""), function() ns.Training.PinQuest(c.quest) end)
+        if not w then b:SetEnabled(false); b:SetTooltip(function(tt) tt:AddLine("No place known for this quest giver.", 1, 0.5, 0.25, true) end) end
+      end
+      local drop = c.acq.drop
+      if drop and drop.class == "named" then
+        local src = ns.Drops.PinSource(drop)
+        local b = root:CreateButton("Pin drop" .. (src and (": " .. (src.name or "?")) or ""), function() ns.Drops.Pin(drop, "Drop: " .. ns.ItemName(d.itemID)) end)
+        if not src then
+          b:SetEnabled(false)
+          local first = drop.sources[1]
+          b:SetTooltip(function(tt)
+            tt:AddLine(first and first.dungeon and ("The entrance of %s is not known."):format(first.dungeon) or "No place known for this drop.", 1, 0.5, 0.25, true)
+          end)
+        end
+      end
+      local item = c.acq.itemID
+      if item and not (best or c.quest or c.acq.trainer or (drop and drop.class == "named")) then -- nothing in the data: the item's page
+        root:CreateButton("Wowhead link", function() ns.ShowURL("Wowhead Classic", ns.WowheadURL(item)) end)
+      end
+    end
+    local rl = root:CreateButton("Link the recipe", function()
+      local link = recipeLink(d)
+      if link then
+        if not (ChatFrameUtil and ChatFrameUtil.InsertLink and select(2, pcall(ChatFrameUtil.InsertLink, link))) then ns.Print(link) end
+      else
+        ns.Print(("Recipe: %s"):format(ns.RecipeName(d.c.recipe)))
+      end
+    end)
+    if not (C_Spell and C_Spell.GetSpellLink) then
+      rl:SetEnabled(false)
+      rl:SetTooltip(function(tt) tt:AddLine("This client cannot make a recipe link.", 1, 0.5, 0.25, true) end)
+    end
+  end
+  local ok = MenuUtil and MenuUtil.CreateContextMenu and pcall(MenuUtil.CreateContextMenu, row, build)
+  if ok then return false end
+  openRowList(d)
+end
+
+-- The recipe in a few words (plan step tooltips): learned, an alt, the price and how, a quest, a drop.
+local function recipeText(d)
+  local c = d.c
+  if d.learned then return "|cff40ff40learned|r" end
+  if c.altKnows and not c.acq then return "|cff66ccff" .. c.altKnows .. " knows it|r" end
+  if c.learnCost then
+    local how = c.acq and c.acq.best and c.acq.best.kind or "?"
+    return ("%s (%s)"):format(ns.Money(c.learnCost), how)
+  end
+  if c.factionOnly then return "|cffff6060" .. ns.FactionOnlyText(c.factionOnly) .. "|r" end -- only the other faction can learn it
+  if c.quest then return "|cffffd100quest: " .. (c.quest.title or "?") .. "|r" end
+  if c.acq and c.acq.drop then return "|cffffd100" .. (ns.Drops.Text(c.acq.drop) or "drop") .. "|r" end
+  return "|cff808080no source known|r"
+end
+
+local function chanceText(d)
+  local q = d.c.colors.quality
+  return ("%s%s|r %d%%%s"):format(COLOR_CODE[d.color], COLOR_NAME[d.color], math.floor(d.chance * 100 + 0.5), q == "data" and "" or " |cff808080~|r")
+end
+
+local function fillRow(row, d, idx)
+  local c = row.cells
+  c.rank:SetText(idx)
+  row.icon:SetTexture(C_Item.GetItemIconByID(d.itemID))
+  if row.icon.SetDesaturated then row.icon:SetDesaturated(not d.learned) end -- a grey icon: the recipe is not learned yet
+  local name = ns.ItemName(d.itemID)
+  if d.row.yield ~= 1 then name = name .. " x" .. ns.FormatCount(d.row.yield) end
+  c.item:SetText("|c" .. ns.ItemColor(d.itemID) .. name .. "|r")
+  c.chance:SetText(chanceText(d))
+  c.craft:SetText(money(d.perCraft))
+  local listed = d.listed
+  c.listed:SetText(listed == nil and "|cff808080?|r" or tostring(listed))
+  c.gray:SetText(tostring(d.c.colors.gray))
+end
+
+local function render()
+  if not panel then return end
+  for i = 1, ROWS do
+    local row = rowFrames[i]
+    local d = view[i + offset]
+    row.data = d
+    if d then
+      fillRow(row, d, i + offset)
+      row:Show()
+    else
+      row:Hide()
+    end
+  end
+  paintSelection()
+  if #view > ROWS then
+    panel.more:SetText(("%d-%d of %d"):format(offset + 1, math.min(#view, offset + ROWS), #view))
+  else
+    panel.more:SetText("")
+  end
+end
+
+local function scrollTo(n)
+  offset = math.max(0, math.min(n, math.max(0, #view - ROWS)))
+  render()
+end
+
+-- ---- Tooltips
+
+local GREEN = { 0.4, 1, 0.4 }
+
+-- What a click on a row does (a row, its cells and the plan steps all say it the same way).
+local function clickLines(tt)
+  tt:AddLine("Click: shopping list", GREEN[1], GREEN[2], GREEN[3])
+  tt:AddLine("Right-click: menu", 0.6, 0.6, 0.6)
+end
+
+local function chanceLines(tt, d)
+  local c = d.c.colors
+  tt:AddDoubleLine("Skill-up", ("%s%s|r %d%%"):format(COLOR_CODE[d.color], COLOR_NAME[d.color], math.floor(d.chance * 100 + 0.5)), 1, 0.82, 0, 1, 1, 1)
+  tt:AddLine(("Yellow from %d, green from %d, gray from %d%s"):format(c.yellow, c.green, c.gray, c.quality == "data" and "" or " (estimated)"), 0.8, 0.8, 0.8)
+  tt:AddLine("Chance: 100% up to yellow, then falling to 0% at gray.", 0.6, 0.6, 0.6)
+  tt:AddDoubleLine("Crafts per skill point", ("%.1f"):format(d.crafts), 1, 0.82, 0, 1, 1, 1)
+end
+
+local function netLines(tt, d)
+  local r = d.row
+  tt:AddDoubleLine("Net per craft", money(d.perCraft), 1, 0.82, 0, 1, 1, 1)
+  tt:AddLine(("Sale %s%s, materials %s"):format(ns.Money(r.net or 0), r.noSale and " (nobody buys it: counted as 0)" or "", ns.Money(r.costTotal)), 0.7, 0.7, 0.7, true)
+end
+
+local function listedLines(tt, d)
+  tt:AddDoubleLine("Listed", d.listed == nil and "no scan data" or tostring(d.listed), 1, 0.82, 0, 1, 1, 1)
+  local min = ns.db.settings.minListed or 0
+  if d.listed ~= nil and d.listed < min then
+    tt:AddLine(("Under Min listed (%d): ranked below the others."):format(min), 1, 0.6, 0.3, true)
+  end
+end
+
+-- Where an unlearned recipe comes from: its price and how, the quest, the drops (see ns.AddAcquireLines).
+local function recipeSourceLines(tt, d)
+  if d.learned or not d.c.acq then return end
+  ns.AddAcquireLines(tt, d.c.acq, d.perCraft)
+end
+
+local function rowTip(tt, d)
+  tt:AddLine(("|c%s%s|r"):format(ns.ItemColor(d.itemID), ns.ItemName(d.itemID)))
+  tt:AddDoubleLine("Skill-up", chanceText(d), 1, 0.82, 0, 1, 1, 1)
+  tt:AddDoubleLine("Net per craft", money(d.perCraft), 1, 0.82, 0, 1, 1, 1)
+  tt:AddDoubleLine("Listed", d.listed == nil and "no scan data" or tostring(d.listed), 1, 0.82, 0, 1, 1, 1)
+  recipeSourceLines(tt, d)
+  clickLines(tt)
+end
+
+local ZONES = {
+  item = function(tt, d)
+    tt:SetItemByID(d.itemID)
+    recipeSourceLines(tt, d)
+    clickLines(tt)
+  end,
+  chance = function(tt, d) chanceLines(tt, d); clickLines(tt) end,
+  craft = function(tt, d) netLines(tt, d); clickLines(tt) end,
+  listed = function(tt, d) listedLines(tt, d); clickLines(tt) end,
+}
+local ZONE_COLS = { "item", "chance", "craft", "listed" }
+
+-- ---- Controls and plan box
+
+local function setPick(id)
+  ns.db.settings.levelPick = id
+  ns.db.settings.levelTarget = nil
+  offset = 0
+  ns.HideShoppingList()
+  ns.RefreshUI(true)
+end
+
+local function commitTarget(box)
+  local n = tonumber(box:GetText())
+  if n then
+    ns.db.settings.levelTarget = math.floor(n)
+    ns.RefreshUI(true)
+  end
+  if state and state.target then box:SetText(tostring(L.Target(state.pick) or state.target)) end
+  box:ClearFocus()
+end
+
+local function updateProfessionList()
+  if not (panel and panel.dropdown and panel.dropdown.SetupMenu) then return end
+  local parts = {}
+  for i, p in ipairs(state.professions) do parts[i] = p.id end
+  local key = table.concat(parts, "\1")
+  if key == panel.listKey then return end
+  panel.listKey = key
+  local profs = state.professions
+  panel.dropdown:SetupMenu(function(_, root)
+    local function selected(id) local p = L.Pick(profs); return p and p.id == id end
+    for _, p in ipairs(profs) do root:CreateRadio(p.label, selected, setPick, p.id) end
+  end)
+end
+
+local function sortRows()
+  view = {}
+  for i, d in ipairs(state.rows or {}) do view[i] = d end
+  local key = ns.db.settings.levelSortKey
+  local fn = key and SORT[key]
+  if not fn then return end
+  local desc = ns.db.settings.levelSortDesc ~= false
+  local ranked = {}
+  for i, d in ipairs(view) do ranked[d] = i end
+  table.sort(view, function(a, b)
+    local va, vb = fn(a), fn(b)
+    if va == vb then return ranked[a] < ranked[b] end
+    if va == nil then return false end
+    if vb == nil then return true end
+    if desc then return va > vb end
+    return va < vb
+  end)
+end
+
+local function updateHeaders()
+  local key = ns.db.settings.levelSortKey
+  local desc = ns.db.settings.levelSortDesc ~= false
+  for k, b in pairs(headerBtns) do
+    local active = key == k
+    b.arrow:SetShown(active)
+    b.text:SetTextColor(1, active and 1 or 0.82, active and 1 or 0)
+    if active then b.arrow:SetTexCoord(0, 1, desc and 0 or 1, desc and 1 or 0) end
+  end
+end
+
+local function sortBy(key)
+  local s = ns.db.settings
+  if s.levelSortKey == key then
+    if s.levelSortDesc == (SORT_ASC[key] and true or false) then
+      -- third click on the same column: back to the ranking
+      s.levelSortKey, s.levelSortDesc = nil, nil
+    else
+      s.levelSortDesc = not (s.levelSortDesc ~= false)
+    end
+  else
+    s.levelSortKey, s.levelSortDesc = key, not SORT_ASC[key]
+  end
+  offset = 0
+  sortRows()
+  updateHeaders()
+  render()
+end
+
+local function planTip(tt)
+  local plan = state and state.plan
+  if not plan then return false end
+  tt:AddLine(("Plan: skill %d to %d"):format(plan.from, plan.target), 1, 1, 1)
+  tt:AddLine("Per skill point: the craft that needs the fewest crafts, the best net inside each. An unlearned recipe counts its price.", 0.8, 0.8, 0.8, true)
+  if plan.over then tt:AddLine("Some steps make more than half of what is listed: the price will drop.", 1, 0.6, 0.3, true) end
+end
+
+-- Tooltip of a training step: the rank, what it costs and needs, who teaches it.
+local function trainTip(tt, st)
+  local info = st.info or {}
+  tt:AddLine(("Train %s at skill %d"):format(st.name, st.from), 1, 0.82, 0)
+  tt:AddDoubleLine("Cost", info.cost and info.cost > 0 and ns.Money(info.cost) or (info.how == "quest" and "a quest" or "unknown"), 1, 1, 1, 1, 1, 1)
+  local needs = {}
+  if info.skill and info.skill > 0 then needs[#needs + 1] = ("skill %d"):format(info.skill) end
+  if info.level and info.level > 0 then needs[#needs + 1] = ("level %d"):format(info.level) end
+  if #needs > 0 then tt:AddDoubleLine("Needs", table.concat(needs, ", "), 1, 1, 1, 1, st.levelShort and 0.4 or 1, st.levelShort and 0.4 or 1) end
+  if st.levelShort then tt:AddLine("Your character is below that level now.", 1, 0.6, 0.3, true) end
+  tt:AddLine(ns.Training.SourceText(info), 0.7, 0.9, 1, true)
+  if info.where and info.where[1] then tt:AddLine("Click: pin it", GREEN[1], GREEN[2], GREEN[3]) end
+end
+
+local function stepTip(tt, st)
+  if st.train then return trainTip(tt, st) end
+  tt:AddLine(("%d-%d: %s"):format(st.from, st.to, ns.RecipeName(st.c.recipe)), 1, 0.82, 0)
+  local p1 = ns.SkillChance(st.c.colors, st.from)
+  local p2 = ns.SkillChance(st.c.colors, math.max(st.from, st.to - 1))
+  tt:AddDoubleLine("Crafts", tostring(st.crafts), 1, 1, 1, 1, 1, 1)
+  tt:AddDoubleLine("Skill-up", ("%d%% to %d%%"):format(math.floor(p1 * 100 + 0.5), math.floor(p2 * 100 + 0.5)), 1, 1, 1, 1, 1, 1)
+  tt:AddDoubleLine("Net per craft", money(st.c.perCraft), 1, 1, 1, 1, 1, 1)
+  tt:AddDoubleLine("Step total", money(st.gold), 1, 1, 1, 1, 1, 1)
+  if st.over then tt:AddLine("More than half of what is listed: the price will drop.", 1, 0.6, 0.3, true) end
+  if not st.c.learned then tt:AddLine(("Recipe: %s"):format(recipeText({ c = st.c, learned = false })), 1, 0.6, 0.3, true) end
+  tt:AddLine("Click: shopping list for this step", GREEN[1], GREEN[2], GREEN[3])
+end
+
+local function stepClick(b)
+  local st = b.step
+  if st and st.train then
+    ns.Training.PinRank(st.info)
+    return
+  end
+  if st then
+    selID = st.recipeID
+    paintSelection()
+    ns.ShowShoppingList(st.c.row, ns.UI.Frame(), st.crafts)
+    return
+  end
+  if b.more then return printPlan() end
+  return false
+end
+
+-- The plan box: crafts, what they earn (recipes and training included) and the training, then the steps.
+local function updatePlan()
+  local pl = panel.plan
+  local plan = state.plan
+  local pick = state.pick
+  for _, b in ipairs(pl.lines) do b.step, b.more = nil, nil; b:Hide() end
+  pl.list:SetEnabled(false); pl.print:SetEnabled(false)
+  pl.list.reason, pl.print.reason = nil, nil
+  pl.sum:SetText("")
+  if not pick then
+    pl.title:SetText("Plan")
+    pl.sum:SetText("No profession detected. Type /crank professions.")
+    pl.list.reason = "There is no plan without a profession."
+    pl.print.reason = pl.list.reason
+    return
+  end
+  if not plan then
+    pl.title:SetText(("%s is at its maximum (%d)"):format(pick.name, pick.rank))
+    pl.list.reason = "Nothing to plan: the skill is at its maximum."
+    pl.print.reason = pl.list.reason
+    return
+  end
+  pl.title:SetText(("Plan: %s %d to %d"):format(pick.name, plan.from, plan.target))
+  local nCraft = plan.craftSteps or #plan.steps
+  if nCraft == 0 then
+    pl.sum:SetText(("No craft gives skill-ups at skill %d."):format(plan.from))
+    pl.list.reason = "No craft gives skill-ups at this skill."
+    pl.print.reason = pl.list.reason
+    return
+  end
+  local pr = planRow()
+  planList = pr and ns.ShoppingList(pr, 1) or nil
+  local bits = { ("%s crafts"):format(ns.FormatCount(plan.crafts)), ("net %s"):format(ns.SignedMoney(plan.net)) }
+  if (plan.trainCost or 0) > 0 then bits[#bits + 1] = "training " .. ns.Money(plan.trainCost) end
+  local text = table.concat(bits, "   ")
+  if not plan.reached then text = text .. ("\n|cffff9933Stops at %d: no craft left that gives skill-ups.|r"):format(plan.to) end
+  pl.sum:SetText(text)
+  local shown = #plan.steps > STEP_LINES and STEP_LINES - 1 or #plan.steps
+  for i = 1, STEP_LINES do
+    local b = pl.lines[i]
+    local st = plan.steps[i]
+    if i <= shown and st then
+      b.step = st
+      local text = L.StepText(st) .. (st.levelShort and ("  |cffff9933(needs level %d)|r"):format(st.levelShort) or "") .. ((not st.train and st.over) and "  |cffff9933(over half of what is listed)|r" or "")
+      b.text:SetText(LINK .. text .. "|r")
+      b:Show()
+    elseif i == shown + 1 and #plan.steps > shown then
+      b.more = true
+      b.text:SetText(("%s+%d more steps|r"):format(LINK, #plan.steps - shown))
+      b:Show()
+    end
+  end
+  pl.list:SetEnabled(true)
+  pl.print:SetEnabled(true)
+end
+
+-- "Log in once on Bob to read his professions" (a character's professions can only be read while it is logged in).
+local function unreadText(names)
+  local shown = {}
+  for i = 1, math.min(3, #names) do shown[i] = names[i] end
+  local who = table.concat(shown, ", ") .. (#names > 3 and (" and %d more"):format(#names - 3) or "")
+  return ("Log in once on %s to read their professions."):format(who)
+end
+
+local function statusParts()
+  local parts = {}
+  local function add(text, titleText, body, hint, click) parts[#parts + 1] = { text = text, title = titleText, body = body, hint = hint, click = click } end
+  add(("%d crafts give skill-ups"):format(#state.rows))
+  local src = ns.Prices.SourceName()
+  add("prices: " .. (src or "|cffff4040no prices yet|r"), "Prices", src and ("Read from " .. src .. ".") or "No price source found.", "Click: where the prices come from", ns.UI.actPrices)
+  local st = state.stats
+  if st and st.noprice > 0 then
+    add(("%d without price"):format(st.noprice), "Without price",
+      "Crafts of this profession with a material or a result nobody has a price for. They cannot be ranked.", "Click: the first 10",
+      function()
+        ns.Print(("%d crafts of this profession have no price. First %d:"):format(st.noprice, math.min(10, #st.nopriceIDs)))
+        table.sort(st.nopriceIDs)
+        for i = 1, math.min(10, #st.nopriceIDs) do
+          local a = ns.recipeDB and ns.recipeDB.all[st.nopriceIDs[i]]
+          ns.Print("  " .. (a and a[6] or tostring(st.nopriceIDs[i])))
+        end
+        ns.Print("Scan the auction house with CraftRank (its tab at the AH) to price them.")
+      end)
+  end
+  if st and st.nodata > 0 then
+    add(("%d without skill data"):format(st.nodata), "Without skill data",
+      "Crafts whose learn skill and colours nobody has recorded yet. They are left out of the table and the plan.", "Click: the first 10",
+      function()
+        table.sort(st.nodataIDs)
+        ns.Print(("%d crafts have no skill data. First %d:"):format(st.nodata, math.min(10, #st.nodataIDs)))
+        for i = 1, math.min(10, #st.nodataIDs) do
+          local a = ns.recipeDB and ns.recipeDB.all[st.nodataIDs[i]]
+          ns.Print("  " .. (a and a[6] or tostring(st.nodataIDs[i])))
+        end
+        ns.Print("Open the profession window with that recipe learned: CraftRank reads the colour the client shows.")
+      end)
+  end
+  local est = 0
+  for _, d in ipairs(state.rows) do if d.c.colors.quality ~= "data" then est = est + 1 end end
+  if est > 0 then
+    add(("%d with estimated colours"):format(est), "Estimated colours",
+      "A ~ in Skill-up: when the craft turns yellow, green or gray was worked out, not seen by players. The profession window corrects it for crafts you know.",
+      "Click: what that means for the plan", function()
+        ns.Print(("%d of the %d crafts shown have estimated colours (marked ~)."):format(est, #state.rows))
+        ns.Print("The estimate: yellow halfway from the learn skill to gray, green three quarters, gray 60 skill above the learn skill when nothing is known.")
+      end)
+  end
+  if state.unread and #state.unread > 0 then
+    add(unreadText(state.unread):gsub("%.$", ""), "Professions not read yet",
+      "A character's professions can only be read while it is logged in.",
+      "Click: list the characters", function() ns.PrintChars() end)
+  end
+  local ms = ns.Market.Stats()
+  add(ms.last and ("market scan " .. ns.FormatAge(ns.Now() - ms.last)) or "no market scan yet", "Market scan",
+    "Listed counts come from the latest CraftRank scan of the auction house.", ns.AH.IsOpen() and "Click: open CraftRank's AH tab" or "Click: when and how to scan", ns.UI.actMarket)
+  return parts
+end
+
+-- ---- Building
+
+local function header(col, x)
+  local b = CreateFrame("Button", nil, panel)
+  b:SetHeight(16)
+  b:SetSize(col.w - 6, 16)
+  b:SetPoint("TOPLEFT", panel, "TOPLEFT", x, HEAD_Y)
+  local hl = b:CreateTexture(nil, "HIGHLIGHT")
+  hl:SetAllPoints()
+  hl:SetColorTexture(1, 1, 1, 0.08)
+  local under = b:CreateTexture(nil, "ARTWORK") -- a thin line under the title: a header that sorts looks like a button
+  under:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", 0, 0)
+  under:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", 0, 0)
+  under:SetHeight(1)
+  under:SetColorTexture(1, 0.82, 0, 0.35)
+  local text = b:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  local arrow = b:CreateTexture(nil, "OVERLAY")
+  arrow:SetSize(9, 9)
+  if arrow.SetAtlas then pcall(arrow.SetAtlas, arrow, "auctionhouse-ui-sortarrow") end
+  if col.justify == "RIGHT" then
+    text:SetPoint("RIGHT", b, "RIGHT", 0, 0)
+    arrow:SetPoint("RIGHT", text, "LEFT", -2, 0)
+  else
+    text:SetPoint("LEFT", b, "LEFT", 0, 0)
+    arrow:SetPoint("LEFT", text, "RIGHT", 2, 0)
+  end
+  text:SetText(col.title)
+  arrow:Hide()
+  b.text, b.arrow = text, arrow
+  ns.OnClick(b, function() sortBy(col.key); return "tab" end)
+  ns.OnHover(b, function(tt)
+    tt:AddLine(col.title, 1, 1, 1)
+    tt:AddLine(HELP[col.key], 0.8, 0.8, 0.8, true)
+    tt:AddLine("Click: sort. Again: reverse. A third time: the ranking.", 0.4, 1, 0.4, true)
+  end, "ANCHOR_TOP")
+  headerBtns[col.key] = b
+end
+
+local function build()
+  local frame = ns.UI.Frame()
+  panel = CreateFrame("Frame", "CraftRankLevelPanel", frame)
+  panel:SetAllPoints(frame)
+  panel:EnableMouseWheel(true)
+  ns.OnScript(panel, "OnMouseWheel", function(_, delta) scrollTo(offset - delta * 3) end)
+
+  -- Top strip: profession, skill, target; the position in the list sits under the table on the right
+  panel.more = panel:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+  panel.more:SetPoint("TOPRIGHT", -30, ROW_Y - ROWS * ROW_H - 3)
+  panel.more:SetJustifyH("RIGHT")
+
+  local ok, dd = pcall(CreateFrame, "DropdownButton", nil, panel, "WowStyle1DropdownTemplate")
+  if ok and dd and dd.SetupMenu then
+    dd:SetWidth(200)
+    dd:SetPoint("TOPLEFT", 14, TOP + 2)
+    panel.dropdown = dd
+  else
+    local b = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+    b:SetSize(200, 22)
+    b:SetPoint("TOPLEFT", 14, TOP + 2)
+    ns.OnClick(b, function()
+      local list = state and state.professions or {}
+      if #list == 0 then return false end
+      local cur = L.Pick(list)
+      for i, p in ipairs(list) do
+        if cur and p.id == cur.id then setPick((list[i + 1] or list[1]).id); return end
+      end
+      setPick(list[1].id)
+    end)
+    ns.OnHover(b, function(tt) tt:AddLine("Profession to level. Click: the next one.", 1, 1, 1, true) end, "ANCHOR_TOP")
+    panel.cycle = b
+  end
+
+  panel.skill = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  panel.skill:SetPoint("TOPLEFT", 230, TOP - 5)
+
+  local tl = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  tl:SetPoint("TOPLEFT", 370, TOP - 5)
+  tl:SetText("Target skill")
+  local box = CreateFrame("EditBox", nil, panel, "InputBoxTemplate")
+  box:SetSize(46, 20)
+  box:SetPoint("LEFT", tl, "RIGHT", 10, 0)
+  box:SetAutoFocus(false)
+  box:SetNumeric(true)
+  box:SetMaxLetters(3)
+  ns.OnScript(box, "OnEnterPressed", commitTarget)
+  ns.OnScript(box, "OnEditFocusLost", commitTarget)
+  ns.OnScript(box, "OnEscapePressed", function(self)
+    if state and state.target then self:SetText(tostring(state.target)) end
+    self:ClearFocus()
+  end)
+  ns.OnHover(box, function(tt)
+    tt:AddLine("Target skill", 1, 1, 1)
+    tt:AddLine("The plan levels up to this skill (300 at most). Above your current maximum it adds a Train step. Press Enter to apply.", 0.8, 0.8, 0.8, true)
+  end, "ANCHOR_TOP")
+  panel.target = box
+
+  local cb = CreateFrame("CheckButton", nil, panel, "UICheckButtonTemplate")
+  cb:SetSize(24, 24)
+  cb:SetPoint("TOPLEFT", 500, TOP + 2)
+  local cl = cb:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  cl:SetPoint("LEFT", cb, "RIGHT", 2, 0)
+  cl:SetText("Learned recipes only")
+  ns.OnClick(cb, function(self)
+    ns.db.settings.levelLearnedOnly = self:GetChecked() and true or false
+    offset = 0
+    ns.RefreshUI(true)
+    return self:GetChecked() and "select" or "off"
+  end)
+  ns.OnHover(cb, function(tt)
+    tt:AddLine("Learned recipes only", 1, 1, 1)
+    tt:AddLine("Off: recipes you could still learn are in the table and the plan, with their price. On: only what the character knows.", 0.8, 0.8, 0.8, true)
+  end, "ANCHOR_TOP")
+  panel.learnedOnly = cb
+
+  local cg = CreateFrame("CheckButton", nil, panel, "UICheckButtonTemplate")
+  cg:SetSize(24, 24)
+  cg:SetPoint("TOPLEFT", 650, TOP + 2)
+  local cgl = cg:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  cgl:SetPoint("LEFT", cg, "RIGHT", 2, 0)
+  cgl:SetText("Cheapest gold-wise")
+  ns.OnClick(cg, function(self)
+    ns.db.settings.levelCheapest = self:GetChecked() and true or false
+    offset = 0
+    ns.RefreshUI(true)
+    return self:GetChecked() and "select" or "off"
+  end)
+  ns.OnHover(cg, function(tt)
+    tt:AddLine("Cheapest gold-wise", 1, 1, 1)
+    tt:AddLine("Off: the fewest crafts per skill point first, the best net inside each. On: the most gold per skill point (net per craft / chance), even from a craft that rarely raises the skill.", 0.8, 0.8, 0.8, true)
+  end, "ANCHOR_TOP")
+  panel.cheapest = cg
+
+  -- Headers and rows
+  local x = 14
+  for _, col in ipairs(COLS) do
+    if col.key == "rank" then
+      local h = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+      h:SetJustifyH("RIGHT")
+      h:SetWidth(col.w - 6)
+      h:SetPoint("TOPLEFT", panel, "TOPLEFT", x, HEAD_Y)
+      h:SetText(col.title)
+    else
+      header(col, x)
+    end
+    col.x = x
+    x = x + col.w
+  end
+  local W = x - 14 + 20 - 8
+  for i = 1, ROWS do
+    local row = CreateFrame("Button", nil, panel)
+    row.craftRankOwned = true
+    row:SetSize(W, ROW_H)
+    row:SetPoint("TOPLEFT", panel, "TOPLEFT", 10, ROW_Y - (i - 1) * ROW_H)
+    if i % 2 == 0 then
+      local bg = row:CreateTexture(nil, "BACKGROUND")
+      bg:SetAllPoints()
+      bg:SetColorTexture(1, 1, 1, 0.03)
+    end
+    local sel = row:CreateTexture(nil, "BORDER")
+    sel:SetAllPoints()
+    sel:SetColorTexture(1, 0.82, 0, 0.18)
+    sel:Hide()
+    row.sel = sel
+    ns.AddHighlight(row)
+    row.cells = {}
+    for _, col in ipairs(COLS) do
+      local fs = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+      fs:SetJustifyH(col.justify)
+      fs:SetWordWrap(false)
+      local pad = col.key == "item" and 20 or 0
+      fs:SetPoint("LEFT", row, "LEFT", col.x - 10 + pad, 0)
+      fs:SetWidth(col.w - 6 - pad)
+      row.cells[col.key] = fs
+      if col.key == "item" then
+        row.icon = row:CreateTexture(nil, "ARTWORK")
+        row.icon:SetSize(16, 16)
+        row.icon:SetPoint("LEFT", row, "LEFT", col.x - 10, 0)
+      end
+    end
+    ns.OnHover(row, function(tt, self) if not self.data then return false end rowTip(tt, self.data) end, "ANCHOR_RIGHT")
+    ns.OnClick(row, function(self) return rowLeft(self) end, function(self) return rowMenu(self) end, "level row")
+    row.zones = {}
+    for _, key in ipairs(ZONE_COLS) do
+      local col
+      for _, c in ipairs(COLS) do if c.key == key then col = c end end
+      local z = CreateFrame("Button", nil, row)
+      z:SetHeight(ROW_H)
+      z:SetPoint("LEFT", row, "LEFT", col.x - 10, 0)
+      z:SetWidth(col.w - 6)
+      ns.OnClick(z, function() return rowLeft(row) end, function() return rowMenu(row) end, "level zone")
+      ns.OnHover(z, function(tt)
+        local d = row.data
+        if not d then return false end
+        ZONES[key](tt, d)
+      end, "ANCHOR_RIGHT", row)
+      row.zones[key] = z
+    end
+    rowFrames[i] = row
+  end
+
+  panel.empty = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+  panel.empty:SetPoint("TOPLEFT", 40, ROW_Y - 20)
+  panel.empty:SetWidth(W - 60)
+  panel.empty:SetJustifyH("LEFT")
+  panel.empty:SetJustifyV("TOP")
+
+  -- Plan box
+  local pl = { lines = {} }
+  local line = panel:CreateTexture(nil, "ARTWORK")
+  line:SetPoint("TOPLEFT", 14, PLAN_Y + 4)
+  line:SetSize(W - 8, 1)
+  line:SetColorTexture(0.5, 0.45, 0.25, 0.6)
+  pl.title = panel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+  pl.title:SetPoint("TOPLEFT", 14, PLAN_Y - 4)
+  pl.sum = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  pl.sum:SetPoint("TOPLEFT", 14, PLAN_Y - 24)
+  pl.sum:SetWidth(W - 150)
+  pl.sum:SetJustifyH("LEFT")
+  pl.sum:SetJustifyV("TOP")
+  for i = 1, STEP_LINES do
+    local b = CreateFrame("Button", nil, panel)
+    b:SetHeight(14)
+    b:SetPoint("TOPLEFT", panel, "TOPLEFT", 14, PLAN_Y - 56 - (i - 1) * 14)
+    b:SetWidth(W - 150)
+    ns.AddHighlight(b, ns.HOVER_STATUS)
+    b.text = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    b.text:SetPoint("LEFT", b, "LEFT", 4, 0)
+    b.text:SetJustifyH("LEFT")
+    ns.OnClick(b, function(self) return stepClick(self) end, nil, "plan step")
+    ns.OnHover(b, function(tt, self)
+      if self.step then stepTip(tt, self.step)
+      elseif self.more then
+        tt:AddLine("All steps", 1, 1, 1)
+        tt:AddLine("Click: print the plan to chat", GREEN[1], GREEN[2], GREEN[3])
+      else return false end
+    end, "ANCHOR_RIGHT")
+    b:Hide()
+    pl.lines[i] = b
+  end
+  local function planButton(text, x, fn, tip)
+    local b = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+    b:SetSize(120, 22)
+    b:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -18, PLAN_Y - x)
+    b:SetText(text)
+    ns.OnClick(b, fn, nil, text)
+    ns.OnHover(b, function(tt)
+      tt:AddLine(text, 1, 1, 1)
+      if b.reason then tt:AddLine(b.reason, 1, 0.5, 0.25, true) else tt:AddLine(tip, 0.8, 0.8, 0.8, true) end
+    end, "ANCHOR_LEFT")
+    return b
+  end
+  pl.list = planButton("Shopping list", 30, function() return openPlanList() end,
+    "Every material of the plan in one list, the recipes to learn first.")
+  pl.print = planButton("Print to chat", 58, function() return printPlan() end,
+    "The plan as a few lines of chat.")
+  panel.plan = pl
+  local pz = CreateFrame("Frame", nil, panel)
+  pz:EnableMouse(true)
+  pz:SetPoint("TOPLEFT", panel, "TOPLEFT", 14, PLAN_Y - 2)
+  pz:SetSize(W - 150, 18)
+  ns.OnHover(pz, function(tt) return planTip(tt) end, "ANCHOR_RIGHT")
+  pl.zone = pz
+end
+
+-- ---- Entry points (UI.lua calls these)
+
+function ns.LevelHide()
+  if panel then panel:Hide() end
+end
+
+function ns.LevelRefresh()
+  local frame = ns.UI.Frame()
+  if not frame then return end
+  if not panel then build() end
+  panel:Show()
+  ns.UI.SyncTabs(3)
+  state = L.Compute()
+  local p = state.pick
+  if panel.dropdown then updateProfessionList() end
+  if panel.cycle then panel.cycle:SetText(p and p.label or "No profession") end
+  panel.learnedOnly:SetChecked(state.learnedOnly and true or false)
+  panel.cheapest:SetChecked(ns.db.settings.levelCheapest and true or false)
+  if p then
+    panel.skill:SetText(("Skill %d / %d"):format(p.rank, p.max))
+    if not panel.target:HasFocus() then panel.target:SetText(tostring(state.target or "")) end
+  else
+    panel.skill:SetText("")
+    if not panel.target:HasFocus() then panel.target:SetText("") end
+  end
+  sortRows()
+  updateHeaders()
+  offset = math.max(0, math.min(offset, math.max(0, #view - ROWS)))
+  if #view == 0 then
+    if not p then
+      local text = ("No profession detected for %s. Press Refresh, or open a profession window once. If it stays empty, type /crank professions: it prints what the client reports about your professions."):format(ns.CharKey())
+      if state.unread and #state.unread > 0 then text = text .. "\n" .. unreadText(state.unread) end
+      panel.empty:SetText(text)
+    elseif state.plan == nil then
+      panel.empty:SetText(("%s is at its maximum skill (%d): nothing left to level."):format(p.name, p.rank))
+    else
+      panel.empty:SetText(("No craft of %s gives skill-ups at skill %d that CraftRank can price. Scan the auction house (its CraftRank tab), tick off Learned recipes only, or open the profession window so it can read the recipes."):format(p.name, p.rank))
+    end
+    panel.empty:Show()
+  else
+    panel.empty:Hide()
+  end
+  render()
+  updatePlan()
+  ns.UI.SetStatus(statusParts())
+end

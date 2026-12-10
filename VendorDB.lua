@@ -8,8 +8,30 @@ local _, ns = ...
 
 ns.VendorDB = {}
 
+-- Faction. Data/*.lua mark an NPC "A" (Alliance), "H" (Horde) or nil (neutral, or not known: treated as neutral), see
+-- tools/factions.py. An NPC of the other faction is never used: no pin, no stop, no suggestion (vendors, trainers,
+-- quest givers). `UnitFactionGroup("player")` is "Alliance" or "Horde" (the Forever API documents "Neutral" too, for
+-- characters that have not chosen yet: then nothing is filtered).
+function ns.PlayerFaction()
+  local ok, f = pcall(UnitFactionGroup, "player")
+  if ok and (f == "Alliance" or f == "Horde") then return f end
+end
+
+-- "Alliance" | "Horde" | nil (neutral or unknown) -> may this character use an NPC of that faction?
+function ns.FactionAllows(faction)
+  if faction == nil then return true end
+  local mine = ns.PlayerFaction()
+  return mine == nil or faction == mine
+end
+
+-- "Alliance only" / "Horde only" for the faction a source belongs to.
+function ns.FactionOnlyText(faction)
+  return faction and (faction .. " only") or nil
+end
+
 local live          -- [itemID] = { unit, limited, npcs = { npcID, ... } } from TylesserData
 local liveTried = false
+local npcInfo       -- defined below, the vendor lookups use it to drop the other faction's NPCs
 
 local function bundled(itemID)
   local e = ns.vendorDB and ns.vendorDB.items[itemID]
@@ -66,13 +88,41 @@ end
 -- Best known vendor info for an item, or nil.
 -- { unit, limited, bound, source = "you"|"Forever"|"classic", npcs = {...} or vendor/zone }
 -- Vendor info from shared data only (TylesserData or the bundle), ignoring your own visits.
-function ns.VendorDB.GetShared(itemID)
+-- The vendors of your faction (and neutral ones) in `npcs`; `other` is the faction of the vendors that were dropped
+-- when nothing is left ("Alliance" / "Horde"), so a caller can say why.
+local function usable(info)
+  if not info or not info.npcs then return info end
+  local keep, dropped = {}, nil
+  for _, id in ipairs(info.npcs) do
+    local f = npcInfo(id).faction
+    if ns.FactionAllows(f) then keep[#keep + 1] = id else dropped = dropped or f end
+  end
+  if #keep == #info.npcs then return info end
+  if #keep == 0 then return nil, dropped end
+  info.npcs = keep
+  return info
+end
+
+local function sharedRaw(itemID)
   local b = bundled(itemID)
   local l = loadLive() and live[itemID]
   if l then
     return { unit = l.unit, limited = l.limited, bound = b and b.bound, npcs = l.npcs, source = "Forever" }
   end
   return b
+end
+
+function ns.VendorDB.GetShared(itemID)
+  return (usable(sharedRaw(itemID)))
+end
+
+-- "Alliance" / "Horde" when the item is sold only by vendors of that faction and none of yours, else nil.
+function ns.VendorDB.OtherFactionOnly(itemID)
+  local seen = ns.db and ns.db.vendorItems[itemID]
+  if type(seen) == "table" and type(seen.price) == "number" and seen.price > 0 then return nil end
+  local info, other = usable(sharedRaw(itemID))
+  if info then return nil end
+  return other
 end
 
 function ns.VendorDB.Get(itemID)
@@ -83,12 +133,7 @@ function ns.VendorDB.Get(itemID)
              source = "you", vendor = seen.vendor, zone = seen.zone,
              npcID = seen.npcID, map = seen.map, x = seen.x, y = seen.y }
   end
-  local b = bundled(itemID)
-  local l = loadLive() and live[itemID]
-  if l then
-    return { unit = l.unit, limited = l.limited, bound = b and b.bound, npcs = l.npcs, source = "Forever" }
-  end
-  return b
+  return (usable(sharedRaw(itemID)))
 end
 
 -- Every itemID any layer knows a vendor for.
@@ -120,12 +165,12 @@ local function worldToMap(continent, wx, wy)
   return mapID, pos.x, pos.y
 end
 
--- { npcID, name, faction, map, x, y, zone } with x/y from 0 to 1.
+-- { npcID, name, faction ("Alliance" / "Horde" / nil), map, x, y, zone } with x/y from 0 to 1.
 local npcCache = {}
-local function npcInfo(npcID)
+function npcInfo(npcID)
   if npcCache[npcID] then return npcCache[npcID] end
   local info = { npcID = npcID }
-  if TylesserData and TylesserData.NPC then
+  if npcID > 0 and TylesserData and TylesserData.NPC then
     local ok, n = pcall(TylesserData.NPC, npcID)
     if ok and n then
       info.name, info.faction = n.name, n.faction
@@ -133,7 +178,13 @@ local function npcInfo(npcID)
       if spot then info.map, info.x, info.y = spot.map, spot.x / 100, spot.y / 100 end
     end
   end
+  -- Data/Vendors.lua first; sellers of common items that it lacks come from Data/VendorKinds.lua, trainers and quest
+  -- givers from Data/Training.lua, mobs and chests from Data/Drops.lua (same fields)
   local b = ns.vendorDB and ns.vendorDB.npcs and ns.vendorDB.npcs[npcID]
+  if not b and ns.vendorKinds and ns.vendorKinds.npcs then b = ns.vendorKinds.npcs[npcID] end
+  if not b and ns.trainDB and ns.trainDB.npcs then b = ns.trainDB.npcs[npcID] end -- trainers, book sellers and quest givers (Data/Training.lua)
+  local fromDrops
+  if not b and ns.dropDB and ns.dropDB.mobs then b = ns.dropDB.mobs[npcID]; fromDrops = b end -- mobs and chests that drop recipes (Data/Drops.lua; chests have negative ids)
   if b then
     info.name = info.name or b[1]
     info.faction = info.faction or (b[2] == "A" and "Alliance" or b[2] == "H" and "Horde" or nil)
@@ -143,9 +194,13 @@ local function npcInfo(npcID)
   info.name = info.name or ("NPC " .. npcID)
   local m = info.map and C_Map.GetMapInfo(info.map)
   info.zone = m and m.name
+  if fromDrops and fromDrops[11] and info.map then info.zone = fromDrops[11] .. " entrance" end -- a dungeon mob is pinned at the entrance
   npcCache[npcID] = info
   return info
 end
+
+-- { npcID, name, faction, map, x, y, zone } of any NPC the data knows (trainers and quest givers too), cached.
+function ns.VendorDB.Npc(npcID) return npcInfo(npcID) end
 
 local function continentOf(mapID)
   for _ = 1, 6 do
@@ -239,17 +294,20 @@ function ns.VendorDB.Place(w, sep)
   return w.zone or away
 end
 
--- Vendors for an item, best first: your faction first, then the same continent by distance (when your
--- position is known; otherwise your own visit, same zone, same continent), then other continents.
+-- Vendors for an item, best first: the same continent by distance (when your position is known; otherwise your own
+-- visit, same zone, same continent), then other continents. NPCs of the other faction are left out.
 -- { { npcID, name, faction, map, x, y, zone, dist or continentName }, ... }
 function ns.VendorDB.Where(info)
-  local mine = UnitFactionGroup("player")
+  local mine = ns.PlayerFaction()
   local here = C_Map.GetBestMapForUnit("player")
   local hereCont = continentOf(here)
   local list, seenNpc = {}, {}
   if info.source == "you" then
+    local vc = info.map and continentOf(info.map)
+    local same
+    if vc and hereCont then same = vc == hereCont end
     list[1] = { npcID = info.npcID, name = info.vendor, zone = info.zone, map = info.map, x = info.x, y = info.y,
-                rank = -1, i = 0 }
+                rank = -1, i = 0, sameContinent = same }
     if info.npcID then seenNpc[info.npcID] = true end
   end
   local npcs = info.npcs
@@ -260,16 +318,126 @@ function ns.VendorDB.Where(info)
   for _, npcID in ipairs(npcs or {}) do
     if not seenNpc[npcID] then
       local n = npcInfo(npcID)
-      local rank = (n.faction == nil or n.faction == mine) and 0 or 10
-      if n.map ~= here then rank = rank + 1 end
-      if not n.map or continentOf(n.map) ~= hereCont then rank = rank + 2 end
-      local e = setmetatable({ rank = rank, i = #list + 1 }, { __index = n })
-      list[#list + 1] = e
+      if ns.FactionAllows(n.faction) then
+        local rank = 0
+        if n.map ~= here then rank = rank + 1 end
+        local vc = n.map and continentOf(n.map)
+        if not n.map or vc ~= hereCont then rank = rank + 2 end
+        -- true / false when both continents are known, nil otherwise (the continent filter keeps those)
+        local same
+        if vc and hereCont then same = vc == hereCont end
+        local e = setmetatable({ rank = rank, i = #list + 1, sameContinent = same }, { __index = n })
+        list[#list + 1] = e
+      end
     end
   end
   table.sort(list, function(a, b) if a.rank ~= b.rank then return a.rank < b.rank end return a.i < b.i end)
   sortByDistance(list, mine)
   return list
+end
+
+-- Common items: unlimited stock at many vendors (Data/VendorKinds.lua, made by tools/make_vendor_kinds.py).
+-- Naming one capital-city vendor for Coarse Thread would be wrong: any Tailoring Supplies vendor sells it.
+-- So such an item is named by the kind of vendor, the most frequent subtitle among its sellers
+-- (ties: the kind with more sellers on your continent, then alphabetical). Without any subtitle it is
+-- "any of 23 vendors". Items seen at a vendor with limited stock are never common.
+local KIND_ENDS = { vendor = true, merchant = true, supplier = true, trainer = true, innkeeper = true, master = true, seller = true }
+
+local function kindLabel(kind)
+  local last = kind:lower():match("(%a+)%W*$")
+  if last and KIND_ENDS[last] then return kind end -- the subtitle already names a seller
+  return kind .. " vendor"
+end
+
+local commonCache, commonWhereCache = {}, {}
+local contOf = {} -- map -> continent, or false (vendors never move)
+local function continentOfMap(map)
+  local c = contOf[map]
+  if c == nil then c = continentOf(map) or false; contOf[map] = c end
+  return c or nil
+end
+
+-- The continent the player is on, looked up at most every 5 seconds (nil when unknown).
+local hereCache = { at = -100 }
+local function hereContinent()
+  local t = ns.Clock()
+  if t - hereCache.at >= 5 or t < hereCache.at then
+    hereCache.at = t
+    local ok, map = pcall(C_Map.GetBestMapForUnit, "player")
+    hereCache.cont = ok and map and continentOf(map) or nil
+  end
+  return hereCache.cont
+end
+
+-- { itemID, kind (nil without a subtitle), label, total, sellers = { npcID, ... } } or nil when the item is not common.
+function ns.VendorDB.Common(itemID, info)
+  local K = ns.vendorKinds
+  local sellers = K and K.common and K.common[itemID]
+  if not sellers or #sellers == 0 then return end
+  if info and info.limited then return end
+  local hc = hereContinent()
+  local fac = ns.PlayerFaction() or false
+  local e = commonCache[itemID]
+  if e and e.hc == hc and e.fac == fac then return e.c end
+  local mine = {}
+  for _, n in ipairs(sellers) do
+    if ns.FactionAllows(npcInfo(n).faction) then mine[#mine + 1] = n end -- the other faction's vendors are not yours
+  end
+  sellers = mine
+  if #sellers == 0 then commonCache[itemID] = { hc = hc, fac = fac }; return end
+  local counts, top = {}, 0
+  for _, n in ipairs(sellers) do
+    local k = K.npcKind[n]
+    if k then
+      counts[k] = (counts[k] or 0) + 1
+      if counts[k] > top then top = counts[k] end
+    end
+  end
+  local best
+  if top > 0 then
+    local tied = {}
+    for k, c in pairs(counts) do if c == top then tied[#tied + 1] = k end end
+    table.sort(tied)
+    best = tied[1]
+    if #tied > 1 and hc then
+      local here, bestHere = {}, -1
+      for _, n in ipairs(sellers) do
+        local k = K.npcKind[n]
+        if k and counts[k] == top then
+          local map = npcInfo(n).map
+          if map and continentOfMap(map) == hc then here[k] = (here[k] or 0) + 1 end
+        end
+      end
+      for _, k in ipairs(tied) do -- tied is sorted, so the alphabetical first wins a second tie
+        if (here[k] or 0) > bestHere then best, bestHere = k, here[k] or 0 end
+      end
+    end
+  end
+  local kind = best and K.kinds[best] or nil
+  local c = { itemID = itemID, kind = kind, total = #sellers, sellers = sellers,
+              label = kind and kindLabel(kind) or ("any of %d vendors"):format(#sellers) }
+  commonCache[itemID] = { hc = hc, fac = fac, c = c }
+  return c
+end
+
+-- The sellers of a common item as vendor entries, best first (same order and fields as ns.VendorDB.Where).
+-- Kept for the 5 seconds the player position is kept.
+function ns.VendorDB.CommonWhere(c)
+  playerWorld()
+  local e = commonWhereCache[c.itemID]
+  local fac = ns.PlayerFaction() or false
+  if e and e.at == playerCache.at and e.fac == fac then return e.list end
+  local list = ns.VendorDB.Where({ itemID = c.itemID, source = "Forever", npcs = c.sellers })
+  commonWhereCache[c.itemID] = { at = playerCache.at, fac = fac, list = list }
+  return list
+end
+
+-- "Trade Supplies vendor (nearest: ~200 yd)", or just the label when the distance is not known.
+-- `nearest` is the first entry of CommonWhere (or of a filtered list).
+function ns.VendorDB.CommonText(c, nearest)
+  local away = nearest and ns.VendorDB.Away(nearest)
+  if away then return ("%s (nearest: %s)"):format(c.label, away) end
+  return c.label
 end
 
 -- Converts coordinates to an ancestor map, for maps that don't allow a user pin.
@@ -284,6 +452,10 @@ end
 -- Puts a map pin (with the on-screen tracking marker) on a vendor. Uses TomTom too if installed.
 -- Returns true when a pin was set.
 function ns.VendorDB.Pin(w, label)
+  if w and not ns.FactionAllows(w.faction) then
+    ns.Print(("%s is %s: no pin for the other faction."):format(w.name or "This NPC", ns.FactionOnlyText(w.faction)))
+    return false
+  end
   if not w or not w.map then
     ns.Print(("No location known for %s."):format(w and w.name or "this vendor"))
     return false

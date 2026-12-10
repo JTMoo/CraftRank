@@ -2,8 +2,10 @@ local _, ns = ...
 
 -- Price sources, tried in order. Each returns copper per single item (or nil) and,
 -- when the source knows it, how often the item was seen (second value).
--- Auctioneer comes first; Auctionator is only a fallback and has no seen count.
-local sources = {
+-- Auctioneer comes first; Auctionator is only a fallback and has no seen count. CraftRank's own scan
+-- (Market.lua) comes after the addons, or before them with the "CraftRank scan first" setting, and is the
+-- only source when no price addon is installed.
+local addonSources = {
   {
     name = "Auctioneer (AucAdvanced API)",
     available = function()
@@ -50,30 +52,60 @@ local sources = {
   },
 }
 
+local scanSource = {
+  name = "CraftRank scan",
+  available = function() return ns.Market ~= nil and ns.Market.HasPrices() end,
+  get = function(itemID)
+    local v = ns.Market.Price(itemID)
+    if v then return v end
+  end,
+}
+
+local function sourceList()
+  local list = {}
+  local first = ns.db and ns.db.settings and ns.db.settings.preferScan
+  if first then list[1] = scanSource end
+  for _, src in ipairs(addonSources) do list[#list + 1] = src end
+  if not first then list[#list + 1] = scanSource end
+  return list
+end
+
 ns.Prices = {}
 
 local cache = {}
 local cacheTime = nil -- when the first price of the current cache was looked up
 
-function ns.Prices.SourceName()
-  local names = {}
-  for _, s in ipairs(sources) do
-    if s.available() then names[#names + 1] = s.name end
+local function names(list)
+  local out = {}
+  for _, s in ipairs(list) do
+    if s.available() then out[#out + 1] = s.name end
   end
-  return #names > 0 and table.concat(names, ", ") or nil
+  return #out > 0 and table.concat(out, ", ") or nil
 end
 
--- { price, seen } for one item (seen may be nil = unknown), or false.
+-- The available sources in the order they are tried, or nil.
+function ns.Prices.SourceName() return names(sourceList()) end
+
+-- Only the installed price addons (Auctioneer, Auctionator), or nil.
+function ns.Prices.AddonName() return names(addonSources) end
+
+-- True when the first source that has prices is CraftRank's own scan: the price age is then the scan time.
+function ns.Prices.UsesScan()
+  if not scanSource.available() then return false end
+  return (ns.db and ns.db.settings.preferScan) or ns.Prices.AddonName() == nil
+end
+
+-- { price, seen, source name } for one item (seen may be nil = unknown), or false.
 local function lookup(itemID)
   if type(itemID) ~= "number" then return false end
   local e = cache[itemID]
   if e == nil then
     e = false
     if not cacheTime then cacheTime = ns.Clock() end
-    for _, s in ipairs(sources) do
+    for _, s in ipairs(sourceList()) do
       if s.available() then
         local price, seen = s.get(itemID)
-        if price then e = { price, seen }; break end
+        if price then e = { price, seen, s.name }; break end
       end
     end
     cache[itemID] = e
@@ -91,6 +123,23 @@ end
 function ns.Prices.AHSeen(itemID)
   local e = lookup(itemID)
   return e and e[2] or nil
+end
+
+-- Which source the price of this item comes from ("Auctioneer (AucAdvanced API)", "CraftRank scan"), or nil.
+function ns.Prices.SourceOf(itemID)
+  local e = lookup(itemID)
+  return e and e[3] or nil
+end
+
+-- "Price: CraftRank scan, 2h ago" / "Price: Auctioneer (AucAdvanced API)" for tooltips, or nil without a price.
+function ns.Prices.SourceText(itemID)
+  local name = ns.Prices.SourceOf(itemID)
+  if not name then return end
+  if name == scanSource.name and ns.Market then
+    local _, t = ns.Market.Price(itemID)
+    if t and ns.FormatAge then return ("Price: %s, %s"):format(name, ns.FormatAge(math.max(0, ns.Now() - t))) end
+  end
+  return "Price: " .. name
 end
 
 -- Vendor buy price for one item as a crafting material (unlimited stock only), or nil.
@@ -118,10 +167,15 @@ function ns.Prices.DescribeAuctioneer(itemID)
   return lines
 end
 
+local epoch = 0
 function ns.Prices.ClearCache()
   wipe(cache)
   cacheTime = nil
+  epoch = epoch + 1
 end
+
+-- Changes whenever the price cache was dropped, so results computed from it can be reused until then.
+function ns.Prices.Epoch() return epoch end
 
 -- Seconds since the price cache was started (0 when empty).
 function ns.Prices.CacheAge()
@@ -148,7 +202,7 @@ end
 
 -- Looks at the prices now. Returns true when they differ from last time (time is noted then).
 function ns.Prices.Stamp()
-  if not ns.db or not ns.Prices.SourceName() then return false end
+  if not ns.db or not ns.Prices.AddonName() or ns.Prices.UsesScan() then return false end
   local sig = priceSignature()
   if sig == 0 then return false end -- no prices at all
   if sig ~= ns.db.priceSig or (ns.db.pricesAt or 0) == 0 then
@@ -161,6 +215,7 @@ end
 
 -- Seconds since the prices last changed as far as CraftRank saw, or nil when unknown.
 function ns.Prices.Age()
+  if ns.Prices.UsesScan() then return ns.Market.ScanAge() end
   local at = ns.db and ns.db.pricesAt or 0
   if at == 0 then return nil end
   return math.max(0, ns.Now() - at)

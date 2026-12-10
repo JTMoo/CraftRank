@@ -1,8 +1,8 @@
 ## Interface: 16001
 ## Title: CraftRank
-## Notes: Ranks crafts (incl. sub-crafts) and vendor flips by profit using Auctioneer prices.
+## Notes: Ranks crafts (incl. sub-crafts) and vendor flips by profit. Scans the auction house itself (CraftRank tab at the AH) or reads Auctioneer prices.
 ## Author: Jonathan
-## Version: 0.12.0
+## Version: 0.21.0
 ## IconTexture: Interface\Icons\INV_Misc_Coin_02
 ## AddonCompartmentFunc: CraftRank_OnAddonCompartmentClick
 ## AddonCompartmentFuncOnEnter: CraftRank_OnAddonCompartmentEnter
@@ -10,21 +10,31 @@
 ## SavedVariables: CraftRankDB
 ## OptionalDeps: Auctioneer, Auc-Advanced, Auctionator, TomTom
 ## X-License: GPL-3.0
-## X-Data-Credits: Vendor and recipe data from cMaNGOS classic-db and TylesserData (MIT)
+## X-Data-Credits: Vendor, recipe, training and drop data from cMaNGOS classic-db and TylesserData (MIT)
 
 Core.lua
+Interact.lua
 Data\Vendors.lua
+Data\VendorKinds.lua
 Data\Recipes.lua
+Data\Training.lua
+Data\Drops.lua
 VendorDB.lua
+Training.lua
+Drops.lua
 Prices.lua
 Recipes.lua
 Bundled.lua
 Market.lua
 Calc.lua
+Leveling.lua
 AuctionHouse.lua
+AHTab.lua
 ShopUI.lua
+LevelUI.lua
 Tooltip.lua
 Options.lua
 UI.lua
+Tour.lua
 Minimap.lua
 SelfTest.lua
