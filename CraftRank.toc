@@ -42,6 +42,7 @@ CooldownUI.lua
 Tooltip.lua
 Options.lua
 UI.lua
+SettingsUI.lua
 Tour.lua
 Minimap.lua
 SelfTest.lua

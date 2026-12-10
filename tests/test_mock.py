@@ -676,6 +676,7 @@ local function box(key)
 end
 local frame = CraftRankFrame
 if not frame:IsShown() then frame:Show() end
+NS.ShowSettings() -- the checkboxes of the main window live in the settings panel now
 local function mainCheck(key)
   for _, cb in ipairs(FindAll(function(f) return f._kind == "CheckButton" and f.key == key end, frame)) do return cb end
 end
@@ -693,10 +694,10 @@ local cb = check("Hide rarely seen")
 ASSERT(cb:GetChecked() == false, "page shows the current value")
 cb:SetChecked(true); cb:Click()
 ASSERT(s.hideRare == true, "clicking writes the setting")
-ASSERT(mainCheck("hideRare"):GetChecked() == true, "main window checkbox follows the options page")
+ASSERT(mainCheck("hideRare"):GetChecked() == true, "settings panel checkbox follows the options page")
 local mc = mainCheck("hideRare")
 mc:SetChecked(false); mc:Click()
-ASSERT(s.hideRare == false and check("Hide rarely seen"):GetChecked() == false, "options page follows the main window checkbox")
+ASSERT(s.hideRare == false and check("Hide rarely seen"):GetChecked() == false, "options page follows the settings panel checkbox")
 -- inverted minimap option
 s.minimap.hide = false; NS.SettingsChanged()
 cb = check("minimap button")
@@ -1180,8 +1181,9 @@ AH[7] = 4000
 NS.RefreshUI()
 local total = #NS.Rank()
 ASSERT(total >= 4, "several crafts without the filter (" .. total .. ")")
+NS.ShowSettings()
 local cb = FindByText(frame, "Mats in bags")
-ASSERT(cb ~= nil, "Mats in bags checkbox exists")
+ASSERT(cb ~= nil, "Mats in bags checkbox exists (in the settings panel)")
 local box
 for _, c in ipairs(FindAll(function(f) return f.key == "matsInBags" end, frame)) do box = c end
 box:SetChecked(true); box._scripts.OnClick(box)
@@ -1717,15 +1719,15 @@ SlashCmdList.CRAFTRANK("")
 ASSERT(CraftRankFrame:IsShown() and not NS.Tour.active, "the window opens first")
 RunTimers()
 ASSERT(NS.Tour.active and CraftRankTour:IsShown(), "the first window open starts the tour")
-ASSERT(titleOf() == "Welcome to CraftRank" and CraftRankTour.counter._text == "Step 1 of 11", "starts at step 1 of 11: " .. CraftRankTour.counter._text)
+ASSERT(titleOf() == "Welcome to CraftRank" and CraftRankTour.counter._text == "Step 1 of 8", "starts at step 1 of 8: " .. CraftRankTour.counter._text)
 ASSERT(glowCount() == 0 and not CraftRankTour.back:IsShown(), "the welcome step is text only and has no Back")
 RunTimers()
-ASSERT(specials() == "CraftRankTour", "only the tour is on the Escape list while it runs: " .. specials())
+ASSERT(specials() == "", "nothing of ours is on the Escape list while the tour runs (a Blizzard panel must not close it): " .. specials())
 ASSERT(NS.db.tourDone == false, "not marked done before it ended")
 
 -- every step in order, each with its own title, counter and a target (or text only where there is none)
-local expect = { "Welcome to CraftRank", "Prices", "The crafts list", "Listed and Min listed", "Filters", "Rows", "Shopping list",
-  "Vendor flips", "Leveling", "Cooldowns", "That is it" }
+local expect = { "Welcome to CraftRank", "Prices", "The crafts list", "Listed and Min listed", "Shopping list",
+  "More tabs", "Settings", "That is it" }
 local seen, glows = {}, {}
 local guard = 0
 while NS.Tour.active and guard < 20 do
@@ -1739,7 +1741,7 @@ while NS.Tour.active and guard < 20 do
 end
 ASSERT(table.concat(seen, "|") == table.concat(expect, "|"), "step order: " .. table.concat(seen, "|"))
 ASSERT(glows[1] == 0 and glows[2] == 0, "welcome and prices (auction house closed) are text only at the window")
-ASSERT(glows[3] == 1 and glows[4] == 2 and glows[5] == 1 and glows[6] == 1 and glows[7] == 1 and glows[8] == 1 and glows[9] == 1 and glows[10] == 1, "steps with a target highlight it: " .. table.concat(glows, ","))
+ASSERT(table.concat(glows, ",") == "0,0,1,2,1,3,1,2", "steps with a target highlight it (the tabs step all three tabs): " .. table.concat(glows, ","))
 ASSERT(not NS.Tour.active and not CraftRankTour:IsShown() and glowCount() == 0, "Done hides everything")
 ASSERT(NS.db.tourDone == true, "completion is saved")
 RunTimers()
@@ -1762,28 +1764,32 @@ goTo("Prices")
 ASSERT(CraftRankTour.body._text:find("Scan auction house", 1, true) and CraftRankTour.body._text:find("Right now: prices from", 1, true), "prices step: scan instruction and live state")
 goTo("Listed and Min listed")
 ASSERT(CraftRankTour.body._text == NS.MIN_LISTED_HELP and NS.MIN_LISTED_HELP:find("Min listed hides crafts below that number (default 100).", 1, true) and NS.MIN_LISTED_HELP:find("how fast it sells", 1, true), "the Min listed step: " .. CraftRankTour.body._text)
-goTo("Filters")
-ASSERT(CraftRankTour.body._text:find("Include unlearned", 1, true) and CraftRankTour.body._text:find("is off right now", 1, true), "filters step keeps the unlearned tip while it is off")
 goTo("Shopping list")
 ASSERT(CraftRankShopFrame:IsShown() and CraftRankTour.body._text:find("Search next", 1, true) and CraftRankTour.body._text:find("Pin route", 1, true), "shopping list step opens the list")
+goTo("Settings")
+ASSERT(CraftRankTour.body._text:find("Include unlearned", 1, true) and CraftRankTour.body._text:find("is off right now", 1, true), "settings step keeps the unlearned tip while it is off")
+ASSERT(CraftRankTour.body._text:find("Only profitable", 1, true), "settings step names where the checkboxes went")
+ASSERT(glowCount() == 1 and CraftRankTour._points[1][2] ~= CraftRankFrame, "and points at the Settings button")
 goTo("That is it")
 ASSERT(CraftRankTour.next._text == "Done" and CraftRankTour.body._text:find("? button", 1, true) and CraftRankTour.body._text:find("/crank help", 1, true), "last step: Done, replay hint and commands")
 ASSERT(glowCount() >= 1, "the last step points at the ? button")
 
 -- Back
 CraftRankTour.back:Click("LeftButton")
-ASSERT(titleOf() == "Cooldowns", "Back goes to the previous step")
+ASSERT(titleOf() == "Settings", "Back goes to the previous step")
 for _ = 1, 20 do if CraftRankTour.back:IsShown() then CraftRankTour.back:Click("LeftButton") end end
 ASSERT(titleOf() == "Welcome to CraftRank" and not CraftRankTour.back:IsShown(), "all the way back to step 1")
 
 -- Escape ends it (and only it)
 RunTimers()
-CloseSpecialWindows(); RunTimers()
+ASSERT(PressEscape() == "handler", "Escape is taken by the tour's game menu handler")
+RunTimers()
 ASSERT(not NS.Tour.active and not CraftRankTour:IsShown() and CraftRankFrame:IsShown(), "Escape ends the tour and leaves the window")
 ASSERT(specials() == "CraftRankFrame", "then the window is on the Escape list")
 ASSERT(NS.db.tourDone == true, "Escape counts as seen")
 -- the next Escape closes the window as before
-CloseSpecialWindows(); RunTimers()
+ASSERT(PressEscape() == "windows", "the next Escape closes the window as before")
+RunTimers()
 ASSERT(not CraftRankFrame:IsShown(), "a second Escape closes the window")
 
 -- replay: the ? button and /crank tour, also from a hidden window and from another tab
@@ -1802,6 +1808,7 @@ ASSERT(NS.db.settings.mode == "crafts", "the tour starts on the Crafts tab")
 -- closing the window ends it
 CraftRankFrame:Hide()
 ASSERT(not NS.Tour.active and not CraftRankTour:IsShown() and glowCount() == 0, "closing the window ends the tour")
+ASSERT(NS.db.tourDone == true, "(seen before, stays seen)")
 -- starting twice does not stack
 CraftRankFrame:Show(); RunTimers()
 NS.Tour.Start(); NS.Tour.Start()
@@ -1831,7 +1838,7 @@ NS.db.settings.minListed = 100
 NS.Market.Ingest({ [1] = { n = 1, q = 1, ns = 1, low = 1, sellers = { A = 1 } } }, { [1] = true }, 1000000)
 NS.db.settings.onlyProfitable = true
 NS.UI.HasCraftRows = function() return false end -- as an empty list
-CraftRankFrameTab3:Hide()
+CraftRankFrameTab2:Hide(); CraftRankFrameTab3:Hide(); CraftRankFrameTab4:Hide()
 NS.Tour.Start()
 local n2 = select(2, NS.Tour.Index())
 seen = {}
@@ -1842,10 +1849,10 @@ while NS.Tour.active and guard < 20 do
   CraftRankTour.next:Click("LeftButton")
 end
 ASSERT(not table.concat(seen, "|"):find("Shopping list", 1, true), "no craft rows: the shopping list step is not shown")
-ASSERT(not table.concat(seen, "|"):find("Leveling", 1, true), "no Leveling tab to point at: its step is dropped")
-ASSERT(n2 == 10, "the count follows the steps that exist: " .. n2)
-ASSERT(#seen == 9 and seen[#seen] == "That is it", "the tour runs on to the end without them: " .. table.concat(seen, "|"))
-CraftRankFrameTab3:Show()
+ASSERT(not table.concat(seen, "|"):find("More tabs", 1, true), "no tab to point at: the tabs step is dropped")
+ASSERT(n2 == 7, "the count at the start follows the steps that exist: " .. n2)
+ASSERT(#seen == 6 and seen[#seen] == "That is it", "the tour runs on to the end without them: " .. table.concat(seen, "|"))
+CraftRankFrameTab2:Show(); CraftRankFrameTab3:Show(); CraftRankFrameTab4:Show()
 NS.db.settings.onlyProfitable = false
 """)
 # the Min listed hint
@@ -1860,6 +1867,380 @@ ASSERT(not hint:IsShown(), "the hint belongs to the Crafts tab")
 NS.db.settings.mode = "crafts"; NS.RefreshUI(true)
 ASSERT(hint:IsShown(), "and is back with it")
 """)
+# ---- R13b the tour with other windows: Blizzard panels, our own panels, tabs, combat, closing (0.24.0)
+# Root cause of "the tour did not work" in 0.23.0: the callout was on UISpecialFrames, and every Blizzard panel of the
+# "center" or "full" area (Settings, game menu, add-on list, map ...) calls CloseSpecialWindows when it opens (also control
+# loss and entering the world). That hid the callout, whose OnHide ended the tour and marked it seen.
+L5b = mockenv.load()
+L5b.execute(r"""
+print("=== round 13b: the tour with other windows")
+CraftRankDB = {}
+Fire("ADDON_LOADED", "CraftRank")
+Fire("PLAYER_LOGIN")
+Fire("TRADE_SKILL_SHOW"); RunTimers()
+CRAFTRANK_RAISE = true
+NS.db.settings.includeUnlearned = false; NS.db.settings.unlearnedAll = false
+local function specials()
+  local out = {}
+  for _, n in ipairs(UISpecialFrames) do if n:find("CraftRank") then out[#out + 1] = n end end
+  return table.concat(out, ",")
+end
+local function reset()
+  if NS.Tour.active then NS.Tour.Stop("closed") end
+  if CraftRankFrame then CraftRankFrame:Hide() end
+  if CraftRankShopFrame then CraftRankShopFrame:Hide() end
+  if CraftRankSettingsFrame then CraftRankSettingsFrame:Hide() end
+  NS.db.tourDone, NS.db.tourStarts = false, 0
+  NS.db.settings.mode = "crafts"
+  RunTimers()
+end
+local function titleOf() return CraftRankTour.title._text end
+local function goTo(title)
+  for _ = 1, 12 do
+    if titleOf() == title then return end
+    CraftRankTour.next:Click("LeftButton")
+  end
+  error("no step " .. title)
+end
+local function openAndStart(how)
+  how()
+  RunTimers()
+  ASSERT(NS.Tour.active and CraftRankTour:IsShown() and CraftRankTour:IsVisible(), "the tour starts and is visible")
+  ASSERT(CraftRankFrame:IsShown(), "next to the window")
+end
+-- the callout, glows and arrow sit above every window (they are all HIGH or lower)
+local STRATA = { BACKGROUND = 0, LOW = 1, MEDIUM = 2, HIGH = 3, DIALOG = 4, FULLSCREEN = 5, FULLSCREEN_DIALOG = 6, TOOLTIP = 7 }
+local function onTop(extra)
+  ASSERT(STRATA[CraftRankTour:GetFrameStrata()] > STRATA[CraftRankFrame:GetFrameStrata()], "the callout is above the main window")
+  ASSERT(STRATA[CraftRankTour:GetFrameStrata()] > STRATA[extra or "HIGH"], "and above the other window (" .. tostring(extra) .. ")")
+  for _, g in ipairs(NS.Tour.Glows()) do ASSERT(STRATA[g:GetFrameStrata()] > STRATA.HIGH, "glows are above too") end
+end
+
+-- 1. Blizzard windows already open when the window opens for the first time
+CharacterFrame = CreateFrame("Frame", "CharacterFrame"); CharacterFrame:SetFrameStrata("MEDIUM")
+ContainerFrame1 = CreateFrame("Frame", "ContainerFrame1"); ContainerFrame1:SetFrameStrata("MEDIUM")
+MerchantFrame = CreateFrame("Frame", "MerchantFrame"); MerchantFrame:SetFrameStrata("MEDIUM")
+ProfessionsFrame = CreateFrame("Frame", "ProfessionsFrame"); ProfessionsFrame:SetFrameStrata("MEDIUM")
+SettingsPanel = CreateFrame("Frame", "SettingsPanel"); SettingsPanel:SetFrameStrata("HIGH")
+for _, f in ipairs({ CharacterFrame, ContainerFrame1, MerchantFrame, ProfessionsFrame, SettingsPanel }) do f:Show() end
+reset()
+openAndStart(function() SlashCmdList.CRAFTRANK("") end)
+onTop("HIGH")
+ASSERT(NS.db.tourStarts == 1, "an automatic start is counted")
+for _, f in ipairs({ CharacterFrame, ContainerFrame1, MerchantFrame, ProfessionsFrame, SettingsPanel }) do ASSERT(f:IsShown(), "the other windows were not touched") end
+ASSERT(CraftRankFrame:GetFrameStrata() == "HIGH", "the main window stays HIGH")
+goTo("That is it"); CraftRankTour.next:Click("LeftButton")
+ASSERT(not NS.Tour.active and NS.db.tourDone == true, "and it runs to the end")
+
+-- 2. A Blizzard panel opens during the tour (Settings, game menu, add-on list, map: CloseWindows -> CloseSpecialWindows)
+for _, at in ipairs({ "Welcome to CraftRank", "Listed and Min listed", "Shopping list", "More tabs", "Settings" }) do
+  reset()
+  openAndStart(function() SlashCmdList.CRAFTRANK("") end)
+  RunTimers()
+  goTo(at)
+  RunTimers()
+  ASSERT(specials() == "", "step " .. at .. ": nothing of ours is on the Escape list: " .. specials())
+  ASSERT(OpenCenterPanel() == nil, "a center panel opening finds nothing of ours to close")
+  RunTimers()
+  ASSERT(NS.Tour.active and CraftRankTour:IsShown() and CraftRankFrame:IsShown() and titleOf() == at, "step " .. at .. ": the tour and the window survive it")
+  ASSERT(NS.db.tourDone == false, "and it is not counted as seen")
+  CraftRankTour.next:Click("LeftButton")
+  ASSERT(NS.Tour.active or NS.db.tourDone, "the tour goes on")
+end
+-- also control loss / entering the world (CloseAllWindows) and the UI coming back (Alt+Z)
+reset()
+openAndStart(function() SlashCmdList.CRAFTRANK("") end)
+RunTimers()
+CloseSpecialWindows(); CloseSpecialWindows()
+ASSERT(NS.Tour.active and CraftRankFrame:IsShown(), "CloseAllWindows (control loss, a new zone) does not end it")
+-- UIParent hidden (Alt+Z): the window's OnHide runs while it is still "shown": the tour waits, it does not end
+CraftRankFrame._scripts.OnHide(CraftRankFrame)
+ASSERT(NS.Tour.active and NS.db.tourDone == false, "a window hidden only through UIParent does not end the tour")
+
+-- 3. Escape: the tour first (the game menu handler), then the window, never the game menu while the tour runs
+ASSERT(PressEscape() == "handler" and not NS.Tour.active and NS.db.tourDone == true, "Escape ends the tour")
+RunTimers()
+ASSERT(CraftRankFrame:IsShown() and specials() == "CraftRankFrame", "the window stays and is on the Escape list again")
+ASSERT(PressEscape() == "windows" and not CraftRankFrame:IsShown(), "the next Escape closes the window")
+ASSERT(PressEscape() == "menu", "and then the game menu opens as usual")
+RunTimers()
+
+-- 4. Our own panels open: the shopping list, the settings panel
+reset()
+SlashCmdList.CRAFTRANK(""); RunTimers(); NS.Tour.Stop("closed"); RunTimers()
+ASSERT(NS.UI.OpenFirstShoppingList() and CraftRankShopFrame:IsShown(), "a shopping list is open")
+NS.db.tourDone = false
+openAndStart(function() NS.Tour.Start() end)
+onTop("HIGH")
+goTo("Shopping list")
+ASSERT(CraftRankShopFrame:IsShown() and #NS.Tour.Glows() >= 1, "the shopping list step shows the list that was already open")
+CraftRankTour.next:Click("LeftButton")
+ASSERT(NS.Tour.active, "and the tour goes on")
+NS.Tour.Stop(); RunTimers()
+reset()
+SlashCmdList.CRAFTRANK("settings"); RunTimers()
+ASSERT(CraftRankSettingsFrame:IsShown() and NS.Tour.active, "/crank settings on a first open: the settings panel is shown and the tour starts")
+ASSERT(specials() == "", "nothing of ours is on the Escape list")
+goTo("Shopping list")
+ASSERT(not CraftRankSettingsFrame:IsShown() and CraftRankShopFrame:IsShown(), "the list takes the settings panel's place")
+goTo("Settings")
+CraftRankTour.next:Click("LeftButton")
+CraftRankTour.next:Click("LeftButton")
+ASSERT(not NS.Tour.active, "done")
+
+-- 5. Another tab is active: the tour starts on Crafts, and every step has its target
+for _, mode in ipairs({ "flips", "level", "cooldowns" }) do
+  reset()
+  NS.db.settings.mode = mode
+  openAndStart(function() SlashCmdList.CRAFTRANK("") end)
+  ASSERT(NS.db.settings.mode == "crafts", mode .. ": the tour starts on the Crafts tab")
+  local glows = {}
+  for _ = 1, 12 do
+    if not NS.Tour.active then break end
+    local n = 0
+    for _, g in ipairs(NS.Tour.Glows()) do if g:IsShown() then n = n + 1 end end
+    glows[#glows + 1] = n
+    CraftRankTour.next:Click("LeftButton")
+  end
+  ASSERT(table.concat(glows, ",") == "0,0,1,2,1,3,1,2", mode .. ": every step finds its target: " .. table.concat(glows, ","))
+end
+-- opened with a slash command of another tab
+reset()
+openAndStart(function() SlashCmdList.CRAFTRANK("level") end)
+ASSERT(NS.db.settings.mode == "crafts", "/crank level on a first open: the tour starts on Crafts")
+NS.Tour.Stop()
+
+-- 6. The window opened from the AH tab and from the minimap button, the auction house open
+AuctionHouseFrame = CreateFrame("Frame", "AuctionHouseFrame")
+AuctionHouseFrame:SetSize(800, 538); AuctionHouseFrame:SetFrameStrata("MEDIUM")
+function AuctionHouseFrame:SetDisplayMode(mode) self.displayMode = mode end
+Fire("AUCTION_HOUSE_SHOW"); AuctionHouseFrame:Show(); RunTimers()
+reset()
+local ob
+for _, f in ipairs(FindAll(function(f) return f._kind == "Button" and (f._text == "Open CraftRank" or f._text == "Close CraftRank") end, CraftRankAHPage)) do ob = f end
+ASSERT(ob, "the AH tab has its Open CraftRank button")
+openAndStart(function() CraftRankAHTab:Click("LeftButton"); ob:Click("LeftButton") end)
+onTop("MEDIUM")
+goTo("Prices")
+ASSERT(#NS.Tour.Glows() >= 1 and NS.Tour.Glows()[1]:IsShown(), "with the AH open the Prices step points at the CraftRank tab")
+NS.Tour.Stop(); RunTimers()
+reset()
+openAndStart(function() CraftRankMinimapButton._scripts.OnClick(CraftRankMinimapButton, "LeftButton") end)
+onTop("MEDIUM")
+NS.Tour.Stop()
+Fire("AUCTION_HOUSE_CLOSED"); AuctionHouseFrame:Hide()
+
+-- 7. In combat
+COMBAT = true
+reset()
+openAndStart(function() SlashCmdList.CRAFTRANK("") end)
+local n = 0
+while NS.Tour.active and n < 20 do n = n + 1; CraftRankTour.next:Click("LeftButton") end
+ASSERT(not NS.Tour.active and NS.db.tourDone, "the window opened in combat: the tour runs to the end")
+COMBAT = false
+
+-- 8. Closing the window mid-tour ends it, but it is offered again (3 automatic starts at most)
+reset()
+openAndStart(function() SlashCmdList.CRAFTRANK("") end)
+goTo("Listed and Min listed")
+CraftRankFrame:Hide()
+ASSERT(not NS.Tour.active and not CraftRankTour:IsShown() and NS.db.tourDone == false, "closing the window ends the tour without counting it as seen")
+SlashCmdList.CRAFTRANK(""); RunTimers()
+ASSERT(NS.Tour.active and titleOf() == "Welcome to CraftRank" and NS.db.tourStarts == 2, "the next open offers it again from step 1")
+CraftRankFrame:Hide()
+SlashCmdList.CRAFTRANK(""); RunTimers()
+ASSERT(NS.Tour.active and NS.db.tourStarts == 3, "a third time")
+CraftRankFrame:Hide()
+SlashCmdList.CRAFTRANK(""); RunTimers()
+ASSERT(not NS.Tour.active and NS.db.tourStarts == 3, "and then it stays quiet (the ? button still replays it)")
+CraftRankTourButton:Click("LeftButton")
+ASSERT(NS.Tour.active, "the ? button starts it")
+NS.Tour.Stop()
+-- the window closed before the tour could start (0.4 s): nothing starts, the next open does
+reset()
+SlashCmdList.CRAFTRANK(""); CraftRankFrame:Hide(); RunTimers()
+ASSERT(not NS.Tour.active and NS.db.tourStarts == 0, "closed within the delay: no tour, not counted")
+
+-- 9. A panel opens in the 0.4 s before the tour starts: it closes the window (still on the Escape list then), nothing
+-- starts and nothing is counted; the next open does
+reset()
+SlashCmdList.CRAFTRANK("")
+OpenCenterPanel()
+RunTimers()
+ASSERT(not CraftRankFrame:IsShown() and not NS.Tour.active and NS.db.tourStarts == 0 and NS.db.tourDone == false, "the window was closed by the panel: no tour yet, not counted")
+SlashCmdList.CRAFTRANK(""); RunTimers()
+ASSERT(NS.Tour.active, "and the next open starts it")
+NS.Tour.Stop()
+
+-- the Raise call keeps the window above a panel that was raised after it
+reset()
+local raised = 0
+CraftRankFrame.Raise = function(self) raised = raised + 1; return self end
+openAndStart(function() SlashCmdList.CRAFTRANK("") end)
+ASSERT(raised >= 1, "the tour raises the window")
+NS.Tour.Stop()
+ASSERT(#NS.db.errors == 0, "no error was caught anywhere: " .. tostring(NS.db.errors[1] and NS.db.errors[1].msg))
+""")
+# the fallback: a client without the game menu handler list keeps the old way (the callout on UISpecialFrames)
+L5c = mockenv.load("RegisterGameMenuEscHandler = nil")
+L5c.execute(r"""
+print("=== round 13b: no game menu handler list")
+CraftRankDB = {}
+Fire("ADDON_LOADED", "CraftRank")
+Fire("PLAYER_LOGIN"); Fire("TRADE_SKILL_SHOW"); RunTimers()
+CRAFTRANK_RAISE = true
+SlashCmdList.CRAFTRANK(""); RunTimers(); RunTimers()
+ASSERT(NS.Tour.active and not NS.Tour.EscapeHandled(), "the tour starts without the handler list")
+local out = {}
+for _, n in ipairs(UISpecialFrames) do if n:find("CraftRank") then out[#out + 1] = n end end
+ASSERT(table.concat(out, ",") == "CraftRankTour", "the callout is the one frame on the Escape list")
+ASSERT(CloseSpecialWindows() and not NS.Tour.active and CraftRankFrame:IsShown() and NS.db.tourDone, "Escape ends it as before")
+""")
+# ---- R14 declutter (0.24.0): settings panel, calmer first screen
+L5d = mockenv.load("AucAdvanced = nil")
+L5d.execute(r"""
+print("=== round 14: settings panel and the first screen")
+CraftRankDB = {}
+Fire("ADDON_LOADED", "CraftRank")
+Fire("PLAYER_LOGIN")
+CRAFTRANK_RAISE = true
+local login = {}
+for _, l in ipairs(PRINTS) do if l:find("CraftRank", 1, true) then login[#login + 1] = l end end
+ASSERT(#login == 1, "a new user gets one chat line at login: " .. #login)
+Fire("TRADE_SKILL_SHOW"); RunTimers()
+NS.db.tourDone = true
+SlashCmdList.CRAFTRANK(""); RunTimers()
+local frame = CraftRankFrame
+local function shownChecks(root)
+  return FindAll(function(f) return f._kind == "CheckButton" and f:IsShown() and f:IsVisible() end, root)
+end
+ASSERT(#shownChecks(frame) == 0, "the Crafts page has no checkbox at all: " .. #shownChecks(frame))
+NS.db.settings.mode = "flips"; NS.RefreshUI(true)
+ASSERT(#shownChecks(frame) == 0, "the Vendor flips page neither")
+NS.db.settings.mode = "level"; NS.RefreshUI(true); RunTimers()
+ASSERT(#shownChecks(frame) == 0, "the Leveling page neither")
+NS.db.settings.mode = "cooldowns"; NS.RefreshUI(true); RunTimers()
+ASSERT(#shownChecks(frame) == 0, "the Cooldowns page neither")
+NS.db.settings.mode = "crafts"; NS.RefreshUI(true)
+-- boxes on the Crafts page: search, profession, Min listed; on Vendor flips: search only
+local boxes = FindAll(function(f) return f._kind == "EditBox" and f:IsVisible() end, frame)
+ASSERT(#boxes == 2, "the Crafts page has the search box and Min listed: " .. #boxes)
+ASSERT(CraftRankSettingsButton and CraftRankSettingsButton._text == "Settings" and CraftRankSettingsButton:IsVisible(), "the title bar has a Settings button")
+ASSERT(CraftRankSettingsFrame == nil, "the panel is built when first opened")
+
+-- open, content, mirror
+CraftRankSettingsButton:Click("LeftButton")
+local panel = CraftRankSettingsFrame
+ASSERT(panel and panel:IsShown() and panel:GetParent() == frame, "the Settings button opens the panel next to the window")
+ASSERT(NS.SettingsPanel() == panel, "ns.SettingsPanel")
+local s = NS.db.settings
+local KEYS = { "onlyProfitable", "hideRare", "useSubCrafts", "includeUnlearned", "useAlts", "matsInBags", "flipContinent", "levelLearnedOnly", "levelCheapest" }
+for _, key in ipairs(KEYS) do
+  local cb = panel.checks[key]
+  ASSERT(cb and cb:IsVisible(), "settings panel checkbox: " .. key)
+  local was = s[key] and true or false
+  cb:SetChecked(not was); cb:Click("LeftButton")
+  ASSERT((s[key] and true or false) == not was, key .. ": a click writes the setting")
+  s[key] = was; NS.SettingsChanged()
+  ASSERT(cb:GetChecked() == was, key .. ": a changed setting (slash command, options page) updates the panel")
+  cb:SetChecked(not was); cb:Click("LeftButton"); cb:SetChecked(was); cb:Click("LeftButton")
+  ASSERT((s[key] and true or false) == was, key .. ": and back")
+end
+ASSERT(panel.checks.hideRare.label:GetText() == "Hide rarely seen (under 5)", "the rarely seen label shows the limit")
+s.minSeen = 9; NS.SettingsChanged()
+ASSERT(panel.checks.hideRare.label:GetText() == "Hide rarely seen (under 9)", "and follows it")
+s.minSeen = 5; NS.SettingsChanged()
+for _, key in ipairs({ "flipMinProfit", "flipMinListed", "levelBudget" }) do ASSERT(panel.boxes[key] and panel.boxes[key]:IsVisible(), "settings panel box: " .. key) end
+-- every tooltip says what the control does
+for _, key in ipairs(KEYS) do
+  local cb = panel.checks[key]
+  TIPLINES = {}; cb._scripts.OnEnter(cb)
+  ASSERT(#table.concat(TIPLINES, " ") > 30, key .. " has a tooltip")
+  cb._scripts.OnLeave(cb)
+end
+-- the options page has the same checkboxes and follows
+local opt = CraftRankOptionsFrame
+local function optCheck(key) for _, c in ipairs(FindAll(function(f) return f._kind == "CheckButton" and f.key == key end, opt)) do return c end end
+for _, key in ipairs(KEYS) do ASSERT(optCheck(key), "the options page has " .. key) end
+panel.checks.onlyProfitable:SetChecked(true); panel.checks.onlyProfitable:Click("LeftButton")
+ASSERT(optCheck("onlyProfitable"):GetChecked() == true, "the options page follows the settings panel")
+optCheck("onlyProfitable"):SetChecked(false); optCheck("onlyProfitable"):Click("LeftButton")
+ASSERT(panel.checks.onlyProfitable:GetChecked() == false and s.onlyProfitable == false, "and the other way")
+-- the Settings button toggles, /crank settings opens, More options opens the game's page
+CraftRankSettingsButton:Click("LeftButton")
+ASSERT(not panel:IsShown(), "a second click closes the panel")
+SlashCmdList.CRAFTRANK("settings")
+ASSERT(panel:IsShown(), "/crank settings opens it")
+OPENED = nil
+panel.more:Click("LeftButton")
+ASSERT(OPENED == 42, "More options opens the options page")
+-- Escape: the panel first, then the window; closing the window closes the panel; the shopping list shares the spot
+RunTimers()
+local function specials()
+  local out = {}
+  for _, n in ipairs(UISpecialFrames) do if n:find("CraftRank") then out[#out + 1] = n end end
+  return table.concat(out, ",")
+end
+ASSERT(specials() == "CraftRankSettingsFrame", "the panel is the one on the Escape list: " .. specials())
+ASSERT(PressEscape() == "windows" and not panel:IsShown() and frame:IsShown(), "Escape closes the panel first")
+RunTimers()
+ASSERT(specials() == "CraftRankFrame", "then the window")
+CraftRankSettingsButton:Click("LeftButton")
+frame:Hide()
+ASSERT(not panel:IsShown(), "closing the window closes the panel")
+frame:Show(); RunTimers()
+ASSERT(not panel:IsShown(), "and it stays closed when the window opens again")
+-- the panel and the shopping list never show together
+CraftRankSettingsButton:Click("LeftButton")
+CraftRankShopFrame = CraftRankShopFrame
+ASSERT(panel:IsShown(), "open again")
+NS.ShowSettings()
+ASSERT(panel:IsShown(), "ShowSettings with the panel open keeps it")
+panel:Hide()
+
+-- the first screen says what to do next, until there are prices
+local hint = frame.nextHint
+ASSERT(hint:IsShown() and hint:GetText():find("open the auction house", 1, true), "no prices: the hint says to open the auction house: " .. hint:GetText())
+AuctionHouseFrame = CreateFrame("Frame", "AuctionHouseFrame"); AuctionHouseFrame:SetSize(800, 538)
+function AuctionHouseFrame:SetDisplayMode(mode) self.displayMode = mode end
+Fire("AUCTION_HOUSE_SHOW"); AuctionHouseFrame:Show(); RunTimers()
+ASSERT(hint:GetText():find("CraftRank tab of the auction house", 1, true), "with the auction house open it says to scan: " .. hint:GetText())
+Fire("AUCTION_HOUSE_CLOSED"); AuctionHouseFrame:Hide(); RunTimers()
+ASSERT(hint:GetText():find("open the auction house", 1, true), "and back when it closes")
+NS.db.settings.mode = "flips"; NS.RefreshUI(true)
+ASSERT(hint:IsShown(), "the Vendor flips page has it too")
+NS.db.settings.mode = "level"; NS.RefreshUI(true); RunTimers()
+ASSERT(not hint:IsShown(), "the Leveling page has its own text")
+NS.db.settings.mode = "crafts"; NS.RefreshUI(true)
+-- the status line: no "skipped" / "without listing data" before the first scan when no price addon is there
+local status = NS.StatusText()
+ASSERT(not status:find("skipped", 1, true) and not status:find("without listing data", 1, true) and status:find("no market scan yet", 1, true), "before a scan the status line is short: " .. status)
+-- after a scan: prices, no hint, the counts come back
+NS.Market.Ingest({ [1] = { n = 5, q = 5, ns = 1, low = 50, sellers = { A = 1 } } }, { [1] = true }, 1000000)
+NS.Prices.ClearCache(); NS.RefreshUI()
+ASSERT(not hint:IsShown(), "with prices the hint is gone")
+ASSERT(not NS.StatusText():find("no market scan yet", 1, true), "and the scan time is shown")
+
+-- Leveling: Reset path only once a path of your own exists, and no Budget box on the tab
+NS.db.settings.mode = "level"; NS.RefreshUI(true); RunTimers()
+local reset
+for _, b in ipairs(FindAll(function(f) return f._kind == "Button" and f._text == "Reset path" end, CraftRankLevelPanel)) do reset = b end
+ASSERT(reset and not reset:IsShown(), "Reset path is hidden until you choose a path")
+ASSERT(not FindByText(CraftRankLevelPanel, "Budget") and not FindByText(CraftRankLevelPanel, "Cheapest"), "no Budget or option boxes on the Leveling tab")
+""")
+# a price addon is there but nothing scanned: the counts stay (they are the only word on why rows are missing)
+L5e = mockenv.load()
+L5e.execute(r"""
+CraftRankDB = {}
+Fire("ADDON_LOADED", "CraftRank"); Fire("PLAYER_LOGIN"); Fire("TRADE_SKILL_SHOW"); RunTimers()
+NS.db.tourDone = true
+SlashCmdList.CRAFTRANK(""); RunTimers()
+ASSERT(NS.Prices.AddonName() ~= nil, "Auctioneer is there")
+ASSERT(NS.StatusText():find("skipped", 1, true) or NS.StatusText():find("without listing data", 1, true), "with a price addon the counts stay: " .. NS.StatusText())
+ASSERT(not CraftRankFrame.nextHint:IsShown(), "and there is no hint: the prices exist")
+""")
+for _L in (L5b, L5c, L5d, L5e):
+    print("\n".join(str(x) for x in _L.eval("PRINTS").values()))
 # an existing user: no automatic tour, one line in chat
 L6 = mockenv.load()
 L6.execute(r"""
@@ -3103,9 +3484,11 @@ ASSERT(plain(rowOf(3).cells.listed:GetText()) == "30" and plain(r7.cells.listed:
 ASSERT(rowOf(4) == nil, "the Horde vendor item is not listed")
 -- filter widgets of the tab
 local function checkFor(key) for _, c in ipairs(FindAll(function(f) return f.key == key and f.label ~= nil end, frame)) do return c end end
-ASSERT(checkFor("flipFaction") == nil and checkFor("flipContinent"):IsShown() and checkFor("onlyProfitable"):IsShown() and checkFor("hideRare"):IsShown(), "flip filters and the shared ones are shown")
-ASSERT(not checkFor("useSubCrafts"):IsShown() and not checkFor("matsInBags"):IsShown() and not frame.minListedBox:IsShown() and not frame.profDropdown:IsShown(), "craft filters are hidden")
-ASSERT(frame.minProfitBox:IsShown() and frame.flipMinListedBox:IsShown(), "Min profit and Min listed boxes are shown")
+NS.ShowSettings() -- the flip filters are in the settings panel; the page itself keeps the search only
+local setBoxes = CraftRankSettingsFrame.boxes
+ASSERT(checkFor("flipFaction") == nil and checkFor("flipContinent"):IsShown() and checkFor("onlyProfitable"):IsShown() and checkFor("hideRare"):IsShown(), "flip filters and the shared ones are in the settings panel")
+ASSERT(not frame.minListedBox:IsShown() and not frame.profDropdown:IsShown() and frame.searchBox:IsShown(), "the Vendor flips page keeps the search only")
+ASSERT(setBoxes.flipMinProfit:IsShown() and setBoxes.flipMinListed:IsShown(), "Min profit and Min listed boxes are in the settings panel")
 checkFor("flipContinent"):SetChecked(true); checkFor("flipContinent"):Click()
 ASSERT(s.flipContinent == true and rowOf(5) == nil, "ticking My continent only is stored and applied")
 s.flipContinent = false; NS.RefreshUI()
@@ -3114,7 +3497,7 @@ frame.searchBox:SetText("bronze")
 ASSERT(rowOf(5) ~= nil and rowOf(7) == nil, "search filters flips")
 frame.searchBox:SetText("")
 -- Min profit box
-local mp = frame.minProfitBox
+local mp = setBoxes.flipMinProfit
 mp:SetText("1g 50s"); mp._scripts.OnEnterPressed(mp)
 ASSERT(s.flipMinProfit == 15000 and mp:GetText() == "1g 50s", "Min profit parses 1g 50s")
 ASSERT(rowOf(7) == nil and rowOf(5) == nil, "and filters the list (every flip earns less than 1g 50s)")
@@ -3129,7 +3512,7 @@ ASSERT(s.flipMinProfit == 0 and mp:GetText() == "0", "empty means 0 (off)")
 mp._focus = true; mp:SetText("typi"); NS.Refilter()
 ASSERT(mp:GetText() == "typi", "a refresh never overwrites what is being typed")
 mp._focus = false; mp:SetText("0"); mp._scripts.OnEnterPressed(mp)
-local fl = frame.flipMinListedBox
+local fl = setBoxes.flipMinListed
 fl:SetText("100"); fl._scripts.OnEnterPressed(fl)
 ASSERT(s.flipMinListed == 100 and s.minListed == 100 and rowOf(3) == nil and rowOf(5) ~= nil, "flips Min listed is its own setting")
 fl:SetText("0"); fl._scripts.OnEnterPressed(fl)
@@ -3205,7 +3588,7 @@ ASSERT(tip:find("Listed 30", 1, true) and tip:find("Click: pin the vendor", 1, t
 -- back to crafts: the craft columns come back
 CraftRankFrameTab1:Click()
 ASSERT(s.mode == "crafts" and shownHeaders() == "Cost,Item,Listed,Margin,Profession,Profit,Seen,Sells for", "crafts columns are back: " .. shownHeaders())
-ASSERT(frame.minListedBox:IsShown() and checkFor("useSubCrafts"):IsShown() and not checkFor("flipContinent"):IsShown() and not frame.minProfitBox:IsShown(), "craft filters are back")
+ASSERT(frame.minListedBox:IsShown() and frame.profDropdown:IsShown(), "the craft page filters are back")
 -- the escape: mode set elsewhere is picked up by the next refresh
 s.mode = "flips"; NS.RefreshUI()
 ASSERT(frame.selectedTab == 2 and shownHeaders():find("Distance", 1, true), "a mode change by code selects the tab")
@@ -4878,8 +5261,9 @@ ASSERT(NS.db.settings.mode == "flips" and SOUNDS[#SOUNDS] == SOUNDKIT.IG_CHARACT
 CraftRankFrameTab1:Click("LeftButton")
 ASSERT(NS.db.settings.mode == "crafts", "and back")
 -- checkboxes of the window: on and off sounds
+NS.ShowSettings()
 local cb = FindByText(CraftRankFrame, "Mats in bags")
-ASSERT(cb, "the Mats in bags checkbox exists")
+ASSERT(cb, "the Mats in bags checkbox exists (in the settings panel)")
 local box = cb._parent
 SOUNDS = {}; TIME = TIME + 1
 box:SetChecked(true); box:Click("LeftButton")
@@ -5198,7 +5582,9 @@ ASSERT(NS.db.settings.levelTarget == 999 and box:GetText() == "300", "garbage is
 NS.db.settings.levelTarget = nil
 
 -- learned only
-local cb = FindAll(function(f) return f.learnOnlyBox or f == CraftRankLevelPanel.learnedOnly end, CraftRankLevelPanel)[1] or FindAll(function(f) return f._checked ~= nil and f:IsShown() end, CraftRankLevelPanel)[1]
+NS.ShowSettings() -- the Leveling options are in the settings panel
+local cb = CraftRankSettingsFrame.checks.levelLearnedOnly
+ASSERT(cb and not FindByText(CraftRankLevelPanel, "Learned recipes only"), "Learned recipes only is in the settings panel, not on the tab")
 cb:SetChecked(true); cb:Click(); RunTimers()
 ASSERT(NS.db.settings.levelLearnedOnly == true and #levelRows() == 3, "Learned recipes only: three rows left")
 ASSERT(not allText(CraftRankLevelPanel):find("Learn first", 1, true), "and the plan has nothing to learn")
@@ -5206,7 +5592,7 @@ cb:SetChecked(false); cb:Click(); RunTimers()
 ASSERT(not NS.db.settings.levelLearnedOnly and #levelRows() == 5, "off again")
 
 -- Cheapest gold-wise: off by default, switches the ranking and the plan
-local cg = CraftRankLevelPanel.cheapest
+local cg = CraftRankSettingsFrame.checks.levelCheapest
 ASSERT(cg and not cg:GetChecked() and not NS.db.settings.levelCheapest, "Cheapest gold-wise is off by default")
 cg:SetChecked(true); cg:Click(); RunTimers()
 ASSERT(NS.db.settings.levelCheapest == true and levelRows()[1].data.recipeID == 9001, "ticked: ranked by gold per skill point (Alpha first)")
@@ -6502,7 +6888,6 @@ ASSERT(txt(gr[1].cells.gray) == "50" and txt(gr[2].cells.chance):find("Yellow 75
 local heads = {}
 for _, h in ipairs(FindAll(function(f) return f.arrow ~= nil end, panel)) do heads[h.text:GetText()] = h end
 ASSERT(heads["Herb"] and heads["Skill-up"] and heads["AH price"] and heads["Listed"] and heads["Needs"] and not heads["Net/craft"], "the headers say herb, price and needs")
-ASSERT(not panel.learnedOnly:IsShown() and not panel.cheapest:IsShown(), "the craft options are hidden")
 -- tooltips
 local function rowHover(r) r._scripts.OnEnter(r); local t = table.concat(TIPLINES, "\n"); r._scripts.OnLeave(r); return t end
 local t1 = rowHover(gr[1])
@@ -6981,7 +7366,7 @@ ASSERT(#lines >= 1 and lines[1]:find("%(your pick%)"), "the plan line says it is
 ASSERT(lines[1]:find("mats "), "every step line shows what its materials cost: " .. lines[1])
 local reset
 for _, b in ipairs(FindAll(function(f) return f._kind == "Button" and f._text == "Reset path" end, CraftRankLevelPanel)) do reset = b end
-ASSERT(reset and reset:IsEnabled(), "Reset path is on once something was chosen")
+ASSERT(reset and reset:IsShown() and reset:IsEnabled(), "Reset path shows once something was chosen")
 steps = planButtons()
 steps[1]:Click("RightButton")
 ASSERT(MenuEntry("Reset to suggested path") and MenuEntry("Back to the suggestion here"), "the menu offers to go back")
@@ -7002,7 +7387,7 @@ lastRow:Click("RightButton")
 ASSERT(MenuEntry("Use " .. NS.RecipeName(lastRow.data.c.recipe) .. " again"), "and offer to use it again")
 reset:Click("LeftButton"); RunTimers()
 ASSERT(not LV.HasPath(pick), "Reset path clears choices and exclusions")
-ASSERT(not reset:IsEnabled(), "and is off again with nothing to reset")
+ASSERT(not reset:IsShown(), "and is gone again with nothing to reset")
 -- slash commands
 SlashCmdList.CRAFTRANK("level budget 5g"); RunTimers()
 ASSERT(NS.db.settings.levelBudget == 50000 and LV.Budget() == 50000, "/crank level budget 5g")
@@ -7011,9 +7396,9 @@ ASSERT(LV.Budget() == nil, "/crank level budget auto")
 LV.SetChoice(pick, 100, 106, 9001)
 SlashCmdList.CRAFTRANK("level reset")
 ASSERT(not LV.HasPath(pick), "/crank level reset")
-local box
-for _, f in ipairs(FindAll(function(f) return f._kind == "EditBox" and f:IsShown() end, CraftRankLevelPanel)) do if f._text == "auto" then box = f end end
-ASSERT(box, "the budget box shows auto")
+NS.ShowSettings()
+local box = CraftRankSettingsFrame.boxes.levelBudget
+ASSERT(box and box._text == "auto" and not FindByText(CraftRankLevelPanel, "Budget"), "the budget box is in the settings panel and shows auto")
 box:SetText("2g"); box._scripts.OnEnterPressed(box); RunTimers()
 ASSERT(NS.db.settings.levelBudget == 20000 and box._text == "2g", "the budget box applies money text")
 box:SetText("nonsense"); box._scripts.OnEnterPressed(box)

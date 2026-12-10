@@ -79,7 +79,6 @@ local levelOn = false -- a panel tab (Leveling or Cooldowns) is showing (see ns.
 local headers, headerButtons, craftOnly, flipOnly, tabs = {}, {}, {}, {}, {}
 local STALE = 2 * 86400 -- prices older than this show in orange
 local scroll, profDropdown, profNamesKey
-local checks = {} -- main window checkboxes, kept in step with the settings
 local search = "" -- lowercase text of the search box
 local switchMode      -- (the tour switches tabs too)
 local build           -- defined below (the tour and the slash commands need it before that)
@@ -819,18 +818,18 @@ local function emptyReason(flips, raw, skipped, hidden, missing, quiet, cut)
     why = ("%d %s skipped because a price is missing. Scan the AH for those items."):format(skipped,
       flips and "items were" or "recipes were")
   elseif (missing or 0) > 0 then
-    why = ("No craft can be made from your bags and bank (%d need more materials). Untick Mats in bags to see them."):format(missing)
-  elseif hidden > 0 then why = ("%d hidden as rarely seen. Untick Hide rarely seen to show them."):format(hidden)
+    why = ("No craft can be made from your bags and bank (%d need more materials). Untick Mats in bags (Settings) to see them."):format(missing)
+  elseif hidden > 0 then why = ("%d hidden as rarely seen. Untick Hide rarely seen (Settings) to show them."):format(hidden)
   elseif cut and cut.away > 0 then
-    why = ("%d hidden because their vendors are on another continent. Untick My continent only."):format(cut.away)
+    why = ("%d hidden because their vendors are on another continent. Untick My continent only (Settings)."):format(cut.away)
   elseif cut and cut.profit > 0 then
-    why = ("%d hidden by Min profit (%s). Set it to 0 to show them."):format(cut.profit, ns.MoneyInput(ns.db.settings.flipMinProfit))
+    why = ("%d hidden by Min profit (%s). Set it to 0 (Settings) to show them."):format(cut.profit, ns.MoneyInput(ns.db.settings.flipMinProfit))
   elseif cut and cut.listed > 0 then
-    why = ("%d hidden by Min listed (%d). Set it to 0 to show them."):format(cut.listed, ns.db.settings.flipMinListed or 0)
+    why = ("%d hidden by Min listed (%d). Set it to 0 (Settings) to show them."):format(cut.listed, ns.db.settings.flipMinListed or 0)
   elseif (quiet or 0) > 0 then why = ("%d hidden by Min listed (%d). Set it to 0 to show them."):format(quiet, ns.db.settings.minListed or 0)
   elseif ns.IgnoredCount() > 0 and raw == 0 and not ns.tempShow.ignored then
     why = ("%d hidden with Hide this item. /crank unhide shows them again."):format(ns.IgnoredCount())
-  elseif ns.db.settings.onlyProfitable then why = "Nothing profitable right now. Untick Only profitable to see everything."
+  elseif ns.db.settings.onlyProfitable then why = "Nothing profitable right now. Untick Only profitable (Settings) to see everything."
   else why = "Nothing to show yet." end
   return why
 end
@@ -910,8 +909,25 @@ function syncTabs(selected)
   end
 end
 
+-- What a new user should do now, or nil once there are prices (CraftRank's scan or an addon's).
+function ns.NextStepText()
+  if ns.Prices.SourceName() then return nil end
+  if ns.AH.IsOpen() then return "Next: click the CraftRank tab of the auction house to scan it." end
+  return "Next: open the auction house. CraftRank reads the prices from it."
+end
+
+-- Shows or hides the line under the filters (Crafts and Vendor flips only).
+local function syncHint()
+  local hint = frame and frame.nextHint
+  if not hint then return end
+  local text = not levelOn and ns.NextStepText() or nil
+  hint:SetText(text or "")
+  hint:SetShown(text ~= nil)
+end
+
 -- The Scan market button follows the auction house window and the scan state.
 function ns.MarketChanged()
+  syncHint()
   local b = frame and frame.scanBtn
   if not b then return end
   local busy = ns.Market.Scanning() or ns.Market.Waiting()
@@ -1051,6 +1067,8 @@ local function statusParts(flips, skipped, hidden, missing, quiet, cut, ignored)
   add(("%d %s"):format(#data, flips and "vendor items" or "crafts"))
 
   local srcName = ns.Prices.SourceName()
+  -- Before the first scan (and with no price addon) "skipped" and "without listing data" only repeat "no market scan yet".
+  local early = not ns.Market.Stats().last and ns.Prices.AddonName() == nil
   local text = "prices: " .. (srcName or "|cffff4040no prices yet|r")
   local age = ns.Prices.Age()
   if age and srcName then
@@ -1062,7 +1080,7 @@ local function statusParts(flips, skipped, hidden, missing, quiet, cut, ignored)
       or "No price source found: scan the auction house with CraftRank, or use Auctioneer or Auctionator.",
     "Click: where the prices come from", actPrices)
 
-  if skipped > 0 then
+  if skipped > 0 and not early then
     add(("%d skipped (no price)"):format(skipped), "Skipped",
       flips and "Vendor items the AH has no price for." or "Recipes that could not be priced: a material or the result has no price.",
       "Click: the first 10 and why", actSkipped(flips))
@@ -1101,7 +1119,7 @@ local function statusParts(flips, skipped, hidden, missing, quiet, cut, ignored)
   if (not flips and (s.minListed or 0) > 0) or (flips and (s.flipMinListed or 0) > 0) then
     local unknown = 0
     for _, r in ipairs(data) do if r.listed == nil then unknown = unknown + 1 end end
-    if unknown > 0 then
+    if unknown > 0 and not early then
       add(("%d without listing data"):format(unknown), "No listing data",
         "These rows stay even with Min listed on, because nobody knows how many are listed. Scan the AH with CraftRank.",
         ns.AH.IsOpen() and "Click: open CraftRank's AH tab" or "Click: how to scan", actNoListing(unknown))
@@ -1130,7 +1148,6 @@ end
 
 function refilter()
   local s = ns.db.settings
-  for _, cb in ipairs(checks) do cb:SetChecked(s[cb.key] and true or false) end
   local flips, skipped, hidden, missing, quiet = cache.flips, cache.skipped, cache.hidden, cache.missing, cache.quiet or 0
   local cut = cache.cut
   if cache.sortSig ~= sortSig(flips) then
@@ -1147,14 +1164,10 @@ function refilter()
   local ignored
   data, ignored = applyFilters(cache.rows, flips)
 
-  if frame.rareLabel then
-    frame.rareLabel:SetText(("Hide rarely seen (under %d)"):format(s.minSeen or 5))
-  end
-  -- the boxes follow the settings, but never overwrite what is being typed
-  local function sync(box, text) if box and not box:HasFocus() then box:SetText(text) end end
-  sync(frame.minListedBox, tostring(s.minListed or 0))
-  sync(frame.flipMinListedBox, tostring(s.flipMinListed or 0))
-  sync(frame.minProfitBox, ns.MoneyInput(s.flipMinProfit))
+  -- the box follows the setting, but never overwrites what is being typed
+  if frame.minListedBox and not frame.minListedBox:HasFocus() then frame.minListedBox:SetText(tostring(s.minListed or 0)) end
+  syncHint()
+  if ns.RefreshSettings then ns.RefreshSettings() end -- the settings panel (SettingsUI.lua) follows the settings too
   offset = math.max(0, math.min(offset, #data - ROWS))
   if scroll and FauxScrollFrame_Update then
     FauxScrollFrame_Update(scroll, #data, ROWS, ROW_H)
@@ -1175,30 +1188,11 @@ function refilter()
   setStatus(statusParts(flips, skipped, hidden, missing, quiet, cut, ignored))
 end
 
-local function makeCheck(parent, label, key, x, y)
-  local cb = CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate")
-  cb:SetSize(24, 24)
-  cb:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y or -28)
-  local fs = cb:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  fs:SetPoint("LEFT", cb, "RIGHT", 2, 0)
-  fs:SetText(label)
-  cb.label = fs
-  cb:SetChecked(ns.db.settings[key])
-  cb.key = key
-  checks[#checks + 1] = cb
-  ns.OnClick(cb, function(self)
-    ns.db.settings[key] = self:GetChecked() and true or false
-    ns.SettingsChanged()
-    return self:GetChecked() and "select" or "off"
-  end)
-  return cb
-end
-
 -- Search box (Blizzard's SearchBoxTemplate) and profession dropdown (WowStyle1DropdownTemplate).
 local function buildFilters()
   local box = CreateFrame("EditBox", nil, frame, "SearchBoxTemplate")
   box:SetSize(170, 20)
-  box:SetPoint("TOPLEFT", 18, -56)
+  box:SetPoint("TOPLEFT", 18, -30)
   ns.OnHook(box, "OnTextChanged", function(self)
     local text = (self:GetText() or ""):lower()
     if text == search then return end
@@ -1212,7 +1206,7 @@ local function buildFilters()
   local ok, dd = pcall(CreateFrame, "DropdownButton", nil, frame, "WowStyle1DropdownTemplate")
   if ok and dd and dd.SetupMenu then
     dd:SetWidth(170)
-    dd:SetPoint("TOPLEFT", 200, -54)
+    dd:SetPoint("TOPLEFT", 200, -28)
     profDropdown = dd
     frame.profDropdown = dd
     craftOnly[#craftOnly + 1] = dd
@@ -1220,7 +1214,7 @@ local function buildFilters()
     -- Fallback: a button that cycles through the professions.
     local b = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
     b:SetSize(170, 22)
-    b:SetPoint("TOPLEFT", 200, -54)
+    b:SetPoint("TOPLEFT", 200, -28)
     ns.OnClick(b, function()
       local list = professionNames()
       local cur, nextName = ns.db.settings.profFilter or "", ""
@@ -1333,19 +1327,26 @@ function placeLayout(mode)
   end
 end
 
--- Escape (CloseSpecialWindows) hides every frame in UISpecialFrames at once. To close the tour first, then the shopping
--- list, then the main window on the next presses, only one of the three is listed at a time.
+-- Escape (CloseSpecialWindows) hides every frame in UISpecialFrames at once. To close the shopping list, then the
+-- settings, then the main window on the next presses, only one of them is listed at a time.
 -- Changed one frame later because the list is being walked while frames hide.
-local ESCAPE_NAMES = { CraftRankFrame = true, CraftRankShopFrame = true, CraftRankTour = true }
+-- While the tour runs nothing of ours is listed: the tour takes Escape through the game menu's handler list
+-- (Tour.lua, RegisterGameMenuEscHandler), so a Blizzard panel that opens (it calls CloseSpecialWindows) closes neither
+-- the tour nor the window. Without that handler (older client) the tour itself is the one frame listed.
+local ESCAPE_NAMES = { CraftRankFrame = true, CraftRankShopFrame = true, CraftRankSettingsFrame = true, CraftRankTour = true }
 function ns.SyncEscape()
   ns.After(0, function()
     for i = #UISpecialFrames, 1, -1 do
       if ESCAPE_NAMES[UISpecialFrames[i]] then table.remove(UISpecialFrames, i) end
     end
-    local tour, shop = CraftRankTour, CraftRankShopFrame
+    if ns.Tour and ns.Tour.active and CraftRankTour and CraftRankTour:IsShown() then
+      if not ns.Tour.EscapeHandled() then tinsert(UISpecialFrames, "CraftRankTour") end
+      return
+    end
+    local shop, set = CraftRankShopFrame, CraftRankSettingsFrame
     local pick = "CraftRankFrame"
-    if tour and tour:IsShown() then pick = "CraftRankTour"
-    elseif shop and shop:IsShown() then pick = "CraftRankShopFrame" end
+    if shop and shop:IsShown() then pick = "CraftRankShopFrame"
+    elseif set and set:IsShown() then pick = "CraftRankSettingsFrame" end
     tinsert(UISpecialFrames, pick)
   end)
 end
@@ -1410,59 +1411,57 @@ function build()
   end, "ANCHOR_BOTTOM")
   frame.tourBtn = tourBtn
 
-  makeCheck(frame, "Only profitable", "onlyProfitable", 12)
-  craftOnly[#craftOnly + 1] = makeCheck(frame, "Use sub-crafts", "useSubCrafts", 125)
-  craftOnly[#craftOnly + 1] = makeCheck(frame, "Include unlearned", "includeUnlearned", 245)
-  flipOnly[#flipOnly + 1] = makeCheck(frame, "My continent only", "flipContinent", 125)
-  frame.rareLabel = makeCheck(frame, "", "hideRare", 380).label
-  craftOnly[#craftOnly + 1] = makeCheck(frame, "Use alts' recipes", "useAlts", 385, -54)
-  craftOnly[#craftOnly + 1] = makeCheck(frame, "Mats in bags", "matsInBags", 520, -54)
+  -- Settings in the title bar: opens the settings panel (SettingsUI.lua) next to the window.
+  local setBtn = CreateFrame("Button", "CraftRankSettingsButton", frame, "UIPanelButtonTemplate")
+  setBtn:SetSize(62, 20)
+  setBtn:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -54, -3)
+  setBtn:SetText("Settings")
+  ns.OnClick(setBtn, function() if ns.ToggleSettings then ns.ToggleSettings() end end)
+  ns.OnHover(setBtn, function(tt)
+    tt:AddLine("Settings", 1, 1, 1)
+    tt:AddLine("The filters and options of every tab: Only profitable, Use sub-crafts, Include unlearned, Mats in bags, vendor flip limits, Leveling options. /crank settings does the same.", 0.8, 0.8, 0.8, true)
+  end, "ANCHOR_BOTTOM")
+  frame.settingsBtn = setBtn
 
-  -- Boxes with a label: Min listed (Crafts), Min listed and Min profit (Vendor flips).
-  local function countParse(text)
-    local n = tonumber(text)
-    if n and n >= 0 then return math.min(math.floor(n), 999999) end
-  end
-  local function makeBox(group, label, x, o)
-    local fs = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    fs:SetPoint("TOPLEFT", frame, "TOPLEFT", x, -59)
-    fs:SetText(label)
-    local box = CreateFrame("EditBox", nil, frame, "InputBoxTemplate")
-    box:SetSize(o.width, 20)
-    box:SetPoint("LEFT", fs, "RIGHT", 10, 0)
-    box:SetAutoFocus(false)
-    if o.numeric then box:SetNumeric(true) end
-    box:SetMaxLetters(o.letters)
-    box:SetText(o.format(ns.db.settings[o.key]))
-    local function commit(self)
-      local st = ns.db.settings
-      local v = o.parse(self:GetText())
-      if v ~= nil and v ~= st[o.key] then
-        st[o.key] = v
+  -- The checkboxes and the boxes that are set once (Only profitable, Use sub-crafts, Min profit ...) are in the settings
+  -- panel (SettingsUI.lua, the Settings button). The page keeps what is used every time: search, profession, Min listed.
+  local minLabel = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  minLabel:SetPoint("TOPLEFT", frame, "TOPLEFT", 400, -35)
+  minLabel:SetText("Min listed")
+  local mbox = CreateFrame("EditBox", nil, frame, "InputBoxTemplate")
+  mbox:SetSize(52, 20)
+  mbox:SetPoint("LEFT", minLabel, "RIGHT", 10, 0)
+  mbox:SetAutoFocus(false)
+  mbox:SetNumeric(true)
+  mbox:SetMaxLetters(6)
+  mbox:SetText(tostring(ns.db.settings.minListed or 0))
+  local function commitMin(self)
+    local st = ns.db.settings
+    local n = tonumber(self:GetText())
+    if n and n >= 0 then
+      n = math.min(math.floor(n), 999999)
+      if n ~= st.minListed then
+        st.minListed = n
         ns.SettingsChanged()
       end
-      self:SetText(o.format(st[o.key])) -- invalid input goes back to the saved value
-      self:ClearFocus()
     end
-    ns.OnScript(box, "OnEnterPressed", commit)
-    ns.OnScript(box, "OnEditFocusLost", commit)
-    ns.OnScript(box, "OnEscapePressed", function(self) self:SetText(o.format(ns.db.settings[o.key])); self:ClearFocus() end)
-    ns.OnScript(box, "OnEnter", function(self)
-      GameTooltip:SetOwner(self, "ANCHOR_TOP")
-      GameTooltip:AddLine(label, 1, 1, 1)
-      GameTooltip:AddLine(o.tip, 0.8, 0.8, 0.8, true)
-      GameTooltip:Show()
-    end)
-    ns.OnScript(box, "OnLeave", function() GameTooltip:Hide() end)
-    group[#group + 1] = fs
-    group[#group + 1] = box
-    box.labelFS = fs
-    return box
+    self:SetText(tostring(st.minListed or 0)) -- invalid input goes back to the saved value
+    self:ClearFocus()
   end
-  local function asText(v) return tostring(v or 0) end
-  frame.minListedBox = makeBox(craftOnly, "Min listed", 640, { key = "minListed", width = 52, numeric = true, letters = 6,
-    parse = countParse, format = asText,
-    tip = "Hide crafts with fewer than this many listed on the AH (latest market scan). Few listed usually means few buyers, so such items may not sell. 0 turns it off. Crafts without listing data stay. The Vendor flips tab has its own." })
+  ns.OnScript(mbox, "OnEnterPressed", commitMin)
+  ns.OnScript(mbox, "OnEditFocusLost", commitMin)
+  ns.OnScript(mbox, "OnEscapePressed", function(self) self:SetText(tostring(ns.db.settings.minListed or 0)); self:ClearFocus() end)
+  ns.OnScript(mbox, "OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_TOP")
+    GameTooltip:AddLine("Min listed", 1, 1, 1)
+    GameTooltip:AddLine("Hide crafts with fewer than this many listed on the AH (latest market scan). Few listed usually means few buyers, so such items may not sell. 0 turns it off. Crafts without listing data stay. The Vendor flips tab has its own (Settings).", 0.8, 0.8, 0.8, true)
+    GameTooltip:Show()
+  end)
+  ns.OnScript(mbox, "OnLeave", function() GameTooltip:Hide() end)
+  craftOnly[#craftOnly + 1] = minLabel
+  craftOnly[#craftOnly + 1] = mbox
+  mbox.labelFS = minLabel
+  frame.minListedBox = mbox
   -- A permanent hint next to the box: why Min listed exists (few listed usually means few buyers).
   do
     local hint = CreateFrame("Frame", "CraftRankMinListedHint", frame)
@@ -1479,12 +1478,6 @@ function build()
     craftOnly[#craftOnly + 1] = hint
     frame.minListedHint = hint
   end
-  frame.minProfitBox = makeBox(flipOnly, "Min profit", 200, { key = "flipMinProfit", width = 76, letters = 14,
-    parse = ns.ParseMoney, format = ns.MoneyInput,
-    tip = "Hide flips that earn less than this per item. Type money like 1g 50s, 30c or 2g; a plain number counts as silver (50 = 50 silver). 0 turns it off." })
-  frame.flipMinListedBox = makeBox(flipOnly, "Min listed", 385, { key = "flipMinListed", width = 52, numeric = true, letters = 6,
-    parse = countParse, format = asText,
-    tip = "Hide flips with fewer than this many listed on the AH (latest market scan). 0 turns it off. Items without listing data stay." })
 
   local refresh = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
   refresh:SetSize(80, 22)
@@ -1605,6 +1598,14 @@ function build()
   onboard.why:SetJustifyV("TOP")
   frame.onboard = onboard
 
+  -- One line under the filters that says what to do next, only until the first prices exist.
+  local hint = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  hint:SetPoint("TOPLEFT", frame, "TOPLEFT", 20, -60)
+  hint:SetTextColor(0.62, 0.78, 1)
+  hint:SetJustifyH("LEFT")
+  hint:Hide()
+  frame.nextHint = hint
+
   buildStatusBar(frame, width + 42 - 14 - 130)
 
   -- Scan market: only while the auction house is open, and only by clicking it.
@@ -1629,10 +1630,8 @@ function build()
     frame.tourRegions[key] = r
   end
   frame.tourRegions = {}
-  region("filters", frame, "TOPLEFT", frame, "TOPLEFT", 8, -26, 380, -80)
   region("minListed", frame.minListedBox.labelFS, "TOPLEFT", frame.minListedHint, "BOTTOMRIGHT", -3, 6, 1, -4)
-  region("headers", frame, "TOPLEFT", frame, "TOPRIGHT", 10, -78, -30, -96)
-  region("rows", frame, "TOPLEFT", frame, "TOPRIGHT", 10, -96, -30, -96 - 3 * ROW_H)
+  region("list", frame, "TOPLEFT", frame, "TOPRIGHT", 10, -78, -30, -96 - 3 * ROW_H) -- the headers and the first rows
 
   -- Item names load lazily; redraw once they arrive.
   local redraw = ns.Debounce(0.3, function() if frame:IsShown() then render() end end, "item info redraw")
@@ -1655,7 +1654,12 @@ function build()
     if ns.AHTabUpdate then ns.AHTabUpdate() end
     if ns.Tour then ns.Tour.MaybeStart() end -- the first time the window opens
   end)
-  ns.OnScript(frame, "OnHide", function() if ns.Tour then ns.Tour.Stop() end; ns.HideShoppingList(); ns.ClearSelection(); ns.ResetTempShow(); ns.SyncEscape(); if ns.AHTabUpdate then ns.AHTabUpdate() end end)
+  ns.OnScript(frame, "OnHide", function()
+    -- Hidden itself (closed, toggled): the tour ends but is offered again. Hidden only because UIParent is (Alt+Z): the
+    -- window is still "shown", the tour is hidden with it and comes back with it.
+    if ns.Tour and not frame:IsShown() then ns.Tour.Stop("closed") end
+    if ns.HideSettings then ns.HideSettings() end
+    ns.HideShoppingList(); ns.ClearSelection(); ns.ResetTempShow(); ns.SyncEscape(); if ns.AHTabUpdate then ns.AHTabUpdate() end end)
   frame:Hide()
 end
 
@@ -1670,12 +1674,11 @@ function ns.SetLevelMode(on)
     for _, row in ipairs(rowFrames) do row:Hide() end
     if scroll then scroll:Hide() end
     frame.onboard:Hide()
-    for _, cb in ipairs(checks) do cb:Hide() end
+    if frame.nextHint then frame.nextHint:Hide() end
     for _, w in ipairs(craftOnly) do w:Hide() end
     for _, w in ipairs(flipOnly) do w:Hide() end
     if frame.searchBox then frame.searchBox:Hide() end
   else
-    for _, cb in ipairs(checks) do cb:Show() end
     if frame.searchBox then frame.searchBox:Show() end
     curLayout = nil -- headers and zones are placed (and shown) again by the next refresh
     if ns.LevelHide then ns.LevelHide() end
