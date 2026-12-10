@@ -1,0 +1,31 @@
+CraftRank - installation
+========================
+
+You need the whole zip extracted first (do not run the installer from inside the zip).
+
+Windows
+  Double-click  "Install CraftRank (Windows).bat"
+  It finds World of Warcraft, asks which client if there are several (WoW Forever is
+  preselected), and copies CraftRank into Interface\AddOns. If Windows asks, choose
+  "More info" > "Run anyway" (the script is plain text: open Install-CraftRank.ps1 in
+  Notepad to read it). If it says "permission denied", right-click the .bat and choose
+  "Run as administrator".
+
+Mac
+  Double-click  "Install CraftRank (Mac).command"
+  The first time, macOS may refuse to open it because it is from the internet:
+  right-click (or Control-click) the file, choose Open, then Open again.
+  (The script is plain text: you can open it in TextEdit to read it.)
+
+Both installers
+  - never touch your WTF folder or saved settings,
+  - keep your previous CraftRank folder as CraftRank.bak (one step back),
+  - use no internet connection and install nothing else.
+
+By hand
+  Copy the CraftRank folder from this zip into
+    World of Warcraft/_forever_/Interface/AddOns/
+  (create the Interface and AddOns folders if they do not exist).
+
+Then restart WoW, or type /reload in game if it was already running and you updated.
+Open the auction house: CraftRank scans by itself. Type /crank for the window.

@@ -4,6 +4,12 @@ Ranks every craft your character knows by profit, using prices from its own auct
 and finds vendor items that sell for more on the auction house.
 For each reagent it picks the cheapest source: auction house, vendor, or crafting it yourself (sub-crafts, up to 4 levels deep).
 
+## Install (beta)
+
+1. Download `CraftRank-<version>-beta.zip` from the GitHub Releases page and extract it.
+2. Double-click **Install CraftRank (Windows).bat** or **Install CraftRank (Mac).command** (Mac, first time: right-click, Open). It finds WoW Forever, copies the addon and keeps your old version as `CraftRank.bak`.
+3. Restart WoW (or `/reload`). By hand instead: copy the `CraftRank` folder into `World of Warcraft\_forever_\Interface\AddOns\`. The installers are plain text scripts you can read, they use no internet and never touch your settings.
+
 ## Quick start
 
 1. Copy the `CraftRank` folder into `World of Warcraft\_forever_\Interface\AddOns\`. Open the auction house: CraftRank scans by itself (or click the **CraftRank** tab next to Auctions and press **Scan auction house**). (Auctioneer or Auctionator are optional.)
