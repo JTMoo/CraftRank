@@ -161,6 +161,14 @@ NS.Market.Ingest({ [91101] = { n = 12, q = 240, ns = 6, low = 5200, sellers = { 
   [91404] = { n = 3, q = 18, ns = 2, low = 690, sellers = { A = 18 } }, [91407] = { n = 30, q = 250, ns = 9, low = 320, sellers = { A = 250 } } },
   { [91401] = true, [91402] = true, [91404] = true, [91407] = true, [91101] = true, [91102] = true, [91103] = true, [91104] = true, [91202] = true, [91203] = true, [91106] = true }, now)
 NS.Market.Data().sales[91202] = { sold = 1, expired = 8, by = { Jon = { sold = 1, expired = 8 } } }
+do -- auctions seen to sell or expire between two scans 12 hours apart (0.19.0): the "Sells" line
+  local snap = NS.Market.Data().snaps[#NS.Market.Data().snaps]
+  snap.fdt = 12
+  snap.items[91101][6], snap.items[91101][7], snap.items[91101][8] = 30, 10, 1
+  snap.items[91102][6], snap.items[91102][7], snap.items[91102][8] = 2, 12, 5
+  snap.items[91105] = { 4, 90, 2, 500, nil, 9, 3, 0 }
+  NS.Market.Invalidate()
+end
 SERVERTIME = now + 3600
 Fire("TRADE_SKILL_SHOW"); RunTimers()
 NS.RefreshProfessions()
@@ -1028,6 +1036,24 @@ def s_rowtip(L, ctx):
     return {"roots": ["CraftRankFrame"], "tip": True}
 
 
+@state("row_tooltip_sells", "Row tooltip with the sell-through line (about 4 in 5 sold)")
+def s_rowtip_sells(L, ctx):
+    L.execute('''SlashCmdList.CRAFTRANK(""); NS.RefreshUI()
+      for _, f in ipairs(FindAll(function(x) return x.cells ~= nil and x.data ~= nil and x:IsShown() end, CraftRankFrame)) do
+        if f.data.itemID == 91101 then f._scripts.OnEnter(f) end
+      end''')
+    return {"roots": ["CraftRankFrame"], "tip": True}
+
+
+@state("row_tooltip_sells_poor", "Row tooltip with a poor sell-through (red) and reposts")
+def s_rowtip_sells_poor(L, ctx):
+    L.execute('''SlashCmdList.CRAFTRANK(""); NS.RefreshUI()
+      for _, f in ipairs(FindAll(function(x) return x.cells ~= nil and x.data ~= nil and x:IsShown() end, CraftRankFrame)) do
+        if f.data.itemID == 91102 then f._scripts.OnEnter(f) end
+      end''')
+    return {"roots": ["CraftRankFrame"], "tip": True}
+
+
 @state("row_tooltip_unlearned", "Row tooltip of an unlearned craft")
 def s_rowtip2(L, ctx):
     L.execute('''SlashCmdList.CRAFTRANK(""); NS.RefreshUI()
@@ -1084,6 +1110,24 @@ def s_item(L, ctx):
       GameTooltip:SetItemByID(91011)
       NS.InvalidateTipCache()
       POSTCALLS[Enum.TooltipDataType.Item](GameTooltip, { id = 91011 })''')
+    return {"roots": [], "tip": True, "plain_tip_item": True}
+
+
+@state("item_tooltip_sells", "Item tooltip: the Sells line next to Listed (an item that is no craft)")
+def s_item_sells(L, ctx):
+    L.execute('''GameTooltip:SetOwner(UIParent); TIPDATA = {}
+      GameTooltip:SetItemByID(91105)
+      NS.InvalidateTipCache()
+      POSTCALLS[Enum.TooltipDataType.Item](GameTooltip, { id = 91105 })''')
+    return {"roots": [], "tip": True, "plain_tip_item": True}
+
+
+@state("item_tooltip_sells_cut", "Item tooltip of a craft: Craft and Listed fill the two lines, Sells needs Shift")
+def s_item_sells_cut(L, ctx):
+    L.execute('''GameTooltip:SetOwner(UIParent); TIPDATA = {}
+      GameTooltip:SetItemByID(91101)
+      NS.InvalidateTipCache()
+      POSTCALLS[Enum.TooltipDataType.Item](GameTooltip, { id = 91101 })''')
     return {"roots": [], "tip": True, "plain_tip_item": True}
 
 
@@ -1229,6 +1273,12 @@ def s_flips_empty(L, ctx):
     return {"roots": ["CraftRankFrame"]}
 
 
+AH_API = r'''
+  C_AuctionHouse = C_AuctionHouse or {}
+  C_AuctionHouse.ReplicateItems = function() end
+  C_AuctionHouse.GetNumReplicateItems = function() return 0 end
+  C_AuctionHouse.GetReplicateItemInfo = function() end
+'''
 AH_FRAME = r'''
   AuctionHouseFrame = CreateFrame("Frame", "AuctionHouseFrame", UIParent)
   AuctionHouseFrame:SetSize(800, 538)
@@ -1251,15 +1301,28 @@ AH_FRAME = r'''
 '''
 
 
-@state("ah_tab", "Auction house CraftRank tab, before the first scan")
+@state("ah_tab", "Auction house CraftRank tab, auto-scan on: the scan was requested when the window opened")
 def s_ah_tab(L, ctx):
-    L.execute(AH_FRAME)
+    L.execute(AH_API + "NS.db.market = {}" + AH_FRAME)
+    return {"roots": ["AuctionHouseFrame"]}
+
+
+@state("ah_tab_auto_off", "Auction house CraftRank tab with the auto-scan checkbox off")
+def s_ah_auto_off(L, ctx):
+    L.execute(AH_API + "NS.db.market = {}; NS.db.settings.autoScan = false" + AH_FRAME)
+    return {"roots": ["AuctionHouseFrame"]}
+
+
+@state("ah_tab_auto_skipped", "Auction house CraftRank tab: auto-scan skipped, last scan 6 minutes ago")
+def s_ah_auto_skipped(L, ctx):
+    L.execute(AH_API + """NS.db.market = {}
+      NS.Market.Ingest({ [2320] = { n = 3, q = 40, ns = 2, low = 30, sellers = { A = 30, B = 10 } } }, { [2320] = true, [159] = true }, NS.Now() - 360)""" + AH_FRAME)
     return {"roots": ["AuctionHouseFrame"]}
 
 
 @state("ah_tab_scanning", "Auction house CraftRank tab while a scan reads the list")
 def s_ah_scanning(L, ctx):
-    L.execute(AH_FRAME + '''
+    L.execute(AH_API + "NS.db.settings.autoScan = false" + AH_FRAME + '''
       NS.Market.Progress = function() return { state = "reading", read = 24000, total = 60000, frames = 12 } end
       NS.Market.ButtonText = function() return "Scanning 40%" end
       NS.AHTabUpdate()''')
@@ -1268,7 +1331,7 @@ def s_ah_scanning(L, ctx):
 
 @state("ah_tab_done", "Auction house CraftRank tab after a scan, with a notice from a refused second scan")
 def s_ah_done(L, ctx):
-    L.execute(AH_FRAME + '''
+    L.execute(AH_API + "NS.db.settings.autoScan = false" + AH_FRAME + '''
       NS.Market.Ingest({ [2320] = { n = 3, q = 40, ns = 2, low = 30, sellers = { A = 30, B = 10 } } }, { [2320] = true, [159] = true }, NS.Now() - 7200)
       NS.Market.SetNotice("No answer from the auction house within 30 seconds. The game may limit how often a full scan is allowed. Try again in a few minutes.")
       NS.AHTabUpdate()''')

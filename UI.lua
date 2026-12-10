@@ -181,7 +181,8 @@ local function showFlipTooltip(row, d)
   GameTooltip:Show()
 end
 
--- One compact line about the market: "Listed 240" on the left, your own sales or the guessed rate on the right.
+-- One compact line about the market: "Listed 240" on the left, your own sales or the guessed rate on the right,
+-- and a "Sells: ~4/day, 62% sell-through" line when the scans saw auctions sell or expire.
 local function addMarketLine(d)
   local mi = d.market
   if not mi then
@@ -191,7 +192,7 @@ local function addMarketLine(d)
   local right, poor
   if d.sales then
     right, poor = ("you sold %d/%d"):format(d.sales.sold, d.sales.attempts), d.poorSell
-  elseif mi.perDay then
+  elseif mi.perDay and not mi.sell then -- with a Sells line below the rate is not said twice
     right = "~" .. ns.Market.Rate(mi.perDay) .. "/day"
   end
   local left = "Listed " .. fmtCount(mi.listed)
@@ -203,6 +204,10 @@ local function addMarketLine(d)
     end
   else
     GameTooltip:AddLine(left, 1, 0.82, 0)
+  end
+  local sells, sellPoor = ns.Market.SellText(mi)
+  if sells then
+    if sellPoor then GameTooltip:AddLine(sells, 1, 0.25, 0.25) else GameTooltip:AddLine(sells, 1, 0.82, 0) end
   end
 end
 

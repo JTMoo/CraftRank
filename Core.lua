@@ -33,6 +33,8 @@ local defaults = {
     flipMinListed = 0,     -- Vendor flips tab: hide flips with fewer than this many listed on the AH (0 = off; no data = shown)
     preferScan = false, -- price source: false = a price addon first (Auctioneer, Auctionator), true = CraftRank's own scan first
     announceFlips = true,
+    autoScan = true,    -- scan the auction house by itself when it opens (see Market.lua, AUCTION_HOUSE_SHOW)
+    autoScanGap = 15,   -- minutes that must have passed since the last scan before an automatic one starts
     matsInBags = false, -- only crafts you can make once from bags and bank
     hideRare = false,  -- hide items the price source has seen fewer than minSeen times
     minSeen = 5,
@@ -66,7 +68,7 @@ local function applyDefaults(dst, src)
 end
 
 -- What Listed means and why Min listed exists (the Min listed hint, its tooltip and the tour say the same).
-ns.MIN_LISTED_HELP = "Listed = how many are on the AH now. Few listed usually means few buyers: such items may not sell. Min listed hides crafts below that number (default 100)."
+ns.MIN_LISTED_HELP = "Listed = how many are on the AH now. Few listed usually means few buyers: such items may not sell. Min listed hides crafts below that number (default 100). A row tooltip also says how fast it sells."
 
 function ns.Print(...)
   print("|cff33ff99CraftRank|r:", ...)
@@ -418,6 +420,16 @@ SlashCmdList.CRAFTRANK = ns.Safe(function(msg)
     local v = ns.db.settings.minListed
     ns.Print(v > 0 and ("Crafts with fewer than %d listed on the AH are hidden (crafts without listing data stay). /crank minlisted 0 turns it off."):format(v)
       or "Min listed is off. /crank minlisted <n> hides crafts with fewer than n listed.")
+  elseif msg:match("^autoscan") then
+    -- /crank autoscan: on or off; /crank autoscan <minutes>: the minimum gap between automatic scans
+    local s, n = ns.db.settings, tonumber(msg:match("autoscan%s+(%d+)"))
+    if n then s.autoScanGap = math.max(1, math.min(1440, n)); s.autoScan = true
+    elseif msg:match("autoscan%s+on") then s.autoScan = true
+    elseif msg:match("autoscan%s+off") then s.autoScan = false
+    else s.autoScan = not s.autoScan end
+    if ns.SettingsChanged then ns.SettingsChanged() end
+    ns.Print(("Scan when the auction house opens: %s (at least %d minutes after the last scan). /crank autoscan on|off|<minutes>."):format(
+      s.autoScan and "on" or "off", ns.Market and ns.Market.AutoGapMinutes() or s.autoScanGap))
   elseif msg == "scanmarket" then
     if ns.Market then ns.Market.RequestScan() end
   elseif msg == "scanmarket clear" then
@@ -503,6 +515,7 @@ SlashCmdList.CRAFTRANK = ns.Safe(function(msg)
     ns.Print("/crank pin <n> - map pin on the vendor of flip n")
     ns.Print("/crank minseen <n> - what counts as rarely seen on the AH")
     ns.Print("/crank minlisted <n> - hide crafts with fewer than n listed on the AH (0 = off)")
+    ns.Print("/crank autoscan on|off|<minutes> - scan by itself when the auction house opens, at most every n minutes (default on, 15)")
     ns.Print("/crank scanmarket - scan the whole auction house (auction house open): listed counts, sales estimates and CraftRank's own prices")
     ns.Print("/crank market - what the market data holds (scanmarket clear forgets it)")
     ns.Print("/crank source scan|addon - which prices come first: CraftRank's own scan or Auctioneer/Auctionator")

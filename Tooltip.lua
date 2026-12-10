@@ -94,7 +94,7 @@ local function computeInfo(itemID)
   if ns.Market then
     local m = ns.Market.Info(itemID)
     -- "Listed 0" for every item the scan did not see would clutter item tooltips: lists show it, tooltips skip it
-    if m and not m.zero then info.market = { listed = m.listed, perDay = m.perDay, sales = ns.Market.Sold(itemID) } end
+    if m and not m.zero then info.market = { listed = m.listed, perDay = m.perDay, sell = m.sell, sales = ns.Market.Sold(itemID) } end
   end
 
   if info.craft or info.vendor or info.teaches or info.market then return info end
@@ -178,7 +178,8 @@ ns.SignedMoney = signed
 
 -- The things worth saying about an item, most important first: each { left, right, red }. The cached
 -- part comes from computeInfo, "Best use" depends on what is in your bags right now.
---   1 Craft, 2 Vendor flip, 3 Recipe item (Teaches), 4 Best use, 5 Market, 6 Vendor price and place
+--   1 Craft, 2 Vendor flip, 3 Recipe item (Teaches), 4 Best use, 5 Market (Listed), 6 Sells (sell-through),
+--   7 Vendor price and place
 local function candidates(info, use)
   local out = {}
   if info then
@@ -212,10 +213,12 @@ local function candidates(info, use)
     if m.sales then
       right = ("you sold %d/%d"):format(m.sales.sold, m.sales.attempts)
       red = m.sales.attempts >= ns.Market.MIN_ATTEMPTS and m.sales.rate < ns.Market.POOR_RATE
-    elseif m.perDay then
+    elseif m.perDay and not m.sell then -- with a Sells line the rate is not said twice
       right = "~" .. ns.Market.Rate(m.perDay) .. "/day"
     end
     out[#out + 1] = { "Listed " .. m.listed, right, red }
+    local sells, poor = ns.Market.SellText(m)
+    if sells then out[#out + 1] = { sells, nil, poor } end
   end
   if info and info.vendor then
     local v = info.vendor
@@ -252,6 +255,8 @@ function ns.AddItemTooltipLines(tooltip, itemID)
       else
         tooltip:AddDoubleLine(left, l[2], GOLD[1], GOLD[2], GOLD[3], 1, 1, 1)
       end
+    elseif l[3] then
+      tooltip:AddLine(left, 1, 0.25, 0.25)
     else
       tooltip:AddLine(left, GOLD[1], GOLD[2], GOLD[3])
     end

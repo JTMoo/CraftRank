@@ -162,9 +162,9 @@ end
 local function pricesText()
   local lines = {}
   if pricesTarget() then
-    lines[1] = "Prices and Listed counts come from a scan. Click this CraftRank tab, then press Scan auction house."
+    lines[1] = "Prices and Listed counts come from a scan. It starts by itself when the auction house opens. Click this CraftRank tab to switch that off or to press Scan auction house."
   else
-    lines[1] = "Prices and Listed counts come from a scan. Open the auction house, click its CraftRank tab and press Scan auction house."
+    lines[1] = "Prices and Listed counts come from a scan. Open the auction house and it starts by itself (the CraftRank tab there has the switch and a Scan auction house button)."
   end
   local src = ns.Prices and ns.Prices.SourceName and ns.Prices.SourceName()
   lines[2] = src and "Auctioneer and Auctionator prices work too."

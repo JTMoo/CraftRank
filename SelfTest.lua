@@ -186,6 +186,55 @@ local function checkMarket(out)
   else
     out("SKIP", "market data: no scan yet (open the auction house, CraftRank tab, Scan auction house)")
   end
+  -- sell-through: time-left values and band lengths (verify in game: what the client really returns)
+  local C = C_AuctionHouse
+  if not (C and C.GetReplicateItemTimeLeft) then
+    out("SKIP", "sell-through: C_AuctionHouse.GetReplicateItemTimeLeft is missing, sold and expired auctions cannot be told apart (reposts still count)")
+  else
+    local okN, n = pcall(C.GetNumReplicateItems)
+    if okN and type(n) == "number" and n > 0 then
+      local seen, bad = {}, 0
+      for i = 1, math.min(n, 300) do
+        local ok, v = pcall(C.GetReplicateItemTimeLeft, i)
+        if ok and type(v) == "number" then seen[v] = (seen[v] or 0) + 1 else bad = bad + 1 end
+      end
+      local keys = {}
+      for v in pairs(seen) do keys[#keys + 1] = v end
+      table.sort(keys)
+      local parts = {}
+      for _, v in ipairs(keys) do parts[#parts + 1] = ("%s x%d"):format(tostring(v), seen[v]) end
+      local base = seen[4] and "1 (Short = 1 .. Very long = 4)" or (seen[0] and "0 (Short = 0 .. Very long = 3)" or "unclear, assumed 0")
+      out(bad == 0 and "PASS" or "FAIL", ("sell-through: time-left values %s; counted from %s"):format(#parts > 0 and table.concat(parts, ", ") or "none", base))
+    else
+      out("SKIP", "sell-through: GetReplicateItemTimeLeft exists, but no replicate list is loaded to read (scan once, then run this again)")
+    end
+    if C.GetTimeLeftBandInfo and M.BAND_LOW then
+      local diff = {}
+      for band = 0, 3 do
+        local ok, lo, hi = pcall(C.GetTimeLeftBandInfo, band)
+        if ok and type(lo) == "number" and type(hi) == "number" then
+          lo, hi = lo / 3600, hi / 3600
+          if math.abs(lo - M.BAND_LOW[band]) > 0.01 or math.abs(hi - M.BAND_HIGH[band]) > 0.01 then
+            diff[#diff + 1] = ("band %d is %.2f to %.2f h, CraftRank assumes %s to %s"):format(band, lo, hi, M.BAND_LOW[band], M.BAND_HIGH[band])
+          end
+        else
+          diff[#diff + 1] = ("band %d: GetTimeLeftBandInfo gave nothing"):format(band)
+        end
+      end
+      if #diff == 0 then out("PASS", "sell-through: the four time-left bands last as CraftRank assumes (under 30 min, to 2 h, to 12 h, to 48 h)")
+      else out("FAIL", "sell-through: " .. table.concat(diff, "; ")) end
+    else
+      out("SKIP", "sell-through: GetTimeLeftBandInfo missing, the band lengths are assumed (under 30 min, to 2 h, to 12 h, to 48 h)")
+    end
+  end
+  if st.fingerprints and st.fingerprints > 0 then
+    out("PASS", ("sell-through: %d auctions fingerprinted in the last scan%s"):format(st.fingerprints,
+      st.compared and (", compared with the one before over %.1f h"):format(st.compared) or " (no comparison yet: needs a second scan 15 minutes to 48 hours later)"))
+  else
+    out("SKIP", "sell-through: no fingerprints stored yet (scan once, and again later)")
+  end
+  out("PASS", ("auto-scan: %s, at least %d minutes after the last scan%s"):format(ns.db.settings.autoScan and "on" or "off",
+    M.AutoGapMinutes(), M.AutoStatus() and (" (" .. M.AutoStatus() .. ")") or ""))
   if ns.AHTab then
     if not AuctionHouseFrame then
       out("SKIP", "AH tab: the auction house window is not loaded yet (open the auction house once, then run this again)")
