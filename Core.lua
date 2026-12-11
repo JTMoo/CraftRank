@@ -42,9 +42,9 @@ local defaults = {
     minimap = { hide = false, angle = 200 },
   },
   shopQty = {},      -- [recipeID] = number of crafts last used in the shopping list
-  levelPlans = {},   -- [charKey#line] = { choices = { { from, to, recipe } }, excluded = { [recipeID] = true } }: the Leveling path the user picked
+  levelPlans = {},   -- [charKey#line] = { legs = { { recipe, from, to } }, excluded = { [recipeID] = true } }: the Leveling route the user picked (0.23.0 saved `choices`, same ranges)
   ignored = {},      -- [itemID] = true: items hidden with "Hide this item" in the row menu (/crank unhide, options page)
-  settingsVersion = 4, -- one-time settings migrations done (see ADDON_LOADED)
+  settingsVersion = 5, -- one-time settings migrations done (see ADDON_LOADED)
   errors = {},       -- last 20 caught errors, see /crank errors
   introSeen = false, -- true once the window was opened (stops the login hint)
   tourDone = false, -- the guided tour was finished or skipped once (the ? button and /crank tour replay it)
@@ -248,6 +248,21 @@ ns.OnScript(f, "OnEvent", function(self, event, name)
   -- 0.24.0: new installs list your own professions only; nothing changes for an existing profile (its two choices were
   -- stored above if it had none).
   if priorVersion < 4 then CraftRankDB.settingsVersion = 4 end
+  -- The Leveling route is made of legs; 0.23.0 saved the same ranges as `choices`.
+  if priorVersion < 5 then
+    local plans = CraftRankDB.levelPlans
+    if type(plans) == "table" then
+      for id, d in pairs(plans) do
+        if type(d) ~= "table" then
+          plans[id] = nil
+        else
+          if d.legs == nil and d.choices ~= nil then d.legs = d.choices end
+          d.choices = nil
+        end
+      end
+    end
+    CraftRankDB.settingsVersion = 5
+  end
   ns.db = CraftRankDB
   self:UnregisterEvent("ADDON_LOADED")
   -- Each part starts on its own, so one failing part does not stop the others.
@@ -403,14 +418,14 @@ SlashCmdList.CRAFTRANK = ns.Safe(function(msg)
       return
     end
     if msg:match("^level%s+reset") then
-      -- /crank level reset: forget the recipes chosen or excluded for the picked profession
+      -- /crank level reset: forget the legs picked and recipes excluded for the picked profession
       local pick = ns.Leveling and ns.Leveling.Pick()
       if pick and ns.Leveling.HasPath(pick) then
         ns.Leveling.Reset(pick)
-        ns.Print(("Leveling path of %s reset to the suggestion."):format(pick.label))
+        ns.Print(("Leveling route of %s reset to the suggestion."):format(pick.label))
         if ns.LevelPathChanged then ns.LevelPathChanged() end
       else
-        ns.Print("Nothing chosen or excluded: the path is the suggestion.")
+        ns.Print("Nothing picked or excluded: the route is the suggestion.")
       end
       return
     end

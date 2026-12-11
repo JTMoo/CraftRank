@@ -268,7 +268,7 @@ local STEPS = {
     end,
     targets = function() local p = _G.CraftRankShopFrame; if p and p:IsShown() then return { p } end end, side = "below" },
   { id = "tabs", title = "More tabs",
-    text = "Vendor flips: items a vendor sells for less than they fetch at the auction house.\nLeveling: a plan to raise a profession (right-click a step for other recipes).\nCooldowns: Transmutes, Mooncloth and the Salt Shaker per day.",
+    text = "Vendor flips: items a vendor sells for less than they fetch at the auction house.\nLeveling: a route map to raise a profession (click a bar to pick your own).\nCooldowns: Transmutes, Mooncloth and the Salt Shaker per day.",
     targets = tabTargets, skip = true, side = "below" },
   { id = "settings", title = "Settings", text = settingsText,
     targets = function() local w = win(); return w and w.settingsBtn and { w.settingsBtn } end, skip = true, side = "above" },

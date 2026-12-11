@@ -1804,10 +1804,83 @@ NS.db.settings.minListed = 100
 """
 
 
-@state("leveling", "Leveling tab: Tailoring 118, fewest crafts per skill point first, plan to 143")
+LIST_LUA = 'NS.db.settings.levelView = "list"\n'
+
+
+@state("leveling", "Leveling tab, List view: Tailoring 118, fewest crafts per skill point first, plan to 143")
 def s_level(L, ctx):
-    L.execute(LEVEL_LUA + """SlashCmdList.CRAFTRANK("level"); RunTimers()""")
+    L.execute(LEVEL_LUA + LIST_LUA + """SlashCmdList.CRAFTRANK("level"); RunTimers()""")
     return {"roots": ["CraftRankFrame"]}
+
+
+@state("route_suggested", "Leveling route map: Tailoring 118 to 143, the suggested route (gold outlines), lanes, stage tags, steps on the right")
+def s_route(L, ctx):
+    L.execute(LEVEL_LUA + """NS.db.settings.levelTarget = 150
+      SlashCmdList.CRAFTRANK("level"); RunTimers()""")
+    return {"roots": ["CraftRankFrame"]}
+
+
+@state("route_hover", "Hovering a bar at skill 130: what using that recipe from there covers, the cost against the route, the click lines")
+def s_route_hover(L, ctx):
+    L.execute(LEVEL_LUA + """NS.db.settings.levelTarget = 150
+      SlashCmdList.CRAFTRANK("level"); RunTimers()
+      local lanes = NS.LevelRoute.Lanes()
+      local lane
+      for _, l in ipairs(lanes) do if not l.c.learned and l.w.lo <= 130 and l.w.hi > 135 and not l.w.pricey then lane = l; break end end
+      lane = lane or lanes[2]
+      NS.LevelRoute.CursorSkill = function() return 130 end
+      lane.btn._scripts.OnEnter(lane.btn)""")
+    return {"roots": ["CraftRankFrame"], "tip": True}
+
+
+@state("route_mine", "My route: two picks (blue), the suggestion fills the rest (gold), the comparison line under the totals, Back to suggested")
+def s_route_mine(L, ctx):
+    L.execute(LEVEL_LUA + """NS.db.settings.levelTarget = 150
+      SlashCmdList.CRAFTRANK("level"); RunTimers()
+      local sug = NS.Leveling.Compute().suggested
+      local lanes = NS.LevelRoute.Lanes()
+      local n = 0
+      for _, l in ipairs(lanes) do
+        if l.w.lo <= 124 and l.w.hi > 130 and not l.w.pricey and n == 0 and l.c.learned then
+          NS.LevelRoute.CursorSkill = function() return 124 end
+          l.btn:Click("LeftButton"); RunTimers(); n = 1
+        end
+      end""")
+    return {"roots": ["CraftRankFrame"]}
+
+
+@state("route_menu", "Right-click a bar: remove this leg, shopping list for this leg, never use, pin the recipe source")
+def s_route_menu(L, ctx):
+    L.execute(LEVEL_LUA + """NS.db.settings.levelTarget = 150
+      SlashCmdList.CRAFTRANK("level"); RunTimers()
+      local st = NS.Leveling.Compute().plan.steps
+      local l
+      for _, s in ipairs(st) do if s.c and not s.c.learned and not l then l = NS.LevelRoute.Lane(s.recipeID); NS.LevelRoute.CursorSkill = function() return s.from end end end
+      l = l or NS.LevelRoute.Lanes()[1]
+      l.btn:Click("RightButton")""")
+    return {"roots": ["CraftRankFrame"], "menu": True}
+
+
+@state("route_narrow", "Leveling route map, a narrow range (5 points)")
+def s_route_narrow(L, ctx):
+    L.execute(LEVEL_LUA + """NS.db.settings.levelTarget = 123
+      SlashCmdList.CRAFTRANK("level"); RunTimers()""")
+    return {"roots": ["CraftRankFrame"]}
+
+
+@state("route_long", "Leveling route map, 1 to 300 with the four training caps, ten lanes visible, Show all")
+def s_route_long(L, ctx):
+    L.execute(LEVEL_LUA + """PROFS[1].rank = 1; PROFS[1].max = 75; NS.RefreshProfessions(); RunTimers()
+      NS.db.settings.levelTarget = 300; NS.Leveling.Forget()
+      SlashCmdList.CRAFTRANK("level"); RunTimers()""")
+    return {"roots": ["CraftRankFrame"]}
+
+
+@state("route_train", "Leveling route map: target 235 past the Journeyman cap, Train steps on the map and in the route")
+def s_route_train(L, ctx):
+    L.execute(LEVEL_LUA + LEVEL_TRAIN_LUA + """SlashCmdList.CRAFTRANK("level"); RunTimers()""")
+    return {"roots": ["CraftRankFrame"]}
+
 
 
 @state("leveling_status_line", "Leveling status line: crafts, prices, estimated colours, market scan (no 'without skill data' part any more)")
@@ -1826,7 +1899,7 @@ def s_level_list(L, ctx):
 
 @state("leveling_row_tooltip", "Hovering a craft of the Leveling tab: chance, gold per point, thresholds")
 def s_level_tip(L, ctx):
-    L.execute(LEVEL_LUA + """SlashCmdList.CRAFTRANK("level"); RunTimers()
+    L.execute(LEVEL_LUA + LIST_LUA + """SlashCmdList.CRAFTRANK("level"); RunTimers()
       local rows = FindAll(function(f) return f.cells ~= nil and f.data ~= nil and f.data.kind == "level" and f:IsShown() end, CraftRankLevelPanel)
       rows[1]._scripts.OnEnter(rows[1])""")
     return {"roots": ["CraftRankFrame"], "tip": True}
@@ -2073,7 +2146,7 @@ def s_item_recipe_drop(L, ctx):
 
 @state("leveling_drop_tooltip", "Leveling tab: hovering a recipe you have not learned that only drops (what it costs or where it drops)")
 def s_level_drop(L, ctx):
-    L.execute(LEVEL_LUA + """SlashCmdList.CRAFTRANK("level"); RunTimers()
+    L.execute(LEVEL_LUA + LIST_LUA + """SlashCmdList.CRAFTRANK("level"); RunTimers()
       for _ = 1, 12 do
         local rows = FindAll(function(f) return f.cells ~= nil and f.data ~= nil and f.data.kind == "level" and f:IsShown() end, CraftRankLevelPanel)
         for _, r in ipairs(rows) do if r.data.c.acq and r.data.c.acq.drop and not r.data.learned and not TIPDONE then r._scripts.OnEnter(r); TIPDONE = true end end
@@ -2085,51 +2158,22 @@ def s_level_drop(L, ctx):
 
 @state("leveling_step_hover", "Hovering a step of the plan")
 def s_level_step(L, ctx):
-    L.execute(LEVEL_LUA + """SlashCmdList.CRAFTRANK("level"); RunTimers()
+    L.execute(LEVEL_LUA + LIST_LUA + """SlashCmdList.CRAFTRANK("level"); RunTimers()
       for _, b in ipairs(FindAll(function(f) return f.step ~= nil and f:IsShown() end, CraftRankLevelPanel)) do b._scripts.OnEnter(b); break end""")
     return {"roots": ["CraftRankFrame"], "tip": True}
 
 
 @state("leveling_menu", "Right-click menu of a craft in the Leveling tab")
 def s_level_menu(L, ctx):
-    L.execute(LEVEL_LUA + """SlashCmdList.CRAFTRANK("level"); RunTimers()
+    L.execute(LEVEL_LUA + LIST_LUA + """SlashCmdList.CRAFTRANK("level"); RunTimers()
       local rows = FindAll(function(f) return f.cells ~= nil and f.data ~= nil and f.data.kind == "level" and f:IsShown() end, CraftRankLevelPanel)
       rows[2]:Click("RightButton")""")
     return {"roots": ["CraftRankFrame"], "menu": True}
 
 
-@state("leveling_alternatives", "Right-click a plan step: the other recipes for that skill range (crafts, total cost, why they rank lower), never use, reset")
-def s_level_alts(L, ctx):
-    L.execute(LEVEL_LUA + """SlashCmdList.CRAFTRANK("level"); RunTimers()
-      local steps = FindAll(function(f) return f.step ~= nil and f.step.c ~= nil and f:IsShown() end, CraftRankLevelPanel)
-      steps[1]:Click("RightButton")""")
-    return {"roots": ["CraftRankFrame"], "menu": True}
-
-
-@state("leveling_alt_tip", "Hovering an alternative of a step in the menu: crafts, materials, recipe, reagent sources, why it ranks lower")
-def s_level_alt_tip(L, ctx):
-    L.execute(LEVEL_LUA + """SlashCmdList.CRAFTRANK("level"); RunTimers()
-      local steps = FindAll(function(f) return f.step ~= nil and f.step.c ~= nil and f:IsShown() end, CraftRankLevelPanel)
-      steps[1]:Click("RightButton")
-      local alt
-      for _, e in ipairs(MENU.entries) do if e.kind == "button" and e.tooltip then alt = e; break end end
-      GameTooltip:ClearLines(); alt.tooltip(GameTooltip)""")
-    return {"roots": ["CraftRankFrame"], "tip": True}
-
-
-@state("leveling_chosen", "A chosen alternative: the step says (your pick), the next steps were planned again, Reset path is on")
-def s_level_chosen(L, ctx):
-    L.execute(LEVEL_LUA + """SlashCmdList.CRAFTRANK("level"); RunTimers()
-      local steps = FindAll(function(f) return f.step ~= nil and f.step.c ~= nil and f:IsShown() end, CraftRankLevelPanel)
-      steps[1]:Click("RightButton")
-      for _, e in ipairs(MENU.entries) do if e.kind == "button" and e.tooltip then e.cb(); break end end
-      RunTimers()""")
-    return {"roots": ["CraftRankFrame"]}
-
-
 @state("leveling_pricey", "An expensive reagent: the craft is marked pricey and last, the plan uses cheaper recipes, every step shows its materials")
 def s_level_pricey(L, ctx):
-    L.execute(LEVEL_LUA + """SlashCmdList.CRAFTRANK("level"); RunTimers()
+    L.execute(LEVEL_LUA + LIST_LUA + """SlashCmdList.CRAFTRANK("level"); RunTimers()
       local top = NS.Leveling.Compute().rows[1]
       local item = top.row.cost.parts[1].itemID
       AH[item] = 600000
@@ -2181,7 +2225,7 @@ def s_level_train_hover(L, ctx):
 
 @state("leveling_faction_only", "Leveling tab of a Horde character: recipes only the Alliance teaches sit at the bottom, marked 'Alliance only', and the plan never uses them")
 def s_level_faction(L, ctx):
-    L.execute(LEVEL_LUA + """FACTION = "Horde"; NS.ClearFactionCache(); PROFS[1].rank = 140; NS.RefreshProfessions(); NS.db.settings.levelTarget = 160; NS.Leveling.Forget()
+    L.execute(LEVEL_LUA + LIST_LUA + """FACTION = "Horde"; NS.ClearFactionCache(); PROFS[1].rank = 140; NS.RefreshProfessions(); NS.db.settings.levelTarget = 160; NS.Leveling.Forget()
       SlashCmdList.CRAFTRANK("level"); RunTimers()
       CraftRankLevelPanel._scripts.OnMouseWheel(CraftRankLevelPanel, -1000); RunTimers()""")
     return {"roots": ["CraftRankFrame"]}
@@ -2189,7 +2233,7 @@ def s_level_faction(L, ctx):
 
 @state("leveling_faction_tip", "Hovering an Alliance-only recipe in the Leveling tab of a Horde character")
 def s_level_faction_tip(L, ctx):
-    L.execute(LEVEL_LUA + """FACTION = "Horde"; NS.ClearFactionCache(); PROFS[1].rank = 140; NS.RefreshProfessions(); NS.db.settings.levelTarget = 160; NS.Leveling.Forget()
+    L.execute(LEVEL_LUA + LIST_LUA + """FACTION = "Horde"; NS.ClearFactionCache(); PROFS[1].rank = 140; NS.RefreshProfessions(); NS.db.settings.levelTarget = 160; NS.Leveling.Forget()
       SlashCmdList.CRAFTRANK("level"); RunTimers()
       CraftRankLevelPanel._scripts.OnMouseWheel(CraftRankLevelPanel, -1000); RunTimers()
       local rows = FindAll(function(f) return f.cells ~= nil and f.data ~= nil and f.data.kind == "level" and f:IsShown() end, CraftRankLevelPanel)
@@ -2199,7 +2243,7 @@ def s_level_faction_tip(L, ctx):
 
 @state("leveling_quest_recipe", "Leveling tab: a recipe taught by a quest shows 'quest: <title>', the menu pins the quest giver")
 def s_level_quest(L, ctx):
-    L.execute(LEVEL_LUA + """PROFS[1].rank = 246; PROFS[1].max = 300; NS.RefreshProfessions(); NS.db.settings.levelTarget = 270; NS.Leveling.Forget()
+    L.execute(LEVEL_LUA + LIST_LUA + """PROFS[1].rank = 246; PROFS[1].max = 300; NS.RefreshProfessions(); NS.db.settings.levelTarget = 270; NS.Leveling.Forget()
       SlashCmdList.CRAFTRANK("level"); RunTimers()
       for _ = 1, 12 do
         local rows = FindAll(function(f) return f.cells ~= nil and f.data ~= nil and f.data.kind == "level" and f:IsShown() end, CraftRankLevelPanel)
@@ -2212,7 +2256,7 @@ def s_level_quest(L, ctx):
 
 @state("leveling_chat", "Print to chat of the plan (six lines at most)")
 def s_level_chat(L, ctx):
-    L.execute(LEVEL_LUA + """SlashCmdList.CRAFTRANK("level"); RunTimers(); PRINTS = {}
+    L.execute(LEVEL_LUA + LIST_LUA + """SlashCmdList.CRAFTRANK("level"); RunTimers(); PRINTS = {}
       for _, b in ipairs(FindAll(function(f) return f._kind == "Button" and f._text == "Print to chat" and f:IsShown() end, CraftRankLevelPanel)) do b:Click("LeftButton") end""")
     return {"roots": ["CraftRankFrame"], "chat": True}
 
