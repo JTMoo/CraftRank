@@ -832,7 +832,6 @@ local function statusParts()
       "Listed counts come from the latest CraftRank scan of the auction house.", ns.AH.IsOpen() and "Click: open CraftRank's AH tab" or "Click: when and how to scan", ns.UI.actMarket)
     return parts
   end
-  add(("%d crafts give skill-ups"):format(#state.rows))
   local src = ns.Prices.SourceName()
   add("prices: " .. (src or "|cffff4040no prices yet|r"), "Prices", src and ("Read from " .. src .. ".") or "No price source found.", "Click: where the prices come from", ns.UI.actPrices)
   local st = state.stats
@@ -853,7 +852,7 @@ local function statusParts()
   end
   local est = 0
   for _, d in ipairs(state.rows) do if d.c.colors.quality ~= "data" then est = est + 1 end end
-  if est > 0 then
+  if est > 0 and not routeShown then
     add(("%d with estimated colours"):format(est), "Estimated colours",
       "A ~ in Skill-up: when the craft turns yellow, green or gray was worked out, not seen by players. The profession window corrects it for crafts you know.",
       "Click: what that means for the plan", function()
@@ -1190,10 +1189,15 @@ local function updateToggles()
   tg.mine.reason = mine and "This is the route shown."
     or (not picks and "No picks yet. Click a bar on the map to use that recipe from a skill: your picks make your route." or nil)
   mark(tg.list, false)
-  local list = not routeShown
+  -- follows the setting, not what is drawn: with no map to draw (nothing to craft on the way) the toggle is off and says why,
+  -- instead of flipping the setting on every click with nothing changing on screen
+  local list = ns.db.settings.levelView == "list"
   tg.list:SetText(list and "Route map" or "List")
   tg.list.title = list and "Route map" or "List"
   tg.list.tip = list and "Back to the map: a bar per recipe and the route over it." or "Every craft that gives skill-ups as a table you can sort, with the plan below."
+  local noMap = not list and not routeShown
+  tg.list:SetEnabled(not noMap)
+  tg.list.reason = noMap and "No craft gives skill-ups on the way to the target." or nil
 end
 
 local function refresh(replan)

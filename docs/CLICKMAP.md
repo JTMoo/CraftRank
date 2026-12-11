@@ -40,7 +40,7 @@ Every clickable thing highlights under the mouse and gives feedback when pressed
 | Leveling, route map: a bar | what using that recipe from the skill under the mouse covers (range, colour, crafts, materials, recipe price), the cost against the route shown, the click lines | use the recipe from that skill to the end of its window or the next pick of yours (a leg; switches to My route); Shift-click: to the next training cap | menu: Remove this leg, Shopping list for this leg, Never use / Use again, pin the recipe source, Wowhead link |
 | Leveling, route map: a recipe name | usable range, materials, net, listed, where to learn it | shopping list of that recipe | same menu as the bar |
 | Leveling, route map: step on the right | crafts, chance, materials, net, supply and price warnings | mark its bar (again: clear); a Train step pins the NPC | same menu as the bar |
-| Leveling, route map: Suggested / My route / List (Route map) | what each shows; My route says why it is off until you have picked a leg | switch the route shown / switch between the map and the table | |
+| Leveling, route map: Suggested / My route / List (Route map) | what each shows; My route says why it is off until you have picked a leg, List why it is off when there is no map to draw | switch the route shown / switch between the map and the table | |
 | Leveling, route map: lane arrows, wheel, Show all (N) / Best only | the lanes in view | scroll the lanes, list every recipe or only the best | |
 | Leveling, list view: plan step | crafts, chance falling over the step, net, step total, materials, scarce reagents, pricey | open that step's shopping list | menu: Remove this leg (when it is your pick), Shopping list for this leg, Never use <recipe>, Use <recipe> again, pin the recipe source |
 | Leveling: Train step (blue) | skill and level needed, cost, trainer / book seller / quest giver of your faction | pin that NPC on the map | |
@@ -48,6 +48,6 @@ Every clickable thing highlights under the mouse and gives feedback when pressed
 | Leveling: Shopping list, Print to chat, Back to suggested (shown once you picked a leg) | what they do (or why they are off) | the route shown as one list, six lines in chat, or forget your picked legs (excluded recipes stay) | |
 | Leveling: profession dropdown, target box | what each sets | pick the profession, apply the target with Enter | |
 | Leveling: Learned recipes only, Cheapest gold-wise, Budget | in the Settings panel | see the Settings panel rows above | |
-| Leveling: status line (prices, without price, estimated colours, market scan) | what it means | explains it (prints the first 10 crafts for "without price") | |
+| Leveling: status line (prices, without price, estimated colours (List view only), market scan) | what it means | explains it (prints the first 10 crafts for "without price") | |
 
 Hide this item hides it from the crafts and flips lists and from `/crank top` and `/crank flips` until you press Unhide all on the options page or type `/crank unhide`. The hidden items are saved. While some are hidden the status line says how many; click it to show them for now.

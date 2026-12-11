@@ -442,6 +442,19 @@ local function planData(pick, create)
   if d.legs == nil and d.choices ~= nil then d.legs = d.choices end
   d.choices = nil
   d.legs = cleanLegs(d.legs)
+  -- legs the skill has passed are done: dropped (cut where the skill is), so they no longer count as picks
+  -- ("My route" and "Back to suggested" stayed on for a route identical to the suggestion)
+  local rank = tonumber(pick.rank)
+  if rank then
+    local keep = {}
+    for _, leg in ipairs(d.legs) do
+      if leg.to > rank then
+        if leg.from < rank then leg.from = rank end
+        keep[#keep + 1] = leg
+      end
+    end
+    d.legs = keep
+  end
   local ex = {}
   for k, v in pairs(type(d.excluded) == "table" and d.excluded or {}) do
     if v and tonumber(k) then ex[tonumber(k)] = true end
@@ -987,7 +1000,11 @@ end
 -- A craft row for one step (shopping list "for this leg"): its materials, and the recipe to learn when the step is the first to use it.
 function L.LegRow(plan, st, title)
   local learnRows = {}
-  if not st.c.learned then
+  local earlier = false -- a step before this one uses the recipe already: it is bought by then
+  for _, s in ipairs(plan.steps or {}) do
+    if s.c == st.c and s.from < st.from then earlier = true end
+  end
+  if not st.c.learned and not earlier then
     for _, r in ipairs(plan.learnRows or {}) do if r == st.c.row then learnRows[1] = r end end
   end
   return L.PlanRow({ steps = { st }, learnRows = learnRows }, title)
