@@ -17,6 +17,7 @@ Interact.lua
 Data\Vendors.lua
 Data\VendorKinds.lua
 Data\Recipes.lua
+Data\SkillColors.lua
 Data\Training.lua
 Data\Drops.lua
 Data\Cooldowns.lua

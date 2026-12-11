@@ -126,6 +126,11 @@ local function scanRecipe(recipeID, store, profName, skill, line)
     diff = type(info.relativeDifficulty) == "number" and skill and info.relativeDifficulty or nil,
     diffSkill = type(info.relativeDifficulty) == "number" and skill or nil,
   }
+  -- every colour seen while levelling narrows where the edges lie (kept per account: the edges are the same for every
+  -- character); learned recipes only, the client's colour of an unlearned one is not trusted
+  if learned and type(info.relativeDifficulty) == "number" and skill and ns.NoteColor then
+    ns.NoteColor(recipeID, info.relativeDifficulty, skill)
+  end
   return true
 end
 

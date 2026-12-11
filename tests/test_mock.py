@@ -5471,16 +5471,22 @@ end
 market({ [201] = 300, [202] = 300, [203] = 300, [204] = 10, [205] = 300, [206] = 300 })
 local LV = NS.Leveling
 
--- the bundled data: thresholds per recipe, in order where all are known
+-- the bundled data (Data/SkillColors.lua): proven edges in order, and a range per edge (lo < hi) for every craft seen
 local nS, bad = 0, 0
 for id, t in pairs(NS.recipeDB.skill) do
-  do
-    nS = nS + 1
-    local y, g, t3 = t[1] or 0, t[2] or 0, t[3] or 0
-    if (y > 0 and g > 0 and y >= g) or (g > 0 and t3 > 0 and g >= t3) or (y > 0 and t3 > 0 and y >= t3) then bad = bad + 1 end
-  end
+  nS = nS + 1
+  local y, g, t3 = t[1] or 0, t[2] or 0, t[3] or 0
+  if (y > 0 and g > 0 and y >= g) or (g > 0 and t3 > 0 and g >= t3) or (y > 0 and t3 > 0 and y >= t3) then bad = bad + 1 end
 end
-ASSERT(nS >= 430 and bad == 0, "Data/Recipes.lua has " .. nS .. " recipes with thresholds, all in order")
+local nB, badB = 0, 0
+for id, b in pairs(NS.recipeDB.bounds) do
+  nB = nB + 1
+  for i = 1, 3 do local l, h = b[2 * i - 1], b[2 * i]; if l > 0 and h > 0 and l >= h then badB = badB + 1 end end
+end
+ASSERT(nS >= 100 and bad == 0 and nB >= 440 and badB == 0, "Data/SkillColors.lua: " .. nS .. " crafts with proven edges, " .. nB .. " with ranges, all consistent")
+-- the old reading (lowest skill seen = the edge) is gone: Spiced Wolf Meat, only ever seen gray at 300, is not "gray from 300"
+local wolf = NS.SkillColors(2539)
+ASSERT(wolf and wolf.gray < 100 and wolf.green < wolf.gray, "a craft seen only at 300 keeps its usual shape: gray " .. (wolf and wolf.gray or -1))
 -- thresholds: data, partial, estimate, scanned corrections, unknown
 local c = NS.SkillColors(9001)
 ASSERT(c.yellow == 90 and c.green == 100 and c.gray == 110 and c.quality == "data" and c.learn == 50, "all three thresholds from the data")
@@ -5503,10 +5509,37 @@ ASSERT(c.yellow == 85 and c.corrected, "a yellow scan below yellow pulls it down
 c = NS.SkillColors(9911, { diff = 2, diffSkill = 100 })
 ASSERT(c.green == 100 and c.corrected, "a green scan below green pulls it down")
 c = NS.SkillColors(9999, { diff = 1, diffSkill = 100 })
-ASSERT(c and c.yellow == 95 and c.green == 110 and c.gray == 125 and c.quality == "estimate", "one scanned point alone builds thresholds 15 apart")
+ASSERT(c and c.yellow <= 100 and c.green > 100 and c.green - c.yellow == 15 and c.gray - c.green == 15 and c.quality == "partial", "one scanned point alone: thresholds 15 apart around it")
 ASSERT(NS.SkillColors(9999) == nil and NS.SkillColors(9999, {}) == nil, "nothing known: no colours")
 c = NS.SkillColors(9001, { diff = 1, diffSkill = 100 })
 ASSERT(c.yellow == 90 and c.green == 101 and c.gray == 110, "data that already agrees with the scan is kept (green moved above the scan point only)")
+
+-- 0.25.2: ranges from player sightings, the account's own colour memory
+NS.recipeDB.all[9913] = { 999, 201, 1, 1, 60, "Seen at 300 only", { 1, 1 } }
+NS.recipeDB.bounds[9913] = { 0, 300, 0, 300, 0, 300 }
+c = NS.SkillColors(9913)
+ASSERT(c.yellow == 90 and c.green == 105 and c.gray == 120 and c.quality == "partial", "an upper bound far away (only seen at 300) leaves the usual shape: " .. c.yellow .. "/" .. c.green .. "/" .. c.gray)
+NS.recipeDB.all[9914] = { 999, 201, 1, 1, 60, "Green range", { 1, 1 } }
+NS.recipeDB.bounds[9914] = { 0, 0, 80, 95, 0, 0 }
+c = NS.SkillColors(9914)
+ASSERT(c.green == 95 and c.yellow == 80 and c.gray == 110, "a green range 81..95 moves the whole shape down to fit it: " .. c.yellow .. "/" .. c.green .. "/" .. c.gray)
+NS.db.colorSeen = {}
+ASSERT(NS.NoteColor(9911, 1, 84) and NS.NoteColor(9911, 2, 99), "sightings narrow the ranges")
+ASSERT(not NS.NoteColor(9911, 2, 99), "the same sighting again narrows nothing and says so")
+c = NS.SkillColors(9911)
+ASSERT(c.yellow <= 84 and c.green > 84 and c.green <= 99 and c.corrected, "own sightings: yellow at or below 84, green in 85..99: " .. c.yellow .. "/" .. c.green)
+NS.NoteColor(9911, 1, 98)
+c = NS.SkillColors(9911)
+ASSERT(c.green == 99, "yellow at 98 and green at 99: the green edge is exact")
+NS.NoteColor(9001, 2, 95)
+c = NS.SkillColors(9001)
+ASSERT(c.green <= 95 and c.yellow <= 95 and c.corrected, "where the bundled data (green 100) disagrees with what we saw (green at 95), ours wins: " .. c.green)
+ASSERT(not NS.NoteColor(9001, 7, 95) and not NS.NoteColor(9001, 2, nil) and not NS.NoteColor("x", 1, 5), "bad sightings are ignored")
+NS.db.colorSeen = { [9911] = "broken", [9912] = { "a" } }
+ASSERT(NS.SkillColors(9911) and NS.SkillColors(9912), "damaged colour memory is ignored")
+NS.db.colorSeen = {}
+c = NS.SkillColors(9911, { diff = 2, diffSkill = 90, learned = false })
+ASSERT(c.green == 105, "the colour of an unlearned recipe is not trusted")
 
 -- chance
 local col = { yellow = 90, green = 100, gray = 110 }
@@ -5870,6 +5903,7 @@ ASSERT(stored[103].diff == 0 and stored[102].diff == nil, "a recipe without a co
 PROFSKILL = nil
 local c = NS.SkillColors(101, { diff = 2, diffSkill = 77, learnSkill = 60 })
 ASSERT(c and c.green <= 77, "a scanned green at 77 is honoured by the thresholds")
+ASSERT(stored[101].learned == false or (type(NS.db.colorSeen[101]) == "table" and NS.db.colorSeen[101][4] == 77), "the scan adds the colour to the account's colour memory")
 
 ''')
 print("\n".join(L26.eval("PRINTS").values()))
