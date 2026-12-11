@@ -592,7 +592,7 @@ local function drawLane(i, ln)
       if n <= 4 then
         outline(ui.btn, ui.out, n, px(st.from), px(st.to), st.chosen and BLUE_RGB or GOLD_RGB)
       end
-      if selStep == idx then
+      if selStep == st.group then
         pin(ui.sel, ui.btn, px(st.from) - 1, -(BAR_TOP - 4), px(st.to) - px(st.from) + 2, BAR_H + 8)
         ui.sel:Show()
       end
@@ -712,7 +712,7 @@ end
 
 local function drawSteps()
   local plan = S.plan
-  local steps = plan and plan.steps or {}
+  local steps = plan and L.Merged(plan) or {}
   stepOff = math.max(0, math.min(stepOff, math.max(0, #steps - STEP_ROWS)))
   for i = 1, STEP_ROWS do
     local b = stepUI[i]
@@ -756,6 +756,7 @@ function R.Update(state)
   H = H or ns.LevelUIH
   if not route then R.Build(H.panel()) end
   route:Show()
+  if S.plan then L.Merged(S.plan) end -- numbers the steps the bars refer to
   local pick = S.pick
   -- lanes in view
   visible = {}

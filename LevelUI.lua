@@ -637,7 +637,7 @@ local function openLegList(st)
 end
 
 local function stepAt(c, x)
-  for _, st in ipairs(state and state.plan and state.plan.steps or {}) do
+  for _, st in ipairs(state and state.plan and L.Merged(state.plan) or {}) do
     if st.c == c and x >= st.from and x < st.to then return st end
   end
 end
@@ -789,17 +789,18 @@ local function updatePlan()
   local text = table.concat(bits, "   ")
   if not plan.reached then text = text .. ("\n|cffff9933Stops at %d: no craft left that gives skill-ups.|r"):format(plan.to) end
   pl.sum:SetText(text)
-  local shown = #plan.steps > STEP_LINES and STEP_LINES - 1 or #plan.steps
+  local steps = L.Merged(plan)
+  local shown = #steps > STEP_LINES and STEP_LINES - 1 or #steps
   for i = 1, STEP_LINES do
     local b = pl.lines[i]
-    local st = plan.steps[i]
+    local st = steps[i]
     if i <= shown and st then
       b.step = st
       b.text:SetText(stepLine(st))
       b:Show()
-    elseif i == shown + 1 and #plan.steps > shown then
+    elseif i == shown + 1 and #steps > shown then
       b.more = true
-      b.text:SetText(("%s+%d more steps|r"):format(LINK, #plan.steps - shown))
+      b.text:SetText(("%s+%d more steps|r"):format(LINK, #steps - shown))
       b:Show()
     end
   end
@@ -979,11 +980,30 @@ local function build()
     b:SetSize(w, 22)
     b:SetPoint("TOPLEFT", panel, "TOPLEFT", x, TOP + 2)
     b:SetText(text)
-    ns.OnClick(b, fn, nil, "route toggle " .. key)
+    ns.OnClick(b, function(...)
+      if b.shown then return false end -- the view that is already shown: nothing to do (its tooltip says so)
+      return fn(...)
+    end, nil, "route toggle " .. key)
     ns.OnHover(b, function(tt)
       tt:AddLine(b.title or text, 1, 1, 1)
       if b.reason then tt:AddLine(b.reason, 1, 0.5, 0.25, true) else tt:AddLine(b.tip or "", 0.8, 0.8, 0.8, true) end
     end, "ANCHOR_BOTTOM")
+    -- the look of the shown view: a gold frame and a light fill (the button stays enabled, never greyed)
+    b.sel = {}
+    for k = 1, 4 do
+      local t = b:CreateTexture(nil, "OVERLAY")
+      t:SetColorTexture(1, 0.82, 0, 1)
+      t:Hide()
+      b.sel[k] = t
+    end
+    b.sel[1]:SetPoint("TOPLEFT", b, "TOPLEFT", 0, 0); b.sel[1]:SetPoint("TOPRIGHT", b, "TOPRIGHT", 0, 0); b.sel[1]:SetHeight(2)
+    b.sel[2]:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", 0, 0); b.sel[2]:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", 0, 0); b.sel[2]:SetHeight(2)
+    b.sel[3]:SetPoint("TOPLEFT", b, "TOPLEFT", 0, 0); b.sel[3]:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", 0, 0); b.sel[3]:SetWidth(2)
+    b.sel[4]:SetPoint("TOPRIGHT", b, "TOPRIGHT", 0, 0); b.sel[4]:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", 0, 0); b.sel[4]:SetWidth(2)
+    b.selFill = b:CreateTexture(nil, "ARTWORK")
+    b.selFill:SetAllPoints()
+    b.selFill:SetColorTexture(1, 0.82, 0, 0.28)
+    b.selFill:Hide()
     panel.tg[key] = b
     return b
   end
@@ -1146,7 +1166,8 @@ function ns.LevelHide()
   if ns.LevelRoute then ns.LevelRoute.Hide() end
 end
 
--- The three toggles at the top: the active one is disabled (it says so), My route says why while there is no pick.
+-- The three toggles at the top: the shown view looks selected (gold frame, clicking it does nothing and its tooltip says so);
+-- My route is greyed, with its reason, while there is no pick.
 local function updateToggles()
   local tg = panel.tg
   local on = state.pick ~= nil and not state.gather and state.plan ~= nil
@@ -1154,12 +1175,21 @@ local function updateToggles()
   if not on then return end
   local mine = state.view == "mine"
   local picks = L.HasPicks(state.pick)
+  local function mark(b, selected)
+    b.shown = selected or nil
+    for _, t in ipairs(b.sel) do t:SetShown(selected) end
+    b.selFill:SetShown(selected)
+    if selected then b:LockHighlight() else b:UnlockHighlight() end
+  end
   tg.suggested.title, tg.mine.title, tg.list.title = "Suggested route", "My route", "List"
-  tg.suggested:SetEnabled(mine)
+  mark(tg.suggested, not mine)
+  mark(tg.mine, mine)
+  tg.suggested:SetEnabled(true)
   tg.suggested.reason = (not mine) and "This is the route shown." or nil
-  tg.mine:SetEnabled(picks and not mine)
+  tg.mine:SetEnabled(picks)
   tg.mine.reason = mine and "This is the route shown."
     or (not picks and "No picks yet. Click a bar on the map to use that recipe from a skill: your picks make your route." or nil)
+  mark(tg.list, false)
   local list = not routeShown
   tg.list:SetText(list and "Route map" or "List")
   tg.list.title = list and "Route map" or "List"

@@ -7851,7 +7851,14 @@ ASSERT(not frame.cmp:GetText() or frame.cmp:GetText() == "", "no comparison line
 ASSERT(not frame.back:IsShown(), "no Back to suggested without picks")
 -- the toggles: My route is disabled until there is a pick
 local tg = panel.tg
-ASSERT(tg.suggested:IsShown() and not tg.suggested:IsEnabled() and tg.mine:IsShown() and not tg.mine:IsEnabled() and tg.list:IsEnabled(), "Suggested is the route shown, My route has nothing yet")
+ASSERT(tg.suggested:IsShown() and tg.suggested:IsEnabled() and tg.suggested.shown and tg.suggested.selFill:IsShown() and tg.suggested._locked, "Suggested is the route shown: it looks selected, not greyed")
+ASSERT(tg.mine:IsShown() and not tg.mine:IsEnabled() and not tg.mine.shown and not tg.mine.selFill:IsShown() and tg.list:IsEnabled(), "My route has nothing yet: greyed, not selected")
+TIPLINES = {}
+tg.suggested._scripts.OnEnter(tg.suggested)
+ASSERT(plain(table.concat(TIPLINES, "\n")):find("This is the route shown.", 1, true), "the selected toggle says so in its tooltip")
+tg.suggested._scripts.OnLeave(tg.suggested)
+tg.suggested:Click(); RunTimers()
+ASSERT(NS.db.settings.levelRoute == nil and tg.suggested.shown, "clicking the selected toggle does nothing")
 TIPLINES = {}
 tg.mine._scripts.OnEnter(tg.mine)
 ASSERT(plain(table.concat(TIPLINES, "\n")):find("No picks yet", 1, true), "its tooltip says why: " .. table.concat(TIPLINES, " "))
@@ -7887,7 +7894,7 @@ ASSERT(st.view == "mine" and seq(st.plan):find("9005:100%-102 9001:102%-106 ", 1
 ASSERT(plain(frame.title:GetText()) == "My route 100 to 125", "title: " .. plain(frame.title:GetText()))
 ASSERT(plain(frame.cmp:GetText()):find("^vs suggested:"), "the comparison line shows in My route: " .. tostring(frame.cmp:GetText()))
 ASSERT(frame.back:IsShown(), "Back to suggested shows")
-ASSERT(tg.mine:IsShown() and not tg.mine:IsEnabled() and tg.suggested:IsEnabled(), "My route is the active toggle")
+ASSERT(tg.mine:IsShown() and tg.mine:IsEnabled() and tg.mine.shown and tg.mine._locked and not tg.suggested.shown and not tg.suggested._locked and tg.suggested:IsEnabled(), "My route is the selected toggle, Suggested is not")
 alpha = R.Lane(9001)
 ASSERT(alpha.data.pick and R.Lane(9005).data.sug and not alpha.data.sug, "the lane knows it is a pick, and which lanes are the suggestion")
 -- the toggle back to Suggested keeps the pick
@@ -7896,6 +7903,44 @@ ASSERT(NS.db.settings.levelRoute == nil and #LV.Legs(pick) == 1 and plain(frame.
 ASSERT(tg.mine:IsEnabled(), "and My route is available now")
 tg.mine:Click(); RunTimers()
 ASSERT(NS.db.settings.levelRoute == "mine" and plain(frame.title:GetText()):find("^My route"), "My route again")
+
+-- ---- adjacent steps of one recipe are one step in the lists; the bars keep an outline per leg
+LV.ClearLegs(pick); NS.db.settings.levelRoute = nil; NS.LevelPathChanged(); RunTimers()
+setSkill(103)
+R.Lane(9005).btn:Click("LeftButton"); RunTimers()
+st = LV.Compute()
+ASSERT(seq(st.plan) == "9005:100-103 9005:103-118 9006:118-125", "the route has a raw step per leg: " .. seq(st.plan))
+local merged = LV.Merged(st.plan)
+ASSERT(#merged == 2 and merged[1].recipeID == 9005 and merged[1].from == 100 and merged[1].to == 118 and merged[1].chosen and merged[2].recipeID == 9006, "merged: one Echo Cap step 100-118, marked as a pick")
+ASSERT(merged[1].crafts == st.plan.steps[1].crafts + st.plan.steps[2].crafts and merged[1].cost == st.plan.steps[1].cost + st.plan.steps[2].cost, "its crafts and cost add up")
+ASSERT(#R.Steps() == 2 and plain(R.Steps()[1].range:GetText()) == "100-118" and plain(R.Steps()[1].sub:GetText()):find("your pick", 1, true), "the step list shows one step 100-118, your pick")
+-- the bar keeps its two outlines (gold for the suggested part, blue for the pick)
+local nOut = 0
+for k = 1, 4 do if R.Lane(9005).out[k][1]:IsShown() then nOut = nOut + 1 end end
+ASSERT(nOut == 2, "the bar still outlines each leg: " .. nOut)
+-- a step click marks every part of it on the bar
+R.Steps()[1]:Click(); RunTimers()
+ASSERT(R.Selected() == 1 and R.Lane(9005).sel:IsShown(), "the merged step marks its bar")
+R.Steps()[1]:Click(); RunTimers()
+-- Print to chat: one line for the recipe
+PRINTS = {}
+LV.PrintPlan(st.plan, "Testing", nil)
+local chatM = plain(table.concat(PRINTS, "\n"))
+local _, nEcho = chatM:gsub("Echo Cap", "")
+ASSERT(nEcho == 1 and chatM:find("100-118: ~", 1, true), "Print to chat: one Echo Cap step: " .. chatM)
+-- the leg's shopping list holds the whole merged step
+setSkill(110)
+LASTLEG = nil
+local oldShow2 = NS.ShowPlanList
+NS.ShowPlanList = function(row, owner) LASTLEG = row end
+MENU = nil
+R.Lane(9005).btn:Click("RightButton")
+MenuEntry("Shopping list for this leg").cb()
+NS.ShowPlanList = oldShow2
+ASSERT(LASTLEG and LASTLEG.planTitle:find("100-118", 1, true) and LASTLEG.cost.parts[1].count == merged[1].c.row.cost.parts[1].count * merged[1].crafts, "the leg's shopping list covers 100-118: " .. tostring(LASTLEG and LASTLEG.planTitle))
+-- the plan totals still count the raw steps
+ASSERT(st.plan.crafts == merged[1].crafts + merged[2].crafts, "totals are unchanged")
+LV.ClearLegs(pick); NS.db.settings.levelRoute = nil; NS.LevelPathChanged(); RunTimers()
 
 -- ---- shift-click: to the next cap (the target here)
 LV.ClearLegs(pick); NS.LevelPathChanged(); RunTimers()

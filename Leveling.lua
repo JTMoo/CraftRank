@@ -844,6 +844,35 @@ function L.Plan(list, from, target, learnedOnly, ctx, grid)
   return plan
 end
 
+-- The steps as the lists show them (route steps, Print to chat, a leg's shopping list): adjacent steps of one recipe become one,
+-- "your pick" when any part is a pick. The raw `plan.steps` stay as they are (the map draws an outline per leg); every raw craft step
+-- gets `group`, the number of its merged step. Training steps are kept. Cached on the plan.
+function L.Merged(plan)
+  if plan.merged then return plan.merged end
+  local out = {}
+  for _, st in ipairs(plan.steps) do
+    local last = out[#out]
+    if not st.train and last and not last.train and last.recipeID == st.recipeID and last.to == st.from and last.over == st.over then
+      last.to = st.to
+      last.crafts, last.gold, last.cost = last.crafts + st.crafts, last.gold + st.gold, last.cost + st.cost
+      last.tries = last.tries + st.tries
+      last.chosen = (last.chosen or st.chosen) and true or nil
+      last.pricey = (last.pricey or st.pricey) and true or nil
+      last.parts[#last.parts + 1] = st
+      st.group = #out
+    elseif st.train then
+      out[#out + 1] = st
+    else
+      local m = { recipeID = st.recipeID, c = st.c, from = st.from, to = st.to, tries = st.tries, over = st.over, chosen = st.chosen, pricey = st.pricey,
+                  crafts = st.crafts, gold = st.gold, cost = st.cost, parts = { st }, merged = true }
+      out[#out + 1] = m
+      st.group = #out
+    end
+  end
+  plan.merged = out
+  return out
+end
+
 -- ---- Stages and tags
 
 -- The skill points where a new stage may start: the caps, where a recipe becomes usable, turns yellow, or ends. Stages shorter than
@@ -1104,7 +1133,7 @@ function L.PrintPlan(plan, title, list)
     buy and (", buy " .. ns.Money(buy)) or "",
     plan.reached and "" or (", stops at %d"):format(plan.to)))
   local crafts = {}
-  for _, st in ipairs(plan.steps) do if not st.train then crafts[#crafts + 1] = st end end
+  for _, st in ipairs(L.Merged(plan)) do if not st.train then crafts[#crafts + 1] = st end end
   local lines = {}
   for i, st in ipairs(crafts) do
     if i > 8 then break end
