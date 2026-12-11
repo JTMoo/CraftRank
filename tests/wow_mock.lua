@@ -193,6 +193,8 @@ widgetMethods.GetLeft = function(f) local r = rectOf(f); return r and r[1] end
 widgetMethods.GetBottom = function(f) local r = rectOf(f); return r and r[2] end
 widgetMethods.GetRight = function(f) local r = rectOf(f); return r and r[1] + r[3] end
 widgetMethods.GetTop = function(f) local r = rectOf(f); return r and r[2] + r[4] end
+widgetMethods.GetEffectiveScale = function() return 1 end
+widgetMethods.IsMouseOver = function() return false end
 widgetMethods.GetNumPoints = function(f) return #f._points end
 widgetMethods.GetPoint = function(f, i)
   local p = f._points[i or #f._points]

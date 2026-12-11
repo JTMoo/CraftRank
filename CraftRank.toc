@@ -37,6 +37,7 @@ AuctionHouse.lua
 AHTab.lua
 ShopUI.lua
 LevelUI.lua
+LevelRoute.lua
 Cooldowns.lua
 CooldownUI.lua
 Tooltip.lua

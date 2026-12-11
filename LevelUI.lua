@@ -1,8 +1,9 @@
 local _, ns = ...
 
--- The Leveling tab: crafts that still raise a profession skill, fewest crafts per skill point first (orange, yellow, green; the best net per craft inside each), and a plan to a target
--- skill. The arithmetic is in Leveling.lua. Everything here follows the same interaction rules as the other tabs
--- (Interact.lua): hover highlight, tooltip, a click that shows something.
+-- The Leveling tab: the panel, the List view (crafts that still raise a profession skill, fewest crafts per skill point first, and a plan to
+-- a target skill) and the herbs and ores view. The route map (the default view) is LevelRoute.lua. The arithmetic is in Leveling.lua.
+-- Everything here follows the same interaction rules as the other tabs (Interact.lua): hover highlight, tooltip, a click that shows
+-- something.
 
 local L = ns.Leveling
 local ROWS, ROW_H = 10, 20
@@ -61,6 +62,9 @@ local GSORT = {
 }
 
 local panel, rowFrames, headerBtns = nil, {}, {}
+local listParts = {} -- everything of the List view (hidden while the route map shows)
+local function listPart(o) listParts[#listParts + 1] = o; return o end
+local routeShown = false
 local state -- the last L.Compute result
 local function sorters() return state and state.gather and GSORT or SORT end
 local view = {} -- state.rows in the order shown
@@ -77,7 +81,7 @@ local function title()
   local p = state and state.pick
   if not p then return "Leveling" end
   if state.plan then
-    return ("%s %d-%d"):format(p.name, state.plan.from, state.plan.to)
+    return ("%s %d-%d"):format(p.name, state.plan.from, state.plan.to) .. (state.view == "mine" and " (my route)" or "")
   end
   return ("%s %d"):format(p.name, p.rank)
 end
@@ -199,6 +203,38 @@ local function gatherMenu(row)
   return ns.Gathering.Go(d.e)
 end
 
+-- Where an unlearned recipe comes from: pin the trainer, quest giver or named drop, the Wowhead link where the data has no source at all.
+local function sourceMenu(root, c, itemID, learned)
+  if learned or not c.acq then return end
+  local best = c.acq.best
+  if best and best.kind == "trainer" and best.npcs then
+    local w = ns.Training.Where(best.npcs)[1]
+    local b = root:CreateButton("Pin trainer" .. (w and (": " .. (w.name or "?")) or ""), function() if w then ns.VendorDB.Pin(w, "Trainer") end end)
+    if not w then b:SetEnabled(false); b:SetTooltip(function(tt) tt:AddLine("No place known for this trainer.", 1, 0.5, 0.25, true) end) end
+  end
+  if c.quest then
+    local w = ns.Training.Where(c.quest.npcs)[1]
+    local b = root:CreateButton("Pin quest giver" .. (w and (": " .. (w.name or "?")) or ""), function() ns.Training.PinQuest(c.quest) end)
+    if not w then b:SetEnabled(false); b:SetTooltip(function(tt) tt:AddLine("No place known for this quest giver.", 1, 0.5, 0.25, true) end) end
+  end
+  local drop = c.acq.drop
+  if drop and drop.class == "named" then
+    local src = ns.Drops.PinSource(drop)
+    local b = root:CreateButton("Pin drop" .. (src and (": " .. (src.name or "?")) or ""), function() ns.Drops.Pin(drop, "Drop: " .. ns.ItemName(itemID)) end)
+    if not src then
+      b:SetEnabled(false)
+      local first = drop.sources[1]
+      b:SetTooltip(function(tt)
+        tt:AddLine(first and first.dungeon and ("The entrance of %s is not known."):format(first.dungeon) or "No place known for this drop.", 1, 0.5, 0.25, true)
+      end)
+    end
+  end
+  local item = c.acq.itemID
+  if item and not (best or c.quest or c.acq.trainer or (drop and drop.class == "named")) then -- nothing in the data: the item's page
+    root:CreateButton("Wowhead link", function() ns.ShowURL("Wowhead Classic", ns.WowheadURL(item)) end)
+  end
+end
+
 local function rowMenu(row)
   local d = row.data
   if not d then return false end
@@ -223,36 +259,7 @@ local function rowMenu(row)
         root:CreateButton("Never use " .. name, function() L.Exclude(pick, d.recipeID, true); ns.LevelPathChanged() end)
       end
     end
-    if not d.learned and d.c.acq then
-      local c = d.c
-      local best = c.acq.best
-      if best and best.kind == "trainer" and best.npcs then
-        local w = ns.Training.Where(best.npcs)[1]
-        local b = root:CreateButton("Pin trainer" .. (w and (": " .. (w.name or "?")) or ""), function() if w then ns.VendorDB.Pin(w, "Trainer") end end)
-        if not w then b:SetEnabled(false); b:SetTooltip(function(tt) tt:AddLine("No place known for this trainer.", 1, 0.5, 0.25, true) end) end
-      end
-      if c.quest then
-        local w = ns.Training.Where(c.quest.npcs)[1]
-        local b = root:CreateButton("Pin quest giver" .. (w and (": " .. (w.name or "?")) or ""), function() ns.Training.PinQuest(c.quest) end)
-        if not w then b:SetEnabled(false); b:SetTooltip(function(tt) tt:AddLine("No place known for this quest giver.", 1, 0.5, 0.25, true) end) end
-      end
-      local drop = c.acq.drop
-      if drop and drop.class == "named" then
-        local src = ns.Drops.PinSource(drop)
-        local b = root:CreateButton("Pin drop" .. (src and (": " .. (src.name or "?")) or ""), function() ns.Drops.Pin(drop, "Drop: " .. ns.ItemName(d.itemID)) end)
-        if not src then
-          b:SetEnabled(false)
-          local first = drop.sources[1]
-          b:SetTooltip(function(tt)
-            tt:AddLine(first and first.dungeon and ("The entrance of %s is not known."):format(first.dungeon) or "No place known for this drop.", 1, 0.5, 0.25, true)
-          end)
-        end
-      end
-      local item = c.acq.itemID
-      if item and not (best or c.quest or c.acq.trainer or (drop and drop.class == "named")) then -- nothing in the data: the item's page
-        root:CreateButton("Wowhead link", function() ns.ShowURL("Wowhead Classic", ns.WowheadURL(item)) end)
-      end
-    end
+    sourceMenu(root, d.c, d.itemID, d.learned)
     local rl = root:CreateButton("Link the recipe", function()
       local link = recipeLink(d)
       if link then
@@ -569,7 +576,7 @@ local function planTip(tt)
   local plan = state and state.plan
   if not plan then return false end
   tt:AddLine(("Plan: skill %d to %d"):format(plan.from, plan.target), 1, 1, 1)
-  tt:AddLine("Per skill point: the craft that needs the fewest crafts, the best net inside each. An unlearned recipe counts its price.", 0.8, 0.8, 0.8, true)
+  tt:AddLine("The route that costs the least in materials over all skill points. An unlearned recipe counts its price once.", 0.8, 0.8, 0.8, true)
   if plan.over then tt:AddLine("Some steps make more than half of what is listed: the price will drop.", 1, 0.6, 0.3, true) end
 end
 
@@ -616,78 +623,62 @@ local function stepTip(tt, st)
   priceyLines(tt, st.c, st.pricey, false)
   if not st.c.learned then tt:AddLine(("Recipe: %s"):format(recipeText({ c = st.c, learned = false })), 1, 0.6, 0.3, true) end
   tt:AddLine("Click: shopping list for this step", GREEN[1], GREEN[2], GREEN[3])
-  tt:AddLine("Right-click: other recipes for this range", 0.6, 0.6, 0.6)
+  tt:AddLine("Right-click: menu", 0.6, 0.6, 0.6)
 end
 
--- ---- Alternatives of a step: the right-click menu of a plan step
+-- ---- The right-click menu of a bar (the map) or a step: the leg and the recipe
 
-local function reagentWhere(p)
-  if p.source == "Craft" then return "craft it yourself" end
-  if p.source == "Vendor" then
-    local ok, info = pcall(ns.VendorDB.Get, p.itemID)
-    local w = ok and info and ns.VendorDB.Where(info)
-    local name = w and w[1] and w[1].name
-    return name and ("vendor: " .. name) or "vendor"
-  end
-  return "AH"
+-- The shopping list of one step.
+local function openLegList(st)
+  if not (state and state.plan and st and st.c and not st.train) then return false end
+  local row = L.LegRow(state.plan, st, ("Leveling plan: %s %d-%d, %s"):format(state.pick.name, st.from, st.to, ns.RecipeName(st.c.recipe)))
+  if not row then return false end
+  ns.ShowPlanList(row, ns.UI.Frame())
 end
 
-local function altTip(tt, a, st)
-  tt:AddLine(ns.RecipeName(a.c.recipe), 1, 0.82, 0)
-  tt:AddDoubleLine("Crafts", a.partial and ("%d (only to skill %d)"):format(a.crafts, a.covers) or tostring(a.crafts), 1, 1, 1, 1, 1, 1)
-  tt:AddDoubleLine("Materials", ns.Money(a.mats), 1, 1, 1, 1, a.pricey and 0.25 or 1, a.pricey and 0.25 or 1)
-  if a.learn > 0 then tt:AddDoubleLine("Recipe", ns.Money(a.learn), 1, 1, 1, 1, 1, 1) end
-  tt:AddDoubleLine("Net", money(a.net), 1, 1, 1, 1, 1, 1)
-  if not a.c.learned and a.learn == 0 then tt:AddLine("Recipe: already in the plan.", 0.7, 0.7, 0.7, true)
-  elseif not a.c.learned then tt:AddLine(("Recipe: %s"):format(recipeText({ c = a.c, learned = false })), 1, 0.6, 0.3, true) end
-  local shown = 0
-  for _, p in ipairs(a.parts) do
-    shown = shown + 1
-    if shown > 6 then tt:AddLine(("+%d more materials"):format(#a.parts - 6), 0.7, 0.7, 0.7); break end
-    local scarce = false
-    for _, sp in ipairs(a.scarce or {}) do if sp.itemID == p.itemID then scarce = true end end
-    tt:AddDoubleLine(("%s x%s"):format(ns.ItemName(p.itemID) or "?", ns.FormatCount(p.count)), reagentWhere(p) .. (scarce and ", scarce" or ""),
-      0.9, 0.9, 0.9, 1, scarce and 0.6 or 1, scarce and 0.3 or 1)
+local function stepAt(c, x)
+  for _, st in ipairs(state and state.plan and L.Merged(state.plan) or {}) do
+    if st.c == c and x >= st.from and x < st.to then return st end
   end
-  tt:AddLine("Ranks lower: " .. (a.hint or "?"), 0.7, 0.7, 0.7, true)
-  tt:AddLine(("Click: use it for skill %d-%d"):format(st.from, st.to), GREEN[1], GREEN[2], GREEN[3])
+end
+
+local function legAt(c, x)
+  for _, leg in ipairs(state and state.legs or {}) do
+    if leg.recipe == c.recipeID and x >= leg.from and x < leg.to then return leg end
+  end
+end
+
+-- `c` = the candidate (recipe), `x` = the skill point the click was on (nil: none), `owner` = the frame the menu opens at.
+local function legMenu(owner, c, x)
+  local pick = state and state.pick
+  if not (pick and c) then return false end
+  local name = ns.RecipeName(c.recipe)
+  local st = x and stepAt(c, x)
+  local leg = x and legAt(c, x)
+  local excl = state.excluded and state.excluded[c.recipeID]
+  local function build(_, root)
+    root:CreateTitle(st and ("%d-%d: %s"):format(st.from, st.to, name) or name)
+    if leg then
+      root:CreateButton(("Remove this leg (%d-%d)"):format(leg.from, leg.to), function() L.DropLeg(pick, leg.from); ns.LevelPathChanged() end)
+    end
+    if st then
+      root:CreateButton("Shopping list for this leg", function() openLegList(st) end)
+    end
+    if excl then
+      root:CreateButton("Use " .. name .. " again", function() L.Exclude(pick, c.recipeID, false); ns.LevelPathChanged() end)
+    else
+      root:CreateButton("Never use " .. name, function() L.Exclude(pick, c.recipeID, true); ns.LevelPathChanged() end)
+    end
+    sourceMenu(root, c, c.itemID, c.learned)
+  end
+  local ok = MenuUtil and MenuUtil.CreateContextMenu and pcall(MenuUtil.CreateContextMenu, owner, build)
+  return false
 end
 
 local function stepMenu(b)
   local st = b.step
-  local pick = state and state.pick
-  if not (st and st.c and not st.train and not st.e and pick and state.plan) then return false end
-  local alts, blocked = L.Alternatives(state.cands, state.plan, st, { learnedOnly = state.learnedOnly, budget = state.budget, excluded = state.excluded })
-  local curName = ns.RecipeName(st.c.recipe)
-  local function build(_, root)
-    root:CreateTitle(("%d-%d: %s ~%sx, mats %s"):format(st.from, st.to, curName, ns.FormatCount(st.crafts), ns.Money(st.cost or 0)))
-    if #alts == 0 then
-      root:CreateTitle("No other recipe works in this range.")
-    end
-    for _, a in ipairs(alts) do
-      local text = ("%s  ~%sx  %s  (%s)"):format(ns.RecipeName(a.c.recipe), ns.FormatCount(a.crafts), ns.Money(a.total), a.hint or "")
-      local btn = root:CreateButton(text, function()
-        L.SetChoice(pick, st.from, st.to, a.recipeID)
-        ns.LevelPathChanged()
-      end)
-      btn:SetTooltip(function(tt) altTip(tt, a, st) end)
-    end
-    root:CreateDivider()
-    if st.chosen then
-      root:CreateButton("Back to the suggestion here", function() L.ClearChoice(pick, st.from, st.to); ns.LevelPathChanged() end)
-    end
-    root:CreateButton("Never use " .. curName, function() L.Exclude(pick, st.recipeID, true); ns.LevelPathChanged() end)
-    for i, a in ipairs(blocked) do
-      if i > 3 then break end
-      root:CreateButton("Use " .. ns.RecipeName(a.c.recipe) .. " again", function() L.Exclude(pick, a.recipeID, false); ns.LevelPathChanged() end)
-    end
-    if L.HasPath(pick) then
-      root:CreateButton("Reset to suggested path", function() L.Reset(pick); ns.LevelPathChanged() end)
-    end
-  end
-  local ok = MenuUtil and MenuUtil.CreateContextMenu and pcall(MenuUtil.CreateContextMenu, b, build)
-  if ok then return false end
-  return false
+  if not (st and st.c and not st.train and not st.e and state and state.pick and state.plan) then return false end
+  return legMenu(b, st.c, st.from)
 end
 
 local function stepClick(b)
@@ -732,8 +723,8 @@ local function updatePlan()
   for _, b in ipairs(pl.lines) do b.step, b.more = nil, nil; b:Hide() end
   pl.list:SetEnabled(false); pl.print:SetEnabled(false)
   pl.list.reason, pl.print.reason = nil, nil
-  local hasPath = pick and not state.gather and L.HasPath(pick)
-  pl.reset:SetShown(hasPath and true or false) -- only once there is a path of your own to go back from
+  local hasPath = pick and not state.gather and L.HasPicks(pick)
+  pl.reset:SetShown(hasPath and true or false) -- only once there is a leg of your own to go back from
   pl.sum:SetText("")
   if state.gather and pick then
     -- herbs and ores: the route by skill, no shopping list (nothing to buy)
@@ -783,7 +774,7 @@ local function updatePlan()
     pl.print.reason = pl.list.reason
     return
   end
-  pl.title:SetText(("Plan: %s %d to %d"):format(pick.name, plan.from, plan.target))
+  pl.title:SetText((state.view == "mine" and "My route: %s %d to %d" or "Plan: %s %d to %d"):format(pick.name, plan.from, plan.target))
   local nCraft = plan.craftSteps or #plan.steps
   if nCraft == 0 then
     pl.sum:SetText(("No craft gives skill-ups at skill %d."):format(plan.from))
@@ -798,17 +789,18 @@ local function updatePlan()
   local text = table.concat(bits, "   ")
   if not plan.reached then text = text .. ("\n|cffff9933Stops at %d: no craft left that gives skill-ups.|r"):format(plan.to) end
   pl.sum:SetText(text)
-  local shown = #plan.steps > STEP_LINES and STEP_LINES - 1 or #plan.steps
+  local steps = L.Merged(plan)
+  local shown = #steps > STEP_LINES and STEP_LINES - 1 or #steps
   for i = 1, STEP_LINES do
     local b = pl.lines[i]
-    local st = plan.steps[i]
+    local st = steps[i]
     if i <= shown and st then
       b.step = st
       b.text:SetText(stepLine(st))
       b:Show()
-    elseif i == shown + 1 and #plan.steps > shown then
+    elseif i == shown + 1 and #steps > shown then
       b.more = true
-      b.text:SetText(("%s+%d more steps|r"):format(LINK, #plan.steps - shown))
+      b.text:SetText(("%s+%d more steps|r"):format(LINK, #steps - shown))
       b:Show()
     end
   end
@@ -909,6 +901,7 @@ local function header(col, x)
   text:SetText(col.title)
   arrow:Hide()
   b.text, b.arrow = text, arrow
+  listPart(b)
   ns.OnClick(b, function() sortBy(col.key); return "tab" end)
   ns.OnHover(b, function(tt)
     local gather = state and state.gather
@@ -924,10 +917,13 @@ local function build()
   panel = CreateFrame("Frame", "CraftRankLevelPanel", frame)
   panel:SetAllPoints(frame)
   panel:EnableMouseWheel(true)
-  ns.OnScript(panel, "OnMouseWheel", function(_, delta) scrollTo(offset - delta * 3) end)
+  ns.OnScript(panel, "OnMouseWheel", function(_, delta)
+    if routeShown then return end -- the map's own zones scroll its lanes and steps
+    scrollTo(offset - delta * 3)
+  end)
 
   -- Top strip: profession, skill, target; the position in the list sits under the table on the right
-  panel.more = panel:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+  panel.more = listPart(panel:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall"))
   panel.more:SetPoint("TOPRIGHT", -30, ROW_Y - ROWS * ROW_H - 3)
   panel.more:SetJustifyH("RIGHT")
 
@@ -977,11 +973,58 @@ local function build()
   end, "ANCHOR_TOP")
   panel.target = box
 
+  -- Suggested / My route / List: what the tab shows (the same route in the map and in the plan box of the List view)
+  panel.tg = {}
+  local function toggle(key, text, x, w, fn)
+    local b = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+    b:SetSize(w, 22)
+    b:SetPoint("TOPLEFT", panel, "TOPLEFT", x, TOP + 2)
+    b:SetText(text)
+    ns.OnClick(b, function(...)
+      if b.shown then return false end -- the view that is already shown: nothing to do (its tooltip says so)
+      return fn(...)
+    end, nil, "route toggle " .. key)
+    ns.OnHover(b, function(tt)
+      tt:AddLine(b.title or text, 1, 1, 1)
+      if b.reason then tt:AddLine(b.reason, 1, 0.5, 0.25, true) else tt:AddLine(b.tip or "", 0.8, 0.8, 0.8, true) end
+    end, "ANCHOR_BOTTOM")
+    -- the look of the shown view: a gold frame and a light fill (the button stays enabled, never greyed)
+    b.sel = {}
+    for k = 1, 4 do
+      local t = b:CreateTexture(nil, "OVERLAY")
+      t:SetColorTexture(1, 0.82, 0, 1)
+      t:Hide()
+      b.sel[k] = t
+    end
+    b.sel[1]:SetPoint("TOPLEFT", b, "TOPLEFT", 0, 0); b.sel[1]:SetPoint("TOPRIGHT", b, "TOPRIGHT", 0, 0); b.sel[1]:SetHeight(2)
+    b.sel[2]:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", 0, 0); b.sel[2]:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", 0, 0); b.sel[2]:SetHeight(2)
+    b.sel[3]:SetPoint("TOPLEFT", b, "TOPLEFT", 0, 0); b.sel[3]:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", 0, 0); b.sel[3]:SetWidth(2)
+    b.sel[4]:SetPoint("TOPRIGHT", b, "TOPRIGHT", 0, 0); b.sel[4]:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", 0, 0); b.sel[4]:SetWidth(2)
+    b.selFill = b:CreateTexture(nil, "ARTWORK")
+    b.selFill:SetAllPoints()
+    b.selFill:SetColorTexture(1, 0.82, 0, 0.28)
+    b.selFill:Hide()
+    panel.tg[key] = b
+    return b
+  end
+  local function setView(v)
+    ns.db.settings.levelRoute = v
+    ns.LevelPathChanged()
+    return "tab"
+  end
+  toggle("suggested", "Suggested", 510, 84, function() return setView(nil) end).tip = "The cheapest route to your target, worked out over every skill point."
+  toggle("mine", "My route", 598, 80, function() return setView("mine") end).tip = "Your picks, with the suggestion filling the gaps between them."
+  toggle("list", "List", 682, 74, function()
+    if ns.db.settings.levelView == "list" then ns.db.settings.levelView = nil else ns.db.settings.levelView = "list" end
+    ns.LevelPathChanged()
+    return "tab"
+  end)
+
   -- Headers and rows
   local x = 14
   for _, col in ipairs(COLS) do
     if col.key == "rank" then
-      local h = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+      local h = listPart(panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall"))
       h:SetJustifyH("RIGHT")
       h:SetWidth(col.w - 6)
       h:SetPoint("TOPLEFT", panel, "TOPLEFT", x, HEAD_Y)
@@ -994,7 +1037,7 @@ local function build()
   end
   local W = x - 14 + 20 - 8
   for i = 1, ROWS do
-    local row = CreateFrame("Button", nil, panel)
+    local row = listPart(CreateFrame("Button", nil, panel))
     row.craftRankOwned = true
     row:SetSize(W, ROW_H)
     row:SetPoint("TOPLEFT", panel, "TOPLEFT", 10, ROW_Y - (i - 1) * ROW_H)
@@ -1045,7 +1088,7 @@ local function build()
     rowFrames[i] = row
   end
 
-  panel.empty = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+  panel.empty = listPart(panel:CreateFontString(nil, "OVERLAY", "GameFontHighlight"))
   panel.empty:SetPoint("TOPLEFT", 40, ROW_Y - 20)
   panel.empty:SetWidth(W - 60)
   panel.empty:SetJustifyH("LEFT")
@@ -1053,19 +1096,19 @@ local function build()
 
   -- Plan box
   local pl = { lines = {} }
-  local line = panel:CreateTexture(nil, "ARTWORK")
+  local line = listPart(panel:CreateTexture(nil, "ARTWORK"))
   line:SetPoint("TOPLEFT", 14, PLAN_Y + 4)
   line:SetSize(W - 8, 1)
   line:SetColorTexture(0.5, 0.45, 0.25, 0.6)
-  pl.title = panel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+  pl.title = listPart(panel:CreateFontString(nil, "OVERLAY", "GameFontNormal"))
   pl.title:SetPoint("TOPLEFT", 14, PLAN_Y - 4)
-  pl.sum = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  pl.sum = listPart(panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"))
   pl.sum:SetPoint("TOPLEFT", 14, PLAN_Y - 24)
   pl.sum:SetWidth(W - 150)
   pl.sum:SetJustifyH("LEFT")
   pl.sum:SetJustifyV("TOP")
   for i = 1, STEP_LINES do
-    local b = CreateFrame("Button", nil, panel)
+    local b = listPart(CreateFrame("Button", nil, panel))
     b:SetHeight(14)
     b:SetPoint("TOPLEFT", panel, "TOPLEFT", 14, PLAN_Y - 56 - (i - 1) * 14)
     b:SetWidth(W - 150)
@@ -1085,7 +1128,7 @@ local function build()
     pl.lines[i] = b
   end
   local function planButton(text, x, fn, tip)
-    local b = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+    local b = listPart(CreateFrame("Button", nil, panel, "UIPanelButtonTemplate"))
     b:SetSize(120, 22)
     b:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -18, PLAN_Y - x)
     b:SetText(text)
@@ -1100,14 +1143,15 @@ local function build()
     "Every material of the plan in one list, the recipes to learn first.")
   pl.print = planButton("Print to chat", 58, function() return printPlan() end,
     "The plan as a few lines of chat.")
-  pl.reset = planButton("Reset path", 86, function()
+  pl.reset = planButton("Back to suggested", 86, function()
     local pick = state and state.pick
-    if not (pick and L.HasPath(pick)) then return false end
-    L.Reset(pick)
+    if not (pick and L.HasPicks(pick)) then return false end
+    L.ClearLegs(pick)
+    ns.db.settings.levelRoute = nil
     ns.LevelPathChanged()
-  end, "Forget the recipes you chose or excluded: back to the suggested path.")
+  end, "Forget the legs you picked: back to the suggested route.")
   panel.plan = pl
-  local pz = CreateFrame("Frame", nil, panel)
+  local pz = listPart(CreateFrame("Frame", nil, panel))
   pz:EnableMouse(true)
   pz:SetPoint("TOPLEFT", panel, "TOPLEFT", 14, PLAN_Y - 2)
   pz:SetSize(W - 150, 18)
@@ -1119,6 +1163,37 @@ end
 
 function ns.LevelHide()
   if panel then panel:Hide() end
+  if ns.LevelRoute then ns.LevelRoute.Hide() end
+end
+
+-- The three toggles at the top: the shown view looks selected (gold frame, clicking it does nothing and its tooltip says so);
+-- My route is greyed, with its reason, while there is no pick.
+local function updateToggles()
+  local tg = panel.tg
+  local on = state.pick ~= nil and not state.gather and state.plan ~= nil
+  for _, b in pairs(tg) do b:SetShown(on) end
+  if not on then return end
+  local mine = state.view == "mine"
+  local picks = L.HasPicks(state.pick)
+  local function mark(b, selected)
+    b.shown = selected or nil
+    for _, t in ipairs(b.sel) do t:SetShown(selected) end
+    b.selFill:SetShown(selected)
+    if selected then b:LockHighlight() else b:UnlockHighlight() end
+  end
+  tg.suggested.title, tg.mine.title, tg.list.title = "Suggested route", "My route", "List"
+  mark(tg.suggested, not mine)
+  mark(tg.mine, mine)
+  tg.suggested:SetEnabled(true)
+  tg.suggested.reason = (not mine) and "This is the route shown." or nil
+  tg.mine:SetEnabled(picks)
+  tg.mine.reason = mine and "This is the route shown."
+    or (not picks and "No picks yet. Click a bar on the map to use that recipe from a skill: your picks make your route." or nil)
+  mark(tg.list, false)
+  local list = not routeShown
+  tg.list:SetText(list and "Route map" or "List")
+  tg.list.title = list and "Route map" or "List"
+  tg.list.tip = list and "Back to the map: a bar per recipe and the route over it." or "Every craft that gives skill-ups as a table you can sort, with the plan below."
 end
 
 local function refresh(replan)
@@ -1129,6 +1204,8 @@ local function refresh(replan)
   ns.UI.SyncTabs(3)
   state = L.Compute(replan)
   local p = state.pick
+  routeShown = not state.gather and state.plan ~= nil and state.windows ~= nil and #state.windows > 0 and ns.db.settings.levelView ~= "list"
+  if not routeShown then for _, o in ipairs(listParts) do o:Show() end end
   if panel.dropdown then updateProfessionList() end
   if panel.cycle then panel.cycle:SetText(p and p.label or "No profession") end
   -- herbs and ores: other column titles
@@ -1167,6 +1244,13 @@ local function refresh(replan)
   end
   render()
   updatePlan()
+  updateToggles()
+  if routeShown then
+    for _, o in ipairs(listParts) do o:Hide() end
+    ns.LevelRoute.Update(state)
+  elseif ns.LevelRoute then
+    ns.LevelRoute.Hide()
+  end
   ns.UI.SetStatus(statusParts())
 end
 
@@ -1181,3 +1265,12 @@ function ns.LevelPathChanged()
   if ns.HideShoppingList then ns.HideShoppingList() end
   if panel and panel:IsShown() then refresh(true) end
 end
+
+-- What LevelRoute.lua needs from this file (it draws the map; the menus, texts and actions are shared).
+ns.LevelUIH = {
+  state = function() return state end,
+  panel = function() return panel end,
+  money = money, recipeText = recipeText, priceyLines = priceyLines, recipeSourceLines = recipeSourceLines, scarceText = scarceText,
+  legMenu = legMenu, openLegList = openLegList, openPlanList = openPlanList, printPlan = printPlan, trainTip = trainTip,
+  COLOR_CODE = COLOR_CODE, COLOR_NAME = COLOR_NAME, LINK = LINK, RED = RED, ORANGE = ORANGE, GOLD = GOLD, GREEN = GREEN,
+}
