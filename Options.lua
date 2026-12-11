@@ -25,7 +25,7 @@ local OPTIONS = {
   { type = "check", key = "flipContinent", label = "Vendor flips: only vendors on my continent" },
   { type = "check", key = "matsInBags", label = "Only crafts I can make from my bags and bank" },
   { type = "check", key = "levelLearnedOnly", label = "Leveling: learned recipes only" },
-  { type = "check", key = "levelCheapest", label = "Leveling: cheapest gold-wise (off: fewest crafts per skill point)",
+  { type = "check", key = "levelCheapest", label = "Leveling: cheapest gold-wise (on: counts what crafts sell for)",
     apply = function() if ns.LevelResetScroll then ns.LevelResetScroll() end end },
   { type = "number", key = "minSeen", label = "Rarely seen means fewer sightings than", min = 1, max = 999 },
   { type = "number", key = "minListed", label = "Min listed: hide crafts with fewer listed on the AH (0 = off)", min = 0, max = 999999, letters = 6 },

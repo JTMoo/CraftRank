@@ -59,7 +59,7 @@ local SECTIONS = {
     { check = "levelLearnedOnly", label = "Learned recipes only", level = true,
       tip = "Off: recipes you could still learn are in the table and the plan, with their price. On: only what the character knows." },
     { check = "levelCheapest", label = "Cheapest gold-wise", level = true,
-      tip = "Off: the fewest crafts per skill point first, the best net inside each. On: the most gold per skill point (net per craft / chance), even from a craft that rarely raises the skill." },
+      tip = "Off: the route spends the least on materials; the table lists the fewest crafts per skill point first. On: counts what the crafts sell for too (net gold per skill point), even from a craft that rarely raises the skill." },
     { box = "levelBudget", label = "Budget per craft", width = 70, letters = 14, parse = budgetParse, format = budgetText, level = true,
       tip = "The most the materials of one craft may cost, like 5g or 50s. Dearer crafts rank last. auto: over 4x the cheapest craft per skill point, and over 1g. Press Enter to apply." },
   } },

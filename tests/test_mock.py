@@ -2221,11 +2221,11 @@ NS.Prices.ClearCache(); NS.RefreshUI()
 ASSERT(not hint:IsShown(), "with prices the hint is gone")
 ASSERT(not NS.StatusText():find("no market scan yet", 1, true), "and the scan time is shown")
 
--- Leveling: Reset path only once a path of your own exists, and no Budget box on the tab
+-- Leveling: Back to suggested only once a pick of your own exists, and no Budget box on the tab
 NS.db.settings.mode = "level"; NS.RefreshUI(true); RunTimers()
 local reset
-for _, b in ipairs(FindAll(function(f) return f._kind == "Button" and f._text == "Reset path" end, CraftRankLevelPanel)) do reset = b end
-ASSERT(reset and not reset:IsShown(), "Reset path is hidden until you choose a path")
+for _, b in ipairs(FindAll(function(f) return f._kind == "Button" and f._text == "Back to suggested" end, CraftRankLevelPanel)) do reset = b end
+ASSERT(reset and not reset:IsShown(), "Back to suggested is hidden until you pick a leg")
 ASSERT(not FindByText(CraftRankLevelPanel, "Budget") and not FindByText(CraftRankLevelPanel, "Cheapest"), "no Budget or option boxes on the Leveling tab")
 """)
 # a price addon is there but nothing scanned: the counts stay (they are the only word on why rows are missing)
@@ -2253,7 +2253,7 @@ C_SpellBook = { IsSpellKnown = function() return false end }
 Fire("ADDON_LOADED", "CraftRank"); Fire("PLAYER_LOGIN"); RunTimers()
 CRAFTRANK_RAISE = true
 local s = NS.db.settings
-ASSERT(s.includeUnlearned == true and s.unlearnedAll == false and NS.db.settingsVersion == 4, "fresh install: unlearned recipes of your own professions only")
+ASSERT(s.includeUnlearned == true and s.unlearnedAll == false and NS.db.settingsVersion == 5, "fresh install: unlearned recipes of your own professions only")
 Fire("TRADE_SKILL_SHOW"); RunTimers()
 NS.db.tourDone = true
 SlashCmdList.CRAFTRANK(""); RunTimers()
@@ -2378,7 +2378,7 @@ GetProfessionInfo = function(i) local p = PROFS[i]; return p.name, 1, p.rank, p.
 C_SpellBook = { IsSpellKnown = function() return false end }
 Fire("ADDON_LOADED", "CraftRank"); Fire("PLAYER_LOGIN"); RunTimers()
 CRAFTRANK_RAISE = true
-ASSERT(NS.db.settings.includeUnlearned and NS.db.settings.unlearnedAll and NS.db.settingsVersion == 4, "existing profile: choices untouched")
+ASSERT(NS.db.settings.includeUnlearned and NS.db.settings.unlearnedAll and NS.db.settingsVersion == 5, "existing profile: choices untouched")
 local lines = {}
 for _, e in pairs(NS.PooledRecipes()) do lines[e.recipe.profession or "?"] = true end
 ASSERT(lines.Blacksmithing and lines.Tailoring, "existing profile: every profession is still listed")
@@ -2386,6 +2386,18 @@ Fire("TRADE_SKILL_SHOW"); RunTimers()
 SlashCmdList.CRAFTRANK(""); RunTimers()
 ASSERT(NS.Prices.SourceName() ~= nil and not NS.UI.CraftsHeld(), "with a price addon the list is not held back")
 """)
+# a profile saved by 0.23.0: the chosen ranges of a Leveling plan (`choices`) become legs, exclusions stay
+L5h = mockenv.load()
+L5h.execute(r"""
+CraftRankDB = { settingsVersion = 4, tourDone = true, settings = {}, levelPlans = {
+  ["Me-Realm#164"] = { choices = { { from = 50, to = 60, recipe = 2663 }, { from = 60, to = 75, recipe = 2662 } }, excluded = { [2661] = true } },
+  ["Me-Realm#171"] = "junk" } }
+Fire("ADDON_LOADED", "CraftRank"); Fire("PLAYER_LOGIN"); RunTimers()
+local d = NS.db.levelPlans["Me-Realm#164"]
+ASSERT(NS.db.settingsVersion == 5 and d.choices == nil and #d.legs == 2 and d.legs[1].recipe == 2663 and d.legs[2].to == 75 and d.excluded[2661], "a 0.23 plan: choices became legs, exclusions stay")
+ASSERT(NS.db.levelPlans["Me-Realm#171"] == nil, "a damaged saved plan is dropped")
+""")
+print("\n".join(str(x) for x in L5h.eval("PRINTS").values()))
 for _L in (L5b, L5c, L5d, L5e):
     print("\n".join(str(x) for x in _L.eval("PRINTS").values()))
 # an existing user: no automatic tour, one line in chat
@@ -3420,7 +3432,7 @@ for label, pre, want in (
 ):
     L = mockenv.load()
     L.execute(pre + '\nFire("ADDON_LOADED", "CraftRank")')
-    L.execute('local s = NS.db.settings; ASSERT((s.includeUnlearned == %s) and (s.unlearnedAll == %s) and NS.db.settingsVersion == 4, "defaults and migration: %s")' % (
+    L.execute('local s = NS.db.settings; ASSERT((s.includeUnlearned == %s) and (s.unlearnedAll == %s) and NS.db.settingsVersion == 5, "defaults and migration: %s")' % (
         str(want[0]).lower(), str(want[1]).lower(), label))
     # a second load never migrates again
     L.execute('NS.db.settings.includeUnlearned = false; NS.db.settings.unlearnedAll = false; Fire("ADDON_LOADED", "CraftRank")')
@@ -3784,7 +3796,7 @@ for label, pre, mode, key, desc in (
 ):
     L = mockenv.load()
     L.execute(pre + '\nFire("ADDON_LOADED", "CraftRank")')
-    L.execute('local s = NS.db.settings; ASSERT(s.mode == "%s" and s.flipSortKey == "%s" and (s.flipSortDesc ~= false) == %s and NS.db.settingsVersion == 4, "migration: %s: " .. tostring(s.mode) .. " " .. tostring(s.flipSortKey))' % (
+    L.execute('local s = NS.db.settings; ASSERT(s.mode == "%s" and s.flipSortKey == "%s" and (s.flipSortDesc ~= false) == %s and NS.db.settingsVersion == 5, "migration: %s: " .. tostring(s.mode) .. " " .. tostring(s.flipSortKey))' % (
         mode, key, str(desc).lower(), label))
     L.execute('local s = NS.db.settings; ASSERT(s.flipFaction == nil and s.flipContinent == false and s.flipMinProfit == 0 and s.flipMinListed == 0, "migration: flip filter defaults")')
 # a saved flips tab opens on it
@@ -5518,50 +5530,51 @@ ASSERT(st.stats.nodata == 0 and st.rows[3].color == "green" and st.rows[1].color
 ASSERT(order(LV.Rows(st.cands, 100, true)) == "9002,9001,9005", "learned recipes only: Foxtrot and Delta drop out")
 ASSERT(order(LV.Rows(st.cands, 55, false)) == "9001,9005,9003,9002", "at skill 55 the unlearned crafts that need 60 and 70 are not usable yet, learned ones are")
 
--- plan
+-- plan: the cheapest route over all skill points (dynamic programming), not one point at a time
 local plan = st.plan
 ASSERT(plan.from == 100 and plan.to == 125 and plan.reached and not plan.over, "plan reaches the target")
 local steps = {}
 for _, s in ipairs(plan.steps) do steps[#steps + 1] = s.recipeID .. ":" .. s.from .. "-" .. s.to end
-ASSERT(table.concat(steps, " ") == "9002:100-106 9006:106-125", "steps merge consecutive points of one recipe: " .. table.concat(steps, " "))
+ASSERT(table.concat(steps, " ") == "9005:100-118 9006:118-125", "steps merge consecutive points of one recipe: " .. table.concat(steps, " "))
 ASSERT(plan.learnCost == 5000 and #plan.learnRows == 1 and plan.learnNames[1].name == "Foxtrot Robe" and plan.learnNames[1].cost == 5000, "one recipe to learn, with its cost")
 local crafts, gold = 0, 0
 for _, s in ipairs(plan.steps) do crafts = crafts + s.crafts; gold = gold + s.gold end
 ASSERT(plan.crafts == crafts and plan.gold == gold and plan.net == gold - 5000, "plan totals add up")
-ASSERT(plan.steps[1].crafts == 6 and plan.steps[2].tries > 19 and plan.crafts == 37, "orange takes one craft per point, a yellow or green one more: " .. plan.crafts)
-ASSERT(LV.StepText(plan.steps[1]):match("^100%-106: ~6x Bravo Belt, %+") ~= nil, "step text: skill range, crafts, recipe, gold: " .. LV.StepText(plan.steps[1]))
+ASSERT(plan.total == plan.cost + 5000, "total = materials and recipes")
+ASSERT(plan.steps[1].crafts == 37 and plan.crafts == 54, "Echo Cap is yellow from 95 (about 1.2 crafts per point) and still cheaper than the orange Bravo Belt: " .. plan.crafts)
+ASSERT(LV.StepText(plan.steps[1]):match("^100%-118: ~37x Echo Cap, %+") ~= nil, "step text: skill range, crafts, recipe, gold: " .. LV.StepText(plan.steps[1]))
 
--- plan rules on hand-made candidates
-local function cand(id, listed, per, colors, learned, cost)
-  return { recipeID = id, row = { itemID = id, recipe = { name = "R" .. id }, cost = { parts = { { itemID = 1, count = 2, unit = 10, source = "AH" } }, total = 20 }, net = per + 20, yield = 1, profit = per },
-           recipe = { name = "R" .. id }, itemID = id, colors = colors, learned = learned, perCraft = per, listed = listed, yield = 1,
+-- plan rules on hand-made candidates (every craft costs 20 in materials unless said otherwise)
+local function cand(id, listed, per, colors, learned, cost, mat)
+  mat = mat or 20
+  return { recipeID = id, row = { itemID = id, recipe = { name = "R" .. id }, cost = { parts = { { itemID = 1, count = 2, unit = 10, source = "AH" } }, total = mat }, costTotal = mat, net = per + mat, yield = 1, profit = per },
+           recipe = { name = "R" .. id }, itemID = id, colors = colors, learned = learned, perCraft = per, listed = listed, yield = 1, matCost = mat,
            learnCost = cost, acq = cost and { best = { kind = "trainer" }, cost = cost } or nil }
 end
 local flat = { yellow = 200, green = 210, gray = 220, learn = 1 } -- orange up to 200: chance 1
 NS.db.settings.minListed = 100
 local list = { cand(1, 40, 100, flat, true), cand(2, 120, 10, flat, true), cand(3, nil, 50, flat, true) }
 local rows = LV.Rows(list, 100, false)
-ASSERT(order(rows) == "2,3,1", "volume groups: listed >= Min listed first, unknown next, thin last (even when they earn more)")
+ASSERT(order(rows) == "2,3,1", "volume groups still order the table: listed >= Min listed first, unknown next, thin last (even when they earn more)")
 local pl = LV.Plan(list, 100, 110, true)
-ASSERT(#pl.steps == 1 and pl.steps[1].recipeID == 2 and pl.steps[1].crafts == 10, "the best group wins every point")
--- cap: at most half of what is listed (60 of 120): 70 points need the second recipe for the rest
+ASSERT(pl.reached and pl.crafts == 10 and not pl.over, "equal materials: any of them, no cap reached")
+-- cap: at most half of what is listed (20 of 40, 60 of 120), the third has no listing data and no cap
 pl = LV.Plan(list, 100, 170, true)
-steps = {}
-for _, s in ipairs(pl.steps) do steps[#steps + 1] = s.recipeID .. ":" .. s.crafts .. (s.over and "!" or "") end
-ASSERT(table.concat(steps, " ") == "2:60 3:10", "a recipe is capped at half of its Listed (60 of 120), the next best takes over: " .. table.concat(steps, " "))
-ASSERT(not pl.over and pl.reached, "not over while another craft is left")
+local use = {}
+for _, s in ipairs(pl.steps) do use[s.recipeID] = (use[s.recipeID] or 0) + s.crafts end
+ASSERT((use[1] or 0) <= 20 and (use[2] or 0) <= 60 and pl.reached and not pl.over, "no recipe is planned for more than half of its Listed while another is left: " .. tostring(use[1]) .. " " .. tostring(use[2]) .. " " .. tostring(use[3]))
 pl = LV.Plan({ cand(1, 40, 100, flat, true) }, 100, 130, true)
 ASSERT(pl.over and #pl.steps == 2 and not pl.steps[1].over and pl.steps[1].crafts == 20 and pl.steps[2].over and pl.steps[2].crafts == 10 and pl.reached, "nothing else left: 20 crafts within the cap, then the step beyond it is flagged over")
 -- stop: a craft that goes gray
 pl = LV.Plan({ cand(1, 500, 100, { yellow = 100, green = 105, gray = 110, learn = 1 }, true) }, 100, 130, true)
 ASSERT(not pl.reached and pl.to == 110 and pl.steps[1].to == 110, "the plan stops where nothing gives skill-ups")
--- learn cost: spread over the points it can still give
+-- learn cost: paid once, against what the recipe saves over the points it is used
 local lc = { yellow = 400, green = 410, gray = 420, learn = 1 }
-pl = LV.Plan({ cand(1, 1000, 100, lc, true), cand(2, 1000, 130, lc, false, 1000) }, 100, 110, false)
-ASSERT(pl.steps[1].recipeID == 1 and pl.learnCost == 0, "a 30 better craft that costs 1000 to learn is not worth it over 10 points")
-pl = LV.Plan({ cand(1, 1000, 100, lc, true), cand(2, 1000, 330, lc, false, 1000) }, 100, 110, false)
-ASSERT(pl.steps[1].recipeID == 2 and pl.learnCost == 1000 and #pl.learnRows == 1, "when it pays back over the points, it is learned once")
-pl = LV.Plan({ cand(1, 1000, 100, lc, true), cand(2, 1000, 330, lc, false, 1000) }, 100, 110, true)
+pl = LV.Plan({ cand(1, 1000, 100, lc, true), cand(2, 1000, 130, lc, false, 1000, 15) }, 100, 110, false)
+ASSERT(pl.steps[1].recipeID == 1 and pl.learnCost == 0, "a recipe that saves 5 a craft is not worth 1000 over 10 points")
+pl = LV.Plan({ cand(1, 1000, 100, lc, true, nil, 300), cand(2, 1000, 330, lc, false, 1000, 20) }, 100, 110, false)
+ASSERT(pl.steps[1].recipeID == 2 and pl.learnCost == 1000 and #pl.learnRows == 1, "when it saves more than it costs, it is learned once")
+pl = LV.Plan({ cand(1, 1000, 100, lc, true, nil, 300), cand(2, 1000, 330, lc, false, 1000, 20) }, 100, 110, true)
 ASSERT(pl.steps[1].recipeID == 1 and pl.learnCost == 0, "learned recipes only: never plans an unlearned one")
 pl = LV.Plan({ cand(2, 1000, 130, lc, false, nil) }, 100, 110, false)
 ASSERT(#pl.steps == 0 and not pl.reached, "a recipe with no way to learn it is never planned")
@@ -5654,7 +5667,8 @@ ASSERT(LV.Target(LV.Pick()) == 101, "a target at or below the skill is raised to
 NS.db.settings.levelTarget = nil
 NS.db.settings.mode = "crafts"
 
--- the tab
+-- the tab (these tests read the table: the List view; the route map has its own tests below)
+NS.db.settings.levelView = "list"
 SlashCmdList.CRAFTRANK(""); RunTimers()
 local tab3 = CraftRankFrameTab3
 tab3:Click(); RunTimers()
@@ -5677,7 +5691,7 @@ local function allText(root)
   for _, f in ipairs(FindAll(function(x) return x._text and x:IsShown() end, root)) do out[#out + 1] = f._text end
   return table.concat(out, "\n")
 end
-ASSERT(allText(CraftRankLevelPanel):find("x Bravo Belt", 1, true), "plan steps listed")
+ASSERT(allText(CraftRankLevelPanel):find("x Echo Cap", 1, true), "plan steps listed")
 -- hover tooltip: chance and gold per point
 local function zoneTip(r, key) local z = r.zones[key]; z._scripts.OnEnter(z); local t = table.concat(TIPLINES, "\n"); z._scripts.OnLeave(z); return t end
 local tip = rowHover(rows[3])
@@ -5762,11 +5776,11 @@ cname:Click(); cname:Click()
 ASSERT(NS.db.settings.levelSortKey == nil, "third click: the ranking again")
 cname._scripts.OnEnter(cname)
 ASSERT(table.concat(TIPLINES, " "):find("A third time: the ranking", 1, true) or table.concat(TIPLINES, " "):find("third time", 1, true), "the header tooltip says what clicks do: " .. table.concat(TIPLINES, " | "))
-ASSERT(allText(CraftRankLevelPanel):find("37 crafts   net", 1, true), "the plan summary: crafts, net: " .. allText(CraftRankLevelPanel):sub(1, 600))
+ASSERT(allText(CraftRankLevelPanel):find("54 crafts   net", 1, true), "the plan summary: crafts, net: " .. allText(CraftRankLevelPanel):sub(1, 600))
 
 -- plan steps: hover explains, click opens that step's shopping list with its crafts
 local sbs = FindAll(function(f) return f.step ~= nil and f:IsShown() end, CraftRankLevelPanel)
-ASSERT(#sbs == 2 and sbs[1].step.recipeID == 9002, "one button per plan step")
+ASSERT(#sbs == 2 and sbs[1].step.recipeID == 9005, "one button per plan step")
 sbs[1]._scripts.OnEnter(sbs[1])
 tip = table.concat(TIPLINES, "\n")
 ASSERT(tip:find("Crafts", 1, true) and tip:find("Skill-up", 1, true) and tip:find("Step total", 1, true) and tip:find("Click: shopping list for this step", 1, true), "step tooltip: crafts, chance, step total: " .. tip)
@@ -5801,7 +5815,7 @@ ASSERT(CraftRankFrame:IsShown() and NS.db.settings.mode == "level" and NS.db.set
 PRINTS = {}
 SlashCmdList.CRAFTRANK("level print")
 nlines = #PRINTS
-ASSERT(nlines >= 3 and nlines <= 6 and PRINTS[1]:find("100-120", 1, true), "/crank level print: the plan in chat (" .. nlines .. ")")
+ASSERT(nlines >= 2 and nlines <= 6 and PRINTS[1]:find("100-120", 1, true), "/crank level print: the plan in chat (" .. nlines .. ")")
 SlashCmdList.CRAFTRANK("level"); RunTimers()
 ASSERT(CraftRankFrame:IsShown(), "/crank level with the window open just refreshes it")
 NS.db.settings.levelTarget = nil
@@ -6102,7 +6116,8 @@ LASTPIN = nil
 C_Map.SetUserWaypoint = function(p) LASTPIN = p end
 UiMapPoint = { CreateFromCoordinates = function(m, x, y) return { map = m, x = x, y = y } end }
 ASSERT(TR.PinRank(tr[1].info) == true and LASTPIN and LASTPIN.map == 12 and math.abs(LASTPIN.x - 0.40) < 0.001, "PinRank pins the trainer of your faction")
--- through the tab: the step button
+-- through the tab: the step button (list view, the old table)
+NS.db.settings.levelView = "list"
 SlashCmdList.CRAFTRANK(""); RunTimers()
 CraftRankFrameTab3:Click(); RunTimers()
 local btns = FindAll(function(f) return f.step ~= nil and f.step.train and f:IsShown() end, CraftRankLevelPanel)
@@ -6122,6 +6137,22 @@ ASSERT(NS.db.settings.levelTarget == 200 and #trainsOf(LV.Compute().plan) == 1, 
 box:SetText("149"); box._scripts.OnEnterPressed(box); RunTimers()
 ASSERT(#trainsOf(LV.Compute().plan) == 0 and LV.Compute().plan.trainCost == 0, "a target under the cap needs none")
 NS.db.settings.levelTarget = 260
+-- the route map shows the same Train steps, and the click on one pins the trainer
+NS.db.settings.levelView = nil
+NS.RefreshUI(true); RunTimers()
+local RT = NS.LevelRoute
+local mapTrains = {}
+for _, b in ipairs(RT.Steps()) do if b.step and b.step.train then mapTrains[#mapTrains + 1] = b end end
+ASSERT(RT.Frame():IsShown() and #mapTrains == 2, "the map lists both Train steps: " .. #mapTrains)
+ASSERT(plain(mapTrains[1].main:GetText()):find("Train Expert", 1, true), "a Train step says what to train: " .. plain(mapTrains[1].main:GetText()))
+LASTPIN = nil
+mapTrains[1]:Click()
+ASSERT(LASTPIN and LASTPIN.map == 12, "clicking a Train step on the map pins the trainer")
+mapTrains[1]._scripts.OnEnter(mapTrains[1])
+ASSERT(plain(table.concat(TIPLINES, "\n")):find("Train Expert at skill 150", 1, true), "its tooltip names the cap")
+mapTrains[1]._scripts.OnLeave(mapTrains[1])
+NS.db.settings.levelView = "list"
+NS.RefreshUI(true); RunTimers()
 
 -- Horde: the Horde trainer, no Alliance book seller
 FACTION = "Horde"; LV.Forget()
@@ -6522,6 +6553,7 @@ AH[2406] = nil; NS.Prices.ClearCache()
 
 -- the Leveling row menu: Pin drop and the Wowhead link only where they apply
 SlashCmdList.CRAFTRANK(""); RunTimers()
+NS.db.settings.levelView = "list"
 CraftRankFrameTab3:Click(); RunTimers()
 NS.Leveling.Forget(); NS.RefreshUI(true); RunTimers()
 local rows = FindAll(function(f) return f.cells ~= nil and f.data ~= nil and f.data.kind == "level" and f:IsShown() end, CraftRankLevelPanel)
@@ -7032,6 +7064,7 @@ ASSERT(st.nextNode and st.nextNode.itemID == 2450 and st.nextNode.skill == 70, "
 ASSERT(st.plan and st.plan.steps[1].itemID == 785 and st.plan.nodes >= 25 and st.plan.reached, "the plan farms Mageroyal first (orange, the dearest): " .. tostring(st.plan and st.plan.steps[1].itemID))
 local panel = CraftRankLevelPanel
 ASSERT(panel:IsShown(), "the Leveling panel shows")
+ASSERT(not (NS.LevelRoute.Frame() and NS.LevelRoute.Frame():IsShown()) and not CraftRankLevelPanel.tg.list:IsShown(), "the gathering view has no route map and no route toggles")
 local function gRows() return FindAll(function(f) return f.cells ~= nil and f.data ~= nil and f.data.gather and f:IsShown() end, panel) end
 local gr = gRows()
 ASSERT(#gr == 4, "four herb rows: " .. #gr)
@@ -7395,136 +7428,109 @@ local function seq(plan) local o = {} for _, s in ipairs(plan.steps) do if not s
 local function order(rows) local o = {} for _, d in ipairs(rows) do o[#o + 1] = d.recipeID end return table.concat(o, ",") end
 market({ [201] = 300, [202] = 300, [203] = 300, [204] = 10, [205] = 300, [206] = 300 })
 
--- ---- alternatives of a step (the fixture: 9002 Bravo Belt 100-106 then 9006 Foxtrot Robe)
+-- ---- the suggested route (the fixture: 9005 Echo Cap 100-118, then 9006 Foxtrot Robe)
 local st = LV.Compute()
 local plan = st.plan
-ASSERT(seq(plan) == "9002:100-106 9006:106-125", "the suggested path is unchanged: " .. seq(plan))
-local s1 = plan.steps[1]
-local alts, blocked = LV.Alternatives(st.cands, plan, s1, { learnedOnly = st.learnedOnly, budget = st.budget, excluded = st.excluded })
-local ids = {}
-for _, a in ipairs(alts) do ids[#ids + 1] = a.recipeID end
-ASSERT(#alts >= 2 and #alts <= 7, "a step lists a few alternatives: " .. table.concat(ids, ","))
-local byID = {}
-for _, a in ipairs(alts) do byID[a.recipeID] = a end
-ASSERT(not byID[9002] and not byID[9004], "the step's own recipe and a recipe with no way to learn it are not offered")
-ASSERT(byID[9001] and byID[9005] and byID[9006], "learned and learnable recipes are: " .. table.concat(ids, ","))
-local a1 = byID[9001]
-ASSERT(a1.crafts >= 6 and a1.mats > 0 and a1.total == a1.mats + a1.learn and #a1.parts >= 1 and a1.hint and #a1.hint > 0, "crafts, cost, reagents and a hint: " .. a1.crafts .. " " .. tostring(a1.hint))
-ASSERT(a1.learn == 0, "a learned recipe has no recipe cost")
-ASSERT(byID[9006].learn == 5000 and byID[9006].total == byID[9006].mats + 5000, "a recipe to learn adds its price to the total")
--- a recipe that turns gray inside the range covers only part of it
-local gray = byID[9003]
-ASSERT(gray == nil, "a recipe that is already gray at the start of the range is not an alternative")
--- ranked like the plan: nothing before a better one
-for i = 2, #alts do ASSERT(not (alts[i].pricey == false and alts[i - 1].pricey == true), "affordable alternatives come before pricey ones") end
-
--- ---- choosing one: the following steps are recomputed from the new skill point
+ASSERT(seq(plan) == "9005:100-118 9006:118-125", "the suggested route: " .. seq(plan))
 local pick = LV.Pick()
-ASSERT(LV.SetChoice(pick, s1.from, s1.to, 9001), "a choice is stored")
-st = LV.Compute(true)
-ASSERT(seq(st.plan):find("^9001:100%-106 "), "the chosen recipe is used for the range: " .. seq(st.plan))
-ASSERT(st.plan.steps[1].chosen and st.plan.chosen == 1 and not st.plan.steps[2].chosen, "only that step is marked as chosen")
-ASSERT(st.plan.reached and st.plan.to == 125, "the plan still reaches the target")
--- the plan after the range is made by the ranking again, from the new point
-ASSERT(st.plan.steps[2].from == 106, "the next step starts where the chosen range ends")
--- a choice that the recipe cannot honour (gray at 100) is ignored
-LV.SetChoice(pick, 100, 106, 9003)
-st = LV.Compute(true)
-ASSERT(seq(st.plan):find("^9002:100%-106"), "a recipe that cannot be used in the range is ignored: " .. seq(st.plan))
-LV.SetChoice(pick, 100, 106, 9001)
--- a second choice inside the first range cuts it
-LV.SetChoice(pick, 103, 106, 9005)
-local ch = LV.Choices(pick)
-ASSERT(#ch == 2 and ch[1].from == 100 and ch[1].to == 103 and ch[2].from == 103 and ch[2].recipe == 9005, "a new choice cuts the older range")
-st = LV.Compute(true)
-ASSERT(seq(st.plan):find("^9001:100%-103 9005:103%-106"), "both ranges are used: " .. seq(st.plan))
+ASSERT(not LV.HasPicks(pick) and st.view == "suggested" and st.mine == nil and st.compare == nil, "no picks: only the suggested route")
 
--- ---- the shopping list and Print to chat follow the chosen path
+-- ---- a leg of your own: the gaps are filled again
+ASSERT(LV.SetLeg(pick, 9001, 100, 106), "a leg is stored")
+NS.db.settings.levelRoute = "mine"
+st = LV.Compute(true)
+ASSERT(seq(st.plan):find("^9001:100%-106 "), "the picked recipe is used for the range: " .. seq(st.plan))
+ASSERT(st.plan.steps[1].chosen and st.plan.chosen == 1 and not st.plan.steps[2].chosen, "only that step is marked as a pick")
+ASSERT(st.plan.reached and st.plan.to == 125, "the route still reaches the target")
+ASSERT(st.plan.steps[2].from == 106, "the next step starts where the leg ends")
+ASSERT(seq(st.suggested) == "9005:100-118 9006:118-125", "the suggestion is not changed by a pick")
+-- a leg the recipe cannot honour (gray at 100) is not used
+LV.SetLeg(pick, 9003, 100, 106)
+st = LV.Compute(true)
+ASSERT(st.plan.reached and not seq(st.plan):find("9003"), "a recipe that is gray in the range is ignored: " .. seq(st.plan))
+LV.SetLeg(pick, 9001, 100, 106)
+-- a second leg inside the first cuts it
+LV.SetLeg(pick, 9005, 103, 106)
+local legs = LV.Legs(pick)
+ASSERT(#legs == 2 and legs[1].from == 100 and legs[1].to == 103 and legs[2].from == 103 and legs[2].recipe == 9005, "a new leg cuts the older one")
+st = LV.Compute(true)
+ASSERT(seq(st.plan):find("^9001:100%-103 9005:103%-"), "both legs are used: " .. seq(st.plan))
+
+-- ---- the shopping list and Print to chat follow the route shown
 local pr = LV.PlanRow(st.plan, "path")
 local sl = NS.ShoppingList(pr, 1)
 local need9005 = 0
 for _, s in ipairs(st.plan.steps) do if s.recipeID == 9005 then for _, p in ipairs(s.c.row.cost.parts) do if p.itemID == 1 then need9005 = need9005 + p.count * s.crafts end end end end
 local have1 = 0
 for _, g in ipairs(sl.groups) do for _, e in ipairs(g.items) do if e.itemID == 1 then have1 = have1 + e.need end end end
-ASSERT(need9005 > 0 and have1 >= need9005, "the shopping list holds the chosen recipes' materials (copper ore " .. have1 .. ")")
-ASSERT(not seq(st.plan):find("9002:100"), "the suggested recipe is not on the list any more")
+ASSERT(need9005 > 0 and have1 >= need9005, "the shopping list holds the route's materials (copper ore " .. have1 .. ")")
 PRINTS = {}
 LV.PrintPlan(st.plan, "Testing", sl)
 local joined = plain(table.concat(PRINTS, "\n"))
-ASSERT(joined:find("Alpha Cloak") and not joined:find("Bravo Belt, "), "Print to chat shows the chosen recipes, not the suggestion: " .. joined)
+ASSERT(joined:find("Alpha Cloak"), "Print to chat shows the picked recipes: " .. joined)
 
 -- ---- persistence per character and profession
-ASSERT(NS.db.levelPlans[pick.id] and #NS.db.levelPlans[pick.id].choices == 2, "choices are saved under character#profession")
-ASSERT(LV.HasPath(pick), "a path exists")
+ASSERT(NS.db.levelPlans[pick.id] and #NS.db.levelPlans[pick.id].legs == 2 and NS.db.levelPlans[pick.id].choices == nil, "legs are saved under character#profession")
+ASSERT(LV.HasPath(pick) and LV.HasPicks(pick), "a path exists")
 -- damaged saved data does not break anything
-NS.db.levelPlans[pick.id].choices[#NS.db.levelPlans[pick.id].choices + 1] = "junk"
+NS.db.levelPlans[pick.id].legs[#NS.db.levelPlans[pick.id].legs + 1] = "junk"
 NS.db.levelPlans[pick.id].excluded = "junk"
 st = LV.Compute(true)
-ASSERT(st.plan and #LV.Choices(pick) == 2, "damaged saved choices are repaired")
+ASSERT(st.plan and #LV.Legs(pick) == 2, "damaged saved legs are repaired")
 NS.db.levelPlans = "junk"
 st = LV.Compute(true)
 ASSERT(st.plan and not LV.HasPath(pick), "a damaged levelPlans table is ignored")
 NS.db.levelPlans = {}
--- another character's or profession's path is separate
-LV.SetChoice(pick, 100, 106, 9001)
+LV.SetLeg(pick, 9001, 100, 106)
 ASSERT(not LV.HasPath({ id = "Other-Realm#999" }), "paths are per character and profession")
+-- a 0.23 plan (choices) becomes legs
+NS.db.levelPlans = { [pick.id] = { choices = { { from = 100, to = 106, recipe = 9001 } }, excluded = { [9002] = true } } }
+ASSERT(LV.MigratePlans(NS.db) == 1, "one saved plan migrated")
+local dd = NS.db.levelPlans[pick.id]
+ASSERT(dd.choices == nil and #dd.legs == 1 and dd.legs[1].recipe == 9001 and dd.legs[1].to == 106 and dd.excluded[9002], "choices became legs, exclusions stay")
+NS.db.levelPlans = { [pick.id] = { choices = { { from = 100, to = 106, recipe = 9001 } } } }
+ASSERT(#LV.Legs(pick) == 1 and NS.db.levelPlans[pick.id].choices == nil, "and a plan nobody migrated is read as legs too")
 
 -- ---- exclusion
 LV.Reset(pick)
-ASSERT(not LV.HasPath(pick) and seq(LV.Compute(true).plan) == "9002:100-106 9006:106-125", "reset: back to the suggested path")
-LV.Exclude(pick, 9002, true)
+ASSERT(not LV.HasPath(pick) and seq(LV.Compute(true).plan) == "9005:100-118 9006:118-125", "reset: back to the suggested route")
+LV.Exclude(pick, 9005, true)
 st = LV.Compute(true)
-ASSERT(not seq(st.plan):find("9002"), "an excluded recipe is never planned: " .. seq(st.plan))
-ASSERT(st.excluded[9002] and st.rows[#st.rows].recipeID == 9002 and st.rows[#st.rows].excl, "it is shown last in the table, marked")
-local s1b = st.plan.steps[1]
-local _, blocked2 = LV.Alternatives(st.cands, st.plan, s1b, { learnedOnly = st.learnedOnly, budget = st.budget, excluded = st.excluded })
-local seen9002 = false
-for _, a in ipairs(blocked2) do if a.recipeID == 9002 then seen9002 = true end end
-ASSERT(seen9002, "the step menu offers to use it again")
-LV.SetChoice(pick, 100, 106, 9002)
-ASSERT(not NS.db.levelPlans[pick.id].excluded[9002], "choosing an excluded recipe allows it again")
-LV.Exclude(pick, 9002, true)
-ASSERT(#LV.Choices(pick) == 0, "excluding a recipe drops its choices")
-LV.Exclude(pick, 9002, false)
+ASSERT(not seq(st.plan):find("9005"), "an excluded recipe is never planned: " .. seq(st.plan))
+ASSERT(st.excluded[9005] and st.rows[#st.rows].recipeID == 9005 and st.rows[#st.rows].excl, "it is shown last in the table, marked")
+LV.SetLeg(pick, 9005, 100, 106)
+ASSERT(not NS.db.levelPlans[pick.id].excluded[9005], "picking an excluded recipe allows it again")
+LV.Exclude(pick, 9005, true)
+ASSERT(#LV.Legs(pick) == 0, "excluding a recipe drops its legs")
+LV.Exclude(pick, 9005, false)
 ASSERT(not LV.HasPath(pick), "allowing it again clears the path")
 
--- ---- the UI: step menu, row menu, reset button, budget box
+-- ---- the UI (list view): step menu, row menu, back to suggested, budget box
+NS.db.settings.levelView = "list"
+NS.db.settings.levelRoute = nil
 local function planButtons() return FindAll(function(f) return f.step ~= nil and f:IsShown() end, CraftRankLevelPanel) end
 SlashCmdList.CRAFTRANK("level"); RunTimers()
 local steps = planButtons()
 ASSERT(#steps >= 2, "plan steps shown")
 steps[1]:Click("RightButton")
-ASSERT(MENU and MENU.owner == steps[1], "right-click on a step opens the alternatives menu")
-local titles, buttons = {}, {}
-for _, e in ipairs(MENU.entries) do
-  if e.kind == "title" then titles[#titles + 1] = e.text elseif e.kind == "button" then buttons[#buttons + 1] = e end
-end
-ASSERT(plain(titles[1]):find("100%-106: Bravo Belt") and plain(titles[1]):find("mats"), "the menu names the step and its materials: " .. plain(titles[1]))
-ASSERT(#buttons >= 4, "alternatives and actions listed: " .. #buttons)
-local first = buttons[1]
-ASSERT(first.text:find("~%d+x") and first.tooltip, "an alternative shows crafts and total cost, and has a tooltip with the reagents")
-TIPLINES = {}
-first.tooltip(GameTooltip)
-local tip = plain(table.concat(TIPLINES, "\n"))
-ASSERT(tip:find("Materials") and tip:find("Ranks lower:") and tip:find("Click: use it"), "alternative tooltip: " .. tip)
+ASSERT(MENU and MENU.owner == steps[1], "right-click on a step opens a menu")
+local titles = {}
+for _, e in ipairs(MENU.entries) do if e.kind == "title" then titles[#titles + 1] = e.text end end
+ASSERT(plain(titles[1]):find("100%-118: Echo Cap"), "the menu names the step: " .. plain(titles[1]))
+ASSERT(MenuEntry("Shopping list for this leg") and not MenuEntry("Remove this leg (100-118)"), "a leg of the suggestion can be listed, not removed")
 local neverEntry
-for _, e in ipairs(buttons) do if e.text:find("^Never use ") then neverEntry = e end end
-ASSERT(neverEntry and not MenuEntry("Reset to suggested path"), "never use is offered, reset only when there is something to reset")
-first.cb()
-RunTimers()
-ASSERT(LV.HasPath(pick), "clicking an alternative stores the choice")
-local lines = {}
-for _, b in ipairs(planButtons()) do lines[#lines + 1] = plain(b.text._text) end
-ASSERT(#lines >= 1 and lines[1]:find("%(your pick%)"), "the plan line says it is your pick: " .. lines[1])
-ASSERT(lines[1]:find("mats "), "every step line shows what its materials cost: " .. lines[1])
+for _, e in ipairs(MENU.entries) do if e.kind == "button" and e.text:find("^Never use ") then neverEntry = e end end
+ASSERT(neverEntry, "never use is offered")
+local nalt = 0
+for _, e in ipairs(MENU.entries) do if e.kind == "button" and e.text:find("~%d+x") then nalt = nalt + 1 end end
+ASSERT(nalt == 0, "the 0.23 alternatives are gone from the step menu")
+LV.SetLeg(pick, 9001, 100, 106); NS.LevelPathChanged(); RunTimers()
 local reset
-for _, b in ipairs(FindAll(function(f) return f._kind == "Button" and f._text == "Reset path" end, CraftRankLevelPanel)) do reset = b end
-ASSERT(reset and reset:IsShown() and reset:IsEnabled(), "Reset path shows once something was chosen")
-steps = planButtons()
-steps[1]:Click("RightButton")
-ASSERT(MenuEntry("Reset to suggested path") and MenuEntry("Back to the suggestion here"), "the menu offers to go back")
-MenuEntry("Back to the suggestion here").cb(); RunTimers()
-ASSERT(not LV.HasPath(pick), "back to the suggestion for that range")
+for _, b in ipairs(FindAll(function(f) return f._kind == "Button" and f._text == "Back to suggested" end, CraftRankLevelPanel)) do reset = b end
+ASSERT(reset and reset:IsShown() and reset:IsEnabled(), "Back to suggested shows once a leg was picked")
+reset:Click("LeftButton"); RunTimers()
+ASSERT(not LV.HasPicks(pick), "Back to suggested clears the legs")
+ASSERT(not reset:IsShown(), "and is gone again with nothing to reset")
 -- row menu: never use / use again
 local rows = FindAll(function(f) return f.cells ~= nil and f.data ~= nil and f.data.kind == "level" and f:IsShown() end, CraftRankLevelPanel)
 rows[1]:Click("RightButton")
@@ -7532,21 +7538,19 @@ local rowNever
 for _, e in ipairs(MENU.entries) do if e.text and e.text:find("^Never use ") then rowNever = e end end
 ASSERT(rowNever, "the row menu has Never use")
 rowNever.cb(); RunTimers()
-ASSERT(LV.HasPath(pick) and next(LV.Choices(pick) and select(2, LV.Choices(pick))), "a row's Never use excludes the recipe")
+ASSERT(LV.HasPath(pick) and not LV.HasPicks(pick), "a row's Never use excludes the recipe")
 rows = FindAll(function(f) return f.cells ~= nil and f.data ~= nil and f.data.kind == "level" and f:IsShown() end, CraftRankLevelPanel)
 local lastRow = rows[#rows]
 ASSERT(lastRow.data.excl and plain(lastRow.cells.item._text):find("never used"), "excluded rows are marked")
 lastRow:Click("RightButton")
 ASSERT(MenuEntry("Use " .. NS.RecipeName(lastRow.data.c.recipe) .. " again"), "and offer to use it again")
-reset:Click("LeftButton"); RunTimers()
-ASSERT(not LV.HasPath(pick), "Reset path clears choices and exclusions")
-ASSERT(not reset:IsShown(), "and is gone again with nothing to reset")
+LV.Reset(pick)
 -- slash commands
 SlashCmdList.CRAFTRANK("level budget 5g"); RunTimers()
 ASSERT(NS.db.settings.levelBudget == 50000 and LV.Budget() == 50000, "/crank level budget 5g")
 SlashCmdList.CRAFTRANK("level budget auto")
 ASSERT(LV.Budget() == nil, "/crank level budget auto")
-LV.SetChoice(pick, 100, 106, 9001)
+LV.SetLeg(pick, 9001, 100, 106)
 SlashCmdList.CRAFTRANK("level reset")
 ASSERT(not LV.HasPath(pick), "/crank level reset")
 NS.ShowSettings()
@@ -7610,10 +7614,14 @@ ASSERT(rows[#rows].recipeID == 9101, "pricey crafts are last in the table")
 NS.db.settings.levelBudget = 1000000 -- 100g per craft: the salt craft is affordable
 st = LV.Compute(true)
 ASSERT(not st.rows[1].pricey and st.rows[1].recipeID == 9101, "with a 100g budget the orange craft is first again")
-ASSERT(st.plan.steps[1].recipeID == 9101, "and the plan uses it: " .. seq(st.plan))
--- but the salt only comes from the Salt Shaker: the plan stops using it when the listings run out (nothing listed: 2 crafts)
+ASSERT(not st.plan.steps[1].pricey and st.plan.steps[1].recipeID == 9102, "the route still takes the cheaper craft: " .. seq(st.plan))
+-- a leg of your own may use it, but the salt only comes from the Salt Shaker: the leg stops when the supply ends (nothing listed: 2 crafts)
+LV.SetLeg(LV.Pick(), 9101, 150, 160)
+NS.db.settings.levelRoute = "mine"
+st = LV.Compute(true)
 local hide2 = st.plan.steps[1]
-ASSERT(hide2.crafts <= 2 and seq(st.plan):find("9102") , "the cooldown-made reagent caps the crafts of that recipe: " .. seq(st.plan))
+ASSERT(hide2.recipeID == 9101 and hide2.chosen and hide2.crafts <= 2 and st.plan.reached, "the cooldown-made reagent caps the crafts of that recipe: " .. seq(st.plan))
+LV.ClearLegs(LV.Pick()); NS.db.settings.levelRoute = nil
 NS.db.settings.levelBudget = 20000 -- 2g per craft: under the real cost
 st = LV.Compute(true)
 ASSERT(st.rows[#st.rows].recipeID == 9101 and st.rows[#st.rows].pricey and st.plan.steps[1].recipeID ~= 9101, "a 2g budget puts it last again")
@@ -7623,13 +7631,13 @@ st = LV.Compute(true)
 local s1 = st.plan.steps[1]
 ASSERT(s1.cost == s1.crafts * s1.c.row.costTotal and plain(LV.StepText(s1)):find(", mats "), "a step carries its materials cost")
 ASSERT(st.plan.cost > 0, "and the plan its total")
--- the alternatives of the salt craft say why they rank lower, the other way round says it is pricey
-LV.SetChoice(LV.Pick(), 150, 156, 9101)
+-- a pricey recipe can still be picked by hand
+LV.SetLeg(LV.Pick(), 9101, 150, 156)
+NS.db.settings.levelRoute = "mine"
 st = LV.Compute(true)
 local cs = st.plan.steps[1]
-ASSERT(cs.recipeID == 9101 and cs.chosen and cs.pricey, "a pricey recipe can still be chosen by hand")
-local alts = LV.Alternatives(st.cands, st.plan, cs, { learnedOnly = st.learnedOnly, budget = st.budget, excluded = st.excluded })
-ASSERT(#alts >= 1 and (alts[1].recipeID == 9102 or alts[1].recipeID == 9103), "the cheap recipes are offered as alternatives")
+ASSERT(cs.recipeID == 9101 and cs.chosen and cs.pricey, "a pricey recipe can still be picked by hand")
+NS.db.settings.levelRoute = nil
 -- thin listings count as scarce too
 LV.Reset(LV.Pick())
 NS.db.settings.levelBudget = 0
@@ -7646,6 +7654,7 @@ local thin
 for _, d in ipairs(st.cands) do if d.recipeID == 9102 then thin = d end end
 ASSERT(thin.scarce and thin.scarce[1].why == "thin" and thin.scarce[1].listed == 2 and thin.supplyCap == 1, "two listed: thin, one craft of supply (half of the listings, 2 ore per craft)")
 -- the tooltip of a pricey or scarce row says so in one line each
+NS.db.settings.levelView = "list"
 SlashCmdList.CRAFTRANK("level"); RunTimers()
 local rr = FindAll(function(f) return f.cells ~= nil and f.data ~= nil and f.data.kind == "level" and f:IsShown() end, CraftRankLevelPanel)
 local sawScarce, sawPricey = false, false
@@ -7660,6 +7669,318 @@ ASSERT(sawScarce, "a row with a scarce reagent says so")
 """)
 print("\n".join(L36.eval("PRINTS").values()))
 print("ok: leveling alternatives, path, affordability")
+
+# ---- the Leveling route map: windows, the route over all skill points, stages, My route, the map's clicks
+print("=== leveling route: dynamic programme, overlapping windows, stages, My route")
+L37 = mockenv.load()
+L37.execute(open(os.path.join(ROOT, "tests", "leveling_fixture.lua")).read())
+L37.execute(r"""
+PROFS = { { name = "Testing Craft", line = 999, rank = 100, max = 150 } }
+GetProfessions = function() return 1 end
+GetProfessionInfo = function(i) local p = PROFS[i]; return p.name, 1, p.rank, p.max, 0, 0, p.line end
+SPELLS = { [9001] = true }
+C_SpellBook = { IsSpellKnown = function(id) return SPELLS[id] == true end }
+-- two recipes, both orange 100-130: A (learned) costs 40 per craft, B (a recipe for 10s) 20 per craft
+local db = NS.recipeDB
+for id = 9002, 9005 do db.all[id] = nil end
+db.all[9001] = { 999, 201, 1, 1, 1, "Alpha Cloak", { 1, 1 } }
+db.all[9006] = { 999, 206, 1, 1, 60, "Foxtrot Robe", { 2, 1 } }
+db.skill[9001] = { 130, 140, 150 }
+db.skill[9006] = { 130, 140, 150 }
+db.trainer[9006] = { 1000, 60, 77, "Test Trainer" }
+AH[1] = 40; AH[2] = 20
+Fire("ADDON_LOADED", "CraftRank")
+Fire("PLAYER_LOGIN"); RunTimers()
+NS.db.settings.includeUnlearned = true
+NS.db.settings.levelTarget = 130
+NS.RefreshProfessions(); RunTimers()
+local LV = NS.Leveling
+local function seq(plan) local o = {} for _, s in ipairs(plan.steps) do if not s.train then o[#o + 1] = s.recipeID .. ":" .. s.from .. "-" .. s.to end end return table.concat(o, " ") end
+local st = LV.Compute()
+-- the old way: at every point the craft that is cheapest right there, the price of its recipe forgotten until it is bought
+local greedy, bought = 0, {}
+local pickG = {}
+for _, g in ipairs(st.grid) do
+  local best, bv
+  for _, e in ipairs(g.entries) do
+    local v = (e.c.matCost + 20) / e.p
+    if not bv or v < bv then best, bv = e, v end
+  end
+  greedy = greedy + best.c.matCost / best.p
+  pickG[best.c.recipeID] = true
+  if not best.c.learned and not bought[best.c.recipeID] then bought[best.c.recipeID] = true; greedy = greedy + best.c.learnCost end
+end
+ASSERT(pickG[9006] and not pickG[9001], "the greedy walk takes the cheap unlearned recipe at every point")
+ASSERT(greedy == 30 * 20 + 1000, "and pays for the recipe: " .. greedy)
+ASSERT(st.plan.total == 1200 and st.plan.total < greedy, "the route over all points is cheaper than the greedy one: " .. st.plan.total .. " < " .. greedy)
+ASSERT(seq(st.plan) == "9001:100-130" and st.plan.learnCost == 0, "it stays with the learned recipe: " .. seq(st.plan))
+-- over a longer range the cheap recipe pays for itself, and the route learns it once
+db.skill[9001] = { 330, 340, 350 }
+db.skill[9006] = { 330, 340, 350 }
+db.trainer[9006] = { 600, 60, 77, "Test Trainer" }
+NS.db.settings.levelTarget = 150
+LV.Forget(); NS.Prices.ClearCache()
+st = LV.Compute(true)
+ASSERT(seq(st.plan) == "9006:100-150" and st.plan.learnCost == 600 and st.plan.total == 50 * 20 + 600 and #st.plan.learnNames == 1, "50 points: the recipe is worth its price: " .. seq(st.plan) .. " " .. st.plan.total)
+""")
+print("\n".join(L37.eval("PRINTS").values()))
+L38 = mockenv.load()
+L38.execute(open(os.path.join(ROOT, "tests", "leveling_fixture.lua")).read())
+L38.execute(r"""
+PROFS = { { name = "Testing Craft", line = 999, rank = 200, max = 225 } }
+GetProfessions = function() return 1 end
+GetProfessionInfo = function(i) local p = PROFS[i]; return p.name, 1, p.rank, p.max, 0, 0, p.line end
+SPELLS = { [9001] = true, [9003] = true }
+C_SpellBook = { IsSpellKnown = function(id) return SPELLS[id] == true end }
+-- A: usable 200-215 (cheap), B: 210-220 (dearer, orange where A is green), C: 200-225 (dear, always usable)
+local db = NS.recipeDB
+for id = 9004, 9006 do db.all[id] = nil end
+db.all[9001] = { 999, 201, 1, 1, 150, "Alpha Cloak", { 1, 1 } }
+db.all[9002] = { 999, 202, 1, 1, 210, "Bravo Belt", { 2, 1 } }
+db.all[9003] = { 999, 203, 1, 1, 150, "Charlie Boots", { 3, 1 } }
+db.skill[9001] = { 205, 210, 215 }
+db.skill[9002] = { 213, 216, 220 }
+db.skill[9003] = { 230, 240, 250 }
+db.trainer[9002] = { 100, 60, 77, "Test Trainer" }
+AH[1] = 10; AH[2] = 30; AH[3] = 300
+Fire("ADDON_LOADED", "CraftRank")
+Fire("PLAYER_LOGIN"); RunTimers()
+NS.db.settings.includeUnlearned = true
+NS.db.settings.levelTarget = 220
+NS.RefreshProfessions(); RunTimers()
+local LV = NS.Leveling
+local function seq(plan) local o = {} for _, s in ipairs(plan.steps) do if not s.train then o[#o + 1] = s.recipeID .. ":" .. s.from .. "-" .. s.to end end return table.concat(o, " ") end
+local function plain(t) return (tostring(t):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
+local st = LV.Compute()
+local W = {}
+for _, w in ipairs(st.windows) do W[w.recipeID] = w end
+-- windows: from the skill you have or learn at, to where the recipe turns gray (or too rare while a likelier one exists)
+ASSERT(#st.windows == 3 and W[9001].lo == 200 and W[9001].hi == 213 and W[9002].lo == 210 and W[9002].hi == 219 and W[9003].lo == 200 and W[9003].hi == 220, "windows: A 200-213, B 210-219, C 200-220")
+ASSERT(W[9002].c.learned == false and W[9001].c.learned == true, "learned or not is on the window's recipe")
+local function colourAt(w, s) return select(2, NS.SkillChance(w.c.colors, s)) end
+ASSERT(colourAt(W[9001], 200) == "orange" and colourAt(W[9001], 207) == "yellow" and colourAt(W[9001], 212) == "green", "the colours of a bar follow the skill: orange, yellow, green")
+ASSERT(NS.SkillChance(W[9001].c.colors, 200) == 1 and NS.SkillChance(W[9001].c.colors, 207) < 1, "and the chance falls")
+-- the route switches inside the overlap of A and B (210-213), and B ends where C takes over
+ASSERT(seq(st.plan) == "9001:200-210 9002:210-219 9003:219-220", "overlapping windows give a switch: " .. seq(st.plan))
+ASSERT(st.plan.steps[1].to == st.plan.steps[2].from and st.plan.steps[1].to >= W[9002].lo and st.plan.steps[1].to <= W[9001].hi, "the switch is where both can be used")
+ASSERT(st.plan.learnCost == 100 and #st.plan.learnNames == 1 and st.plan.total == st.plan.cost + 100, "the recipe B is learned once and counted: " .. st.plan.total)
+-- stages: cut at natural breaks, up to three tags (cheap, fast, profit)
+ASSERT(#st.stages == 3 and st.stages[1].from == 200 and st.stages[3].to == 220, "three stages over the range")
+for i, sg in ipairs(st.stages) do
+  ASSERT(sg.to > sg.from and (i == 1 or sg.from == st.stages[i - 1].to), "stages are contiguous: " .. i)
+  local n = 0
+  for tag, id in pairs(sg.tags) do n = n + 1; ASSERT((tag == "cheap" or tag == "fast" or tag == "profit") and W[id], "a tag names a recipe of the map: " .. tag) end
+  ASSERT(n <= 3, "at most three tags")
+end
+ASSERT(st.stages[1].tags.cheap == 9001, "stage 1: A is the cheap one")
+ASSERT(st.stages[2].tags.fast == 9003 and st.stages[2].tags.cheap == 9001, "stage 2: C is the fast one (orange all along), A still the cheap one")
+-- lanes: the route's recipes first
+local lanes = LV.Lanes(st)
+ASSERT(#lanes == 3 and lanes[1].sug and lanes[1].recipeID == 9001, "lanes: the suggested route's recipes lead")
+
+-- ---- My route: your legs, the gaps filled again
+local pick = LV.Pick()
+ASSERT(not LV.HasPicks(pick) and st.mine == nil and st.compare == nil, "no picks, no My route")
+LV.SetLeg(pick, 9003, 205, 215)
+NS.db.settings.levelRoute = "mine"
+local m = LV.Compute(true)
+ASSERT(m.view == "mine" and seq(m.plan) == "9001:200-205 9003:205-215 9002:215-219 9003:219-220", "My route: the leg is kept, the gaps are filled: " .. seq(m.plan))
+ASSERT(m.plan.reached and m.plan.to == 220, "and it reaches the target")
+ASSERT(m.plan.steps[2].chosen and not m.plan.steps[1].chosen and not m.plan.steps[3].chosen, "only the leg is marked as picked")
+ASSERT(seq(m.suggested) == "9001:200-210 9002:210-219 9003:219-220", "the suggested route is unchanged")
+-- the comparison: dearer, fewer crafts, the same recipes to learn
+ASSERT(m.compare.cost == m.plan.total - m.suggested.total and m.compare.cost == 2750, "cost difference: " .. m.compare.cost)
+ASSERT(m.compare.crafts == m.plan.crafts - m.suggested.crafts and m.compare.crafts == -3 and m.compare.learn == 0, "crafts and recipes to learn: " .. m.compare.crafts .. " " .. m.compare.learn)
+ASSERT(plain(LV.CompareText(m.compare, "suggested")) == "vs suggested: +0g27s50c, 3 crafts fewer", "the comparison text: " .. LV.CompareText(m.compare, "suggested"))
+-- another leg that skips a recipe to learn
+LV.SetLeg(pick, 9003, 200, 225)
+m = LV.Compute(true)
+ASSERT(seq(m.plan) == "9003:200-220" and m.compare.learn == -1 and plain(LV.CompareText(m.compare, "suggested")):find("1 fewer recipe to learn", 1, true), "fewer recipes to learn: " .. LV.CompareText(m.compare, "suggested"))
+ASSERT(plain(LV.CompareText({ cost = 0, crafts = 0, learn = 0 }, "suggested")) == "same as suggested", "nothing differs")
+-- a leg in gray: ignored, the route still reaches the target
+LV.ClearLegs(pick)
+LV.SetLeg(pick, 9001, 215, 220)
+m = LV.Compute(true)
+ASSERT(m.plan.reached and seq(m.plan) == seq(m.suggested) and m.plan.chosen == 0, "a leg where the recipe is gray is not used: " .. seq(m.plan))
+-- the cost per point also follows the pick when the picked recipe is dearer: no step ends past the target
+LV.ClearLegs(pick)
+LV.SetLeg(pick, 9003, 218, 230)
+m = LV.Compute(true)
+ASSERT(m.plan.to == 220 and m.plan.steps[#m.plan.steps].to == 220, "a leg past the target is cut at it")
+""")
+print("\n".join(L38.eval("PRINTS").values()))
+L39 = mockenv.load()
+L39.execute(open(os.path.join(ROOT, "tests", "leveling_fixture.lua")).read())
+L39.execute(r"""
+PROFS = { { name = "Testing Craft", line = 999, rank = 100, max = 150 } }
+GetProfessions = function() return 1 end
+GetProfessionInfo = function(i) local p = PROFS[i]; return p.name, 1, p.rank, p.max, 0, 0, p.line end
+SPELLS = { [9001] = true, [9002] = true, [9003] = true, [9005] = true }
+C_SpellBook = { IsSpellKnown = function(id) return SPELLS[id] == true end }
+C_Spell = { GetSpellLink = function(id) return "|cff71d5ff|Hspell:" .. id .. "|h[Craft " .. id .. "]|h|r" end }
+Fire("ADDON_LOADED", "CraftRank")
+Fire("PLAYER_LOGIN"); RunTimers()
+NS.db.settings.includeUnlearned = true
+NS.RefreshProfessions(); RunTimers()
+local function market(listedQ)
+  local listed, tracked = {}, {}
+  for out, q in pairs(listedQ) do listed[out] = { n = 5, q = q, ns = 3, low = AH[out], sellers = { A = 10 } }; tracked[out] = true end
+  NS.Market.Ingest(listed, tracked, 1000000 - 3600)
+  NS.Prices.ClearCache()
+end
+market({ [201] = 300, [202] = 300, [203] = 300, [204] = 10, [205] = 300, [206] = 300 })
+
+local LV, R = NS.Leveling, NS.LevelRoute
+local function plain(t) return (tostring(t):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
+local function tip(frame) TIPLINES = {}; frame._scripts.OnEnter(frame); local t = plain(table.concat(TIPLINES, "\n")); frame._scripts.OnLeave(frame); return t end
+local function seq(plan) local o = {} for _, s in ipairs(plan.steps) do if not s.train then o[#o + 1] = s.recipeID .. ":" .. s.from .. "-" .. s.to end end return table.concat(o, " ") end
+local pick = LV.Pick()
+SlashCmdList.CRAFTRANK("level"); RunTimers()
+local panel = CraftRankLevelPanel
+local function tableRows() return FindAll(function(f) return f.cells ~= nil and f.data ~= nil and f.data.kind == "level" and f:IsShown() end, panel) end
+local function setSkill(x) R.CursorSkill = function() return x end end
+
+-- ---- the map is the default view
+local st
+local frame = R.Frame()
+ASSERT(frame and frame:IsShown() and #tableRows() == 0, "the Leveling tab opens on the route map, not the table")
+ASSERT(#R.Lanes() == 4 and #R.Steps() == 2, "four lanes and two steps")
+ASSERT(plain(frame.title:GetText()) == "Suggested route 100 to 125", "title: " .. plain(frame.title:GetText()))
+ASSERT(plain(frame.sum:GetText()):find("54 crafts", 1, true), "totals: " .. plain(frame.sum:GetText()))
+ASSERT(not frame.cmp:GetText() or frame.cmp:GetText() == "", "no comparison line in the suggested route")
+ASSERT(not frame.back:IsShown(), "no Back to suggested without picks")
+-- the toggles: My route is disabled until there is a pick
+local tg = panel.tg
+ASSERT(tg.suggested:IsShown() and not tg.suggested:IsEnabled() and tg.mine:IsShown() and not tg.mine:IsEnabled() and tg.list:IsEnabled(), "Suggested is the route shown, My route has nothing yet")
+TIPLINES = {}
+tg.mine._scripts.OnEnter(tg.mine)
+ASSERT(plain(table.concat(TIPLINES, "\n")):find("No picks yet", 1, true), "its tooltip says why: " .. table.concat(TIPLINES, " "))
+tg.mine._scripts.OnLeave(tg.mine)
+
+-- ---- hover a bar
+local alpha = R.Lane(9001)
+local echo = R.Lane(9005)
+ASSERT(alpha and echo and alpha.w.lo == 100 and alpha.w.hi == 106, "lane of Alpha Cloak: 100-106")
+setSkill(102)
+local t = tip(alpha.btn)
+ASSERT(t:find("Alpha Cloak from 102", 1, true) and t:find("Covers 102-106", 1, true) and t:find("green", 1, true), "bar tooltip: the recipe, where it covers: " .. t)
+ASSERT(t:find("Materials", 1, true) and t:find("vs suggested:", 1, true) and t:find("Click: use it 102-106", 1, true) and t:find("Shift-click: use it to 125", 1, true) and t:find("Right-click", 1, true), "cost, comparison and the click lines: " .. t)
+setSkill(110)
+t = tip(alpha.btn)
+ASSERT(t:find("Usable from skill 100 to 106", 1, true) and not t:find("Click: use it", 1, true), "outside the window: only the range: " .. t)
+-- hover a recipe name
+t = tip(alpha.label)
+ASSERT(t:find("Alpha Cloak", 1, true) and t:find("Usable", 1, true) and t:find("Materials per craft", 1, true), "name tooltip: " .. t)
+-- a step
+local steps = R.Steps()
+t = tip(steps[1])
+ASSERT(t:find("100-118: Echo Cap", 1, true) and t:find("Crafts", 1, true) and t:find("Click: show its bar", 1, true), "step tooltip: " .. t)
+
+-- ---- click: a leg to the end of the window
+setSkill(102)
+alpha.btn:Click("LeftButton"); RunTimers()
+local legs = LV.Legs(pick)
+ASSERT(#legs == 1 and legs[1].recipe == 9001 and legs[1].from == 102 and legs[1].to == 106, "click: Alpha Cloak from 102 to the end of its window")
+ASSERT(NS.db.settings.levelRoute == "mine", "My route is shown after a pick")
+st = LV.Compute()
+ASSERT(st.view == "mine" and seq(st.plan):find("9005:100%-102 9001:102%-106 ", 1), "the route uses the pick, the suggestion fills the rest: " .. seq(st.plan))
+ASSERT(plain(frame.title:GetText()) == "My route 100 to 125", "title: " .. plain(frame.title:GetText()))
+ASSERT(plain(frame.cmp:GetText()):find("^vs suggested:"), "the comparison line shows in My route: " .. tostring(frame.cmp:GetText()))
+ASSERT(frame.back:IsShown(), "Back to suggested shows")
+ASSERT(tg.mine:IsShown() and not tg.mine:IsEnabled() and tg.suggested:IsEnabled(), "My route is the active toggle")
+alpha = R.Lane(9001)
+ASSERT(alpha.data.pick and R.Lane(9005).data.sug and not alpha.data.sug, "the lane knows it is a pick, and which lanes are the suggestion")
+-- the toggle back to Suggested keeps the pick
+tg.suggested:Click(); RunTimers()
+ASSERT(NS.db.settings.levelRoute == nil and #LV.Legs(pick) == 1 and plain(frame.title:GetText()):find("^Suggested route") and plain(frame.cmp:GetText() or "") == "", "Suggested: the pick stays, the comparison is hidden")
+ASSERT(tg.mine:IsEnabled(), "and My route is available now")
+tg.mine:Click(); RunTimers()
+ASSERT(NS.db.settings.levelRoute == "mine" and plain(frame.title:GetText()):find("^My route"), "My route again")
+
+-- ---- shift-click: to the next cap (the target here)
+LV.ClearLegs(pick); NS.LevelPathChanged(); RunTimers()
+local shift = false
+IsShiftKeyDown = function() return shift end
+shift = true
+setSkill(103)
+R.Lane(9006).btn:Click("LeftButton"); RunTimers()
+legs = LV.Legs(pick)
+ASSERT(#legs == 1 and legs[1].recipe == 9006 and legs[1].from == 103 and legs[1].to == 125, "shift-click: to the next cap, here the target 125: " .. (legs[1] and legs[1].to or "nil"))
+shift = false
+-- a click stops at the next leg of yours
+setSkill(100)
+R.Lane(9002).btn:Click("LeftButton"); RunTimers()
+legs = LV.Legs(pick)
+ASSERT(#legs == 2 and legs[1].recipe == 9002 and legs[1].from == 100 and legs[1].to == 103 and legs[2].recipe == 9006, "click: stops where the next leg starts: " .. #legs)
+
+-- ---- right-click: the menu, remove a leg
+setSkill(101)
+MENU = nil
+R.Lane(9002).btn:Click("RightButton")
+ASSERT(MENU and MenuEntry("Remove this leg (100-103)") and MenuEntry("Shopping list for this leg") and MenuEntry("Never use Bravo Belt"), "bar menu: remove the leg, its shopping list, never use")
+ASSERT(not MenuEntry("Alternatives"), "no alternatives submenu any more")
+local before = #PRINTS
+LASTLEG = nil
+local oldShow = NS.ShowPlanList
+NS.ShowPlanList = function(row, owner) LASTLEG = row end
+MenuEntry("Shopping list for this leg").cb()
+local legStep = LV.Compute().plan.steps[1]
+ASSERT(legStep.recipeID == 9002 and LASTLEG and LASTLEG.plan and #LASTLEG.cost.parts == #legStep.c.row.cost.parts and LASTLEG.cost.parts[1].count == legStep.c.row.cost.parts[1].count * legStep.crafts and LASTLEG.planTitle:find("100-103", 1, true), "the leg's shopping list holds that step only: " .. tostring(LASTLEG and LASTLEG.planTitle))
+MenuEntry("Remove this leg (100-103)").cb(); RunTimers()
+legs = LV.Legs(pick)
+ASSERT(#legs == 1 and legs[1].recipe == 9006, "Remove this leg drops it, the other stays")
+-- on a window outside any leg: no Remove
+setSkill(101)
+MENU = nil
+R.Lane(9002).btn:Click("RightButton")
+ASSERT(MENU and not MenuEntry("Remove this leg (100-103)") and MenuEntry("Never use Bravo Belt"), "no leg here: nothing to remove")
+
+-- ---- the shopping list and Print to chat follow the route shown
+st = LV.Compute()
+ASSERT(st.view == "mine" and st.plan.steps[#st.plan.steps].recipeID == 9006, "My route ends with the pick")
+LASTLEG = nil
+frame.list:Click(); RunTimers()
+local want = 0
+for _, s2 in ipairs(st.plan.steps) do want = want + #s2.c.row.cost.parts end
+ASSERT(LASTLEG and LASTLEG.plan and #LASTLEG.cost.parts == want and LASTLEG.planTitle:find("(my route)", 1, true), "Shopping list: the route shown (My route): " .. tostring(LASTLEG and LASTLEG.planTitle))
+PRINTS = {}
+frame.print:Click(); RunTimers()
+ASSERT(plain(table.concat(PRINTS, "\n")):find("Foxtrot Robe", 1, true), "Print to chat names the picked recipe: " .. table.concat(PRINTS, " "))
+NS.ShowPlanList = oldShow
+
+-- ---- a step highlights its bar
+steps = R.Steps()
+steps[1]:Click(); RunTimers()
+ASSERT(R.Selected() == 1, "a step click marks the step")
+steps[1]:Click(); RunTimers()
+ASSERT(R.Selected() == nil, "and a second click clears it")
+-- right-click on a step: the same menu, no alternatives
+MENU = nil
+R.Steps()[1]:Click("RightButton")
+ASSERT(MENU and MenuEntry("Shopping list for this leg"), "step menu: the leg actions")
+
+-- ---- never use drops the leg
+MenuEntry("Never use " .. NS.RecipeName(R.Steps()[1].step.c.recipe)).cb(); RunTimers()
+ASSERT(next(select(2, LV.Legs(pick))) ~= nil, "never use excludes the recipe")
+LV.Reset(pick); NS.db.settings.levelRoute = nil; NS.LevelPathChanged(); RunTimers()
+
+-- ---- back to suggested
+setSkill(102)
+alpha = R.Lane(9001)
+alpha.btn:Click("LeftButton"); RunTimers()
+ASSERT(LV.HasPicks(pick) and frame.back:IsShown(), "a pick is there")
+frame.back:Click(); RunTimers()
+ASSERT(not LV.HasPicks(pick) and NS.db.settings.levelRoute == nil and not frame.back:IsShown() and plain(frame.title:GetText()):find("^Suggested"), "Back to suggested clears the picks and shows the suggestion")
+
+-- ---- the List toggle keeps the old table
+tg.list:Click(); RunTimers()
+ASSERT(NS.db.settings.levelView == "list" and not frame:IsShown() and #tableRows() >= 4, "List: the sortable table is back, the map is hidden")
+ASSERT(tg.list:GetText() == "Route map", "and the toggle offers the map")
+tg.list:Click(); RunTimers()
+ASSERT(NS.db.settings.levelView == nil and frame:IsShown() and #tableRows() == 0, "Route map: back on the map")
+""")
+print("\n".join(L39.eval("PRINTS").values()))
+print("ok: leveling route map")
 
 # ---- settings migration (loads a second copy of Core.lua, so keep it last)
 L.globals().CORE_SRC = open(os.path.join(ROOT, "Core.lua")).read()

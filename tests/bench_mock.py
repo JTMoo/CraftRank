@@ -134,6 +134,25 @@ do
   line("Leveling: rows + plan, candidates kept", best(function() NS.Leveling.Compute(true) end))
   s.mode = "level"
   line("RefreshUI, Leveling tab", best(function() NS.RefreshUI(true) end))
+  -- the route map over the whole profession (skill 1 to 300, all four caps): the programme, a hover on a bar, a click
+  PROFS[1].rank, PROFS[1].max = 1, 75
+  NS.RefreshProfessions(); RunTimers()
+  s.levelTarget = 300
+  local long = NS.Leveling.Compute(true)
+  print(string.format("leveling 1-300: %d windows, %d steps (%d crafts), %d stages, %d lanes", #long.windows, #long.plan.steps, long.plan.crafts, #long.stages, #long.lanes))
+  line("Leveling 1-300: grid + route + stages, fresh", best(function() NS.Leveling.Forget(); NS.Leveling.Compute() end))
+  line("Leveling 1-300: everything cached", best(function() NS.Leveling.Compute(true) end))
+  local leg = long.windows[1]
+  local picks = 0
+  line("Leveling 1-300: a route with a new leg (hover or click)", best(function()
+    picks = picks + 1
+    local cs = NS.Leveling.Compute(true)
+    cs.planFor(NS.Leveling.LegsWith({}, leg.recipeID, leg.lo, leg.lo + 1 + picks))
+  end))
+  line("RefreshUI, route map 1-300", best(function() NS.RefreshUI(true) end))
+  s.levelTarget = nil
+  PROFS[1].rank, PROFS[1].max = 118, 150
+  NS.RefreshProfessions(); RunTimers()
   s.mode = "crafts"
 end
 s.includeUnlearned, s.unlearnedAll = false, false
