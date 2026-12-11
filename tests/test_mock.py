@@ -7913,7 +7913,7 @@ ASSERT(seq(st.plan) == "9005:100-103 9005:103-118 9006:118-125", "the route has 
 local merged = LV.Merged(st.plan)
 ASSERT(#merged == 2 and merged[1].recipeID == 9005 and merged[1].from == 100 and merged[1].to == 118 and merged[1].chosen and merged[2].recipeID == 9006, "merged: one Echo Cap step 100-118, marked as a pick")
 ASSERT(merged[1].crafts == st.plan.steps[1].crafts + st.plan.steps[2].crafts and merged[1].cost == st.plan.steps[1].cost + st.plan.steps[2].cost, "its crafts and cost add up")
-ASSERT(#R.Steps() == 2 and plain(R.Steps()[1].range:GetText()) == "100-118" and plain(R.Steps()[1].sub:GetText()):find("your pick", 1, true), "the step list shows one step 100-118, your pick")
+ASSERT(#R.Steps() == 2 and plain(R.Steps()[1].range:GetText()) == "100-118" and R.Steps()[1].range:GetText():find("66b3ff", 1, true) and not plain(R.Steps()[1].sub:GetText()):find("your pick", 1, true), "the step list shows one step 100-118, your pick (its range in blue, no words)")
 -- the bar keeps its two outlines (gold for the suggested part, blue for the pick)
 local nOut = 0
 for k = 1, 4 do if R.Lane(9005).out[k][1]:IsShown() then nOut = nOut + 1 end end
@@ -8023,6 +8023,68 @@ ASSERT(NS.db.settings.levelView == "list" and not frame:IsShown() and #tableRows
 ASSERT(tg.list:GetText() == "Route map", "and the toggle offers the map")
 tg.list:Click(); RunTimers()
 ASSERT(NS.db.settings.levelView == nil and frame:IsShown() and #tableRows() == 0, "Route map: back on the map")
+
+-- ---- declutter round: what the map no longer says
+ASSERT(not frame.hint, "no prose hint line under the legend (the bar tooltips end with their clicks)")
+for _, ln in ipairs(R.Lanes()) do
+  ASSERT(not plain(ln.sub:GetText()):find("learn", 1, true) and plain(ln.sub:GetText()):find("/craft", 1, true), "lane sub line: the cost per craft only: " .. plain(ln.sub:GetText()))
+end
+-- the Shift-click line is left out when it would do the same as a click
+for _, ln in ipairs(R.Lanes()) do
+  local x = ln.w.lo
+  local info = LV.LegInfo(LV.Compute(), ln.w, x, false)
+  setSkill(x)
+  local t2 = tip(ln.btn)
+  if info and LV.NextCap(x, LV.Compute().target) == info.to then
+    ASSERT(t2:find("Click: use it", 1, true) and not t2:find("Shift-click", 1, true), "no Shift-click line that repeats the click: " .. t2)
+  end
+  ASSERT(not t2:find(" per craft", 1, true), "no reagent list in the bar tooltip (the shopping list has it): " .. t2)
+end
+-- the status line: no count of crafts, no estimated colours on the map
+local status = ""
+for _, f in ipairs(FindAll(function(f) return f.GetText and f:IsShown() end, NS.UI.Frame())) do status = status .. " " .. plain(f:GetText() or "") end
+ASSERT(not status:find("give skill-ups", 1, true) and not status:find("estimated colours", 1, true), "status line without the craft count and the estimate note on the map")
+
+-- ---- bug: legs the skill has passed counted as picks for ever
+LV.Reset(pick)
+LV.SetLeg(pick, 9002, 80, 95)
+LV.SetLeg(pick, 9001, 90, 104)
+legs = LV.Legs(pick)
+ASSERT(#legs == 1 and legs[1].recipe == 9001 and legs[1].from == 100 and legs[1].to == 104, "a leg below the skill is dropped, one across it starts at the skill: " .. #legs)
+LV.Reset(pick)
+LV.SetLeg(pick, 9002, 80, 95)
+ASSERT(not LV.HasPicks(pick), "only passed legs: no picks, so no My route and no Back to suggested")
+LV.Reset(pick); NS.db.settings.levelRoute = nil; NS.LevelPathChanged(); RunTimers()
+
+-- ---- bug: a recipe used again after a Train step asked to be learned a second time
+do
+  local c = { learned = false, recipeID = 1, row = { cost = { parts = {} }, net = 0, yield = 1 } }
+  local plan = { steps = { { c = c, recipeID = 1, from = 140, to = 150, crafts = 2 }, { train = true, from = 150, to = 150 },
+                           { c = c, recipeID = 1, from = 150, to = 154, crafts = 3 } }, learnRows = { c.row } }
+  ASSERT(#LV.LegRow(plan, plan.steps[1], "a").learnRows == 1 and #LV.LegRow(plan, plan.steps[3], "b").learnRows == 0,
+    "a leg's shopping list has the recipe to learn only on its first step")
+end
+
+-- ---- bug: a selected step stayed marked after the route changed under it
+R.Steps()[1]:Click(); RunTimers()
+ASSERT(R.Selected() == 1, "a step is selected")
+NS.LevelRefresh(); RunTimers()
+ASSERT(R.Selected() == 1, "a refresh that builds the same route keeps it")
+local oldTarget = NS.db.settings.levelTarget
+NS.db.settings.levelTarget = 112; NS.LevelPathChanged(); RunTimers()
+ASSERT(R.Selected() == nil, "another target: the old selection is dropped")
+NS.db.settings.levelTarget = oldTarget; NS.LevelPathChanged(); RunTimers()
+
+-- ---- bug: the List toggle flipped the setting with nothing changing when there was no map to draw
+local origCompute = LV.Compute
+LV.Compute = function(...) local s2 = origCompute(...); s2.windows = {}; return s2 end
+NS.LevelPathChanged(); RunTimers()
+ASSERT(tg.list:IsShown() and not tg.list:IsEnabled() and tg.list.reason and tg.list:GetText() == "List", "no map to draw: the List toggle is off and says why")
+tg.list:Click(); RunTimers()
+ASSERT(NS.db.settings.levelView == nil, "and a click changes nothing")
+LV.Compute = origCompute
+NS.LevelPathChanged(); RunTimers()
+ASSERT(tg.list:IsEnabled() and tg.list.reason == nil and frame:IsShown(), "with the map back the toggle works again")
 """)
 print("\n".join(L39.eval("PRINTS").values()))
 print("ok: leveling route map")

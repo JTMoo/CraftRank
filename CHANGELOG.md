@@ -2,7 +2,13 @@
 
 One section per version, newest first. The section of the version in `CraftRank.toc` is the body of that version's GitHub release (`tools/release_notes.py`). Add a line here with every change that alters behaviour; when the version is bumped, rename `Unreleased` to the new version and date.
 
-## Unreleased
+## 0.25.1 (2026-12-11)
+
+- **Leveling map, less text.** A recipe's second line is only its cost per craft (a grey name still means not learned; the recipe price is in the tooltip). The hint line under the legend is gone (every bar tooltip ends with its clicks). Route steps drop "your pick" (the range turns blue instead, like the outline) and "nearest trainer". The bar tooltip no longer lists the reagents (the shopping list does) nor a Shift-click line that does the same as a click. The status line drops "N crafts give skill-ups", and "N with estimated colours" shows only in the List view, where the ~ marks are.
+- Fixed: "learn first" (and the recipe in a leg's shopping list) came back on every later step of the same recipe, e.g. after a Train step.
+- Fixed: legs below your current skill counted as picks for ever, so **My route** and **Back to suggested** stayed on for a route identical to the suggestion. Passed legs are dropped (a leg across your skill starts at it).
+- Fixed: a selected route step stayed marked after the route changed (new target, profession or picks), highlighting an unrelated step. Clicking a step now also scrolls its recipe's lane into view, and switching profession starts the lanes at the top.
+- Fixed: with no map to draw, the **List** toggle read "Route map" and flipped the setting on every click with nothing changing. It now follows the setting and is off, with the reason in its tooltip, when there is no map.
 
 ## 0.25.0 (2026-12-11)
 

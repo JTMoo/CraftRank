@@ -31,11 +31,20 @@ local route, S                   -- the frame, the state shown
 local laneUI, stepUI = {}, {}
 local tickText, tickLine, bandTex, capLine, capText, dashTex = {}, {}, {}, {}, {}, {}
 local offset, stepOff, showAll, selStep = 0, 0, false, nil
+local selPlan, shownPick          -- the route a selected step belongs to (planSig), the profession on screen
 local visible = {}               -- lane data in view order (all of them), `laneOf[recipeID]` = its row in view or nil
 local laneOf = {}
 local H                          -- ns.LevelUIH
 
 -- ---- Geometry
+
+-- The route's steps as one string: a refresh that rebuilds the same route keeps the selection, another route drops it.
+local function planSig(plan)
+  if not plan then return nil end
+  local t = { plan.from, plan.to }
+  for _, st in ipairs(L.Merged(plan)) do t[#t + 1] = (st.recipeID or "t") .. ":" .. st.from .. "-" .. st.to end
+  return table.concat(t, ",")
+end
 
 local function span() return math.max(1, (S and S.target or 1) - (S and S.skill or 0)) end
 local function px(s) return (s - S.skill) * BAR_W / span() end
@@ -58,15 +67,6 @@ local function colorOf(ln, name)
 end
 
 -- ---- Tooltips
-
-local function reagentLine(c)
-  local parts = {}
-  for i, p in ipairs(c.row.cost.parts) do
-    if i > 3 then parts[#parts + 1] = ("+%d more"):format(#c.row.cost.parts - 3); break end
-    parts[#parts + 1] = ("%s x%s"):format(ns.ItemName(p.itemID) or "?", ns.FormatCount(p.count))
-  end
-  return table.concat(parts, ", ") .. " per craft"
-end
 
 local function colorAt(c, s)
   local _, name = ns.SkillChance(c.colors, s)
@@ -94,12 +94,11 @@ local function barTip(tt, ln, x)
   if info.learn > 0 then mats = mats .. ", recipe " .. ns.Money(info.learn) end
   tt:AddLine(mats, 0.9, 0.9, 0.9, true)
   if not c.learned then H.recipeSourceLines(tt, { learned = false, c = c, perCraft = c.perCraft }) end
-  tt:AddLine(reagentLine(c), 0.6, 0.6, 0.6, true)
   H.priceyLines(tt, c, w.pricey, w.excl)
   tt:AddLine(L.CompareText(info.cmp, whoText()), 0.6, 0.6, 0.6, true)
   tt:AddLine(("Click: use it %d-%d"):format(info.from, info.to), H.GREEN[1], H.GREEN[2], H.GREEN[3])
   local cap = L.NextCap(x, S.target)
-  if cap > x then tt:AddLine(("Shift-click: use it to %d"):format(cap), 0.6, 0.6, 0.6) end
+  if cap > x and cap ~= info.to then tt:AddLine(("Shift-click: use it to %d"):format(cap), 0.6, 0.6, 0.6) end
   tt:AddLine("Right-click: more", 0.6, 0.6, 0.6)
 end
 
@@ -221,7 +220,9 @@ local function stepClick(btn)
     R.Update(S)
     return "off"
   end
-  selStep = btn.index
+  selStep, selPlan = btn.index, planSig(S.plan)
+  local row = laneOf[st.recipeID]
+  if row and (row <= offset or row > offset + LANES) then offset = row - 1 end -- its bar was scrolled away: show it
   R.Update(S)
 end
 
@@ -381,7 +382,7 @@ function R.Build(panel)
   route.pos:SetJustifyH("LEFT")
   route.up = arrow("^", LABEL_X + 128, -62, -1, "Scroll the lanes up (or use the mouse wheel).")
   route.down = arrow("v", LABEL_X + 146, -62, 1, "Scroll the lanes down (or use the mouse wheel).")
-  route.all = smallButton("Show all", LABEL_X, -404, 100, function()
+  route.all = smallButton("Show all", LABEL_X, -390, 100, function()
     showAll = not showAll
     offset = 0
     R.Update(S)
@@ -423,11 +424,6 @@ function R.Build(panel)
   legend(FILL.green[1], FILL.green[2], FILL.green[3], "sometimes")
   legend(GOLD_RGB[1], GOLD_RGB[2], GOLD_RGB[3], "suggested", true)
   legend(BLUE_RGB[1], BLUE_RGB[2], BLUE_RGB[3], "your pick", true)
-  route.hint = route:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-  route.hint:SetPoint("TOPLEFT", route, "TOPLEFT", LABEL_X + 2, -386)
-  route.hint:SetWidth(BAR_X + BAR_W - LABEL_X)
-  route.hint:SetJustifyH("LEFT")
-  route.hint:SetText("Click a bar: use it from there. Shift: to the next train cap. Right-click: more.")
   -- the route on the right
   local line = tex(route, "ARTWORK", 0.5, 0.45, 0.25, 0.6)
   pin(line, route, RX - 12, LANE_Y + 14, 1, 380)
@@ -561,9 +557,7 @@ local function drawLane(i, ln)
   local item = c.itemID and ns.ItemName(c.itemID)
   if item and item ~= "" then name = item end
   ui.name:SetText((grey and "|cff808080" or "|cffffffff") .. name .. "|r" .. (w.excl and "  |cff808080never used|r" or ""))
-  local bits = { ns.Money(c.row.costTotal or 0) .. "/craft" }
-  if not c.learned and c.learnCost then bits[#bits + 1] = "learn " .. ns.Money(c.learnCost) end
-  local sub = table.concat(bits, " | ")
+  local sub = ns.Money(c.row.costTotal or 0) .. "/craft"
   if w.pricey then sub = sub .. "  " .. H.RED .. "pricey|r" end
   ui.sub:SetText(sub)
   ui.label:Show(); ui.btn:Show(); ui.bg:Show()
@@ -688,18 +682,16 @@ local function stepText(st)
   return ("%s%sx %s|r"):format(H.LINK, ns.FormatCount(st.crafts), ns.RecipeName(st.c.recipe))
 end
 
-local function stepSub(st)
+local function stepSub(st, learnHere)
   if st.train then
     local info = st.info or {}
     local bits = {}
     if info.cost and info.cost > 0 then bits[#bits + 1] = ns.Money(info.cost) end
-    if info.where and info.where[1] then bits[#bits + 1] = "nearest trainer" end
     if st.levelShort then bits[#bits + 1] = ("needs level %d"):format(st.levelShort) end
     return table.concat(bits, " | ")
   end
   local bits = { ns.Money(st.cost or 0) }
-  if not st.c.learned and st.c.learnCost then bits[#bits + 1] = "learn first" end
-  if st.chosen then bits[#bits + 1] = "your pick" end
+  if learnHere then bits[#bits + 1] = "learn first" end
   local text = table.concat(bits, " | ")
   local flag
   if st.pricey then flag = "pricey"
@@ -714,6 +706,11 @@ local function drawSteps()
   local plan = S.plan
   local steps = plan and L.Merged(plan) or {}
   stepOff = math.max(0, math.min(stepOff, math.max(0, #steps - STEP_ROWS)))
+  -- "learn first" only on the first step of an unlearned recipe (a recipe used again after a Train step is bought already)
+  local firstUse, seen = {}, {}
+  for i, st in ipairs(steps) do
+    if st.c and not st.c.learned and st.c.learnCost and not seen[st.recipeID] then seen[st.recipeID] = true; firstUse[i] = true end
+  end
   for i = 1, STEP_ROWS do
     local b = stepUI[i]
     local idx = i + stepOff
@@ -721,9 +718,10 @@ local function drawSteps()
     b.step, b.index = st, idx
     if st then
       b.num:SetText(idx .. ".")
-      b.range:SetText(st.train and tostring(st.from) or ("%d-%d"):format(st.from, st.to))
+      local range = st.train and tostring(st.from) or ("%d-%d"):format(st.from, st.to)
+      b.range:SetText(st.chosen and ("|cff66b3ff%s|r"):format(range) or range) -- blue: your pick, like its outline
       b.main:SetText(stepText(st))
-      local sub = stepSub(st)
+      local sub = stepSub(st, firstUse[idx])
       b.sub:SetText(sub)
       b.selTex:SetShown(selStep == idx)
       b:Show()
@@ -756,6 +754,10 @@ function R.Update(state)
   H = H or ns.LevelUIH
   if not route then R.Build(H.panel()) end
   route:Show()
+  -- another profession: start at the top; another plan (target, picks, prices): a step selected in the old one means nothing
+  local pickID = S.pick and S.pick.id
+  if pickID ~= shownPick then offset, stepOff, showAll, shownPick = 0, 0, false, pickID end
+  if selStep and planSig(S.plan) ~= selPlan then selStep, selPlan = nil, nil end
   if S.plan then L.Merged(S.plan) end -- numbers the steps the bars refer to
   local pick = S.pick
   -- lanes in view
@@ -829,4 +831,4 @@ function R.Steps()
 end
 function R.Selected() return selStep end
 function R.ShowAll() return showAll end
-function R.Reset() offset, stepOff, showAll, selStep = 0, 0, false, nil end
+function R.Reset() offset, stepOff, showAll, selStep, selPlan = 0, 0, false, nil, nil end

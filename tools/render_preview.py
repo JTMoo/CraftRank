@@ -1883,7 +1883,7 @@ def s_route_train(L, ctx):
 
 
 
-@state("leveling_status_line", "Leveling status line: crafts, prices, estimated colours, market scan (no 'without skill data' part any more)")
+@state("leveling_status_line", "Leveling status line: prices and market scan (the craft count is gone, estimated colours only in the List view)")
 def s_level_status(L, ctx):
     L.execute(LEVEL_LUA + """SlashCmdList.CRAFTRANK("level"); RunTimers()""")
     return {"roots": ["CraftRankFrame"]}
