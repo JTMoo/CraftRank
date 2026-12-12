@@ -5918,6 +5918,15 @@ c = NS.SkillColors(101, { learnSkill = 60 })
 ASSERT(c.gray == 95 and c.green < 95 and c.yellow < c.green, "the client's gray is used as the exact gray edge: " .. c.yellow .. "/" .. c.green .. "/" .. c.gray)
 ASSERT(not NS.NoteGray(101, 0) and not NS.NoteGray(101, "x") and not NS.NoteGray(101, 95), "no value, a bad value or the same value again stores nothing")
 RECIPES[101].trivial = nil; RECIPES[103].trivial = nil
+-- gray exact plus one green sighting pins yellow down (green is halfway between yellow and gray)
+NS.recipeDB.all[9915] = { 999, 201, 1, 1, 100, "Tied edges", { 1, 1 } }
+NS.db.colorGray[9915] = 160
+NS.NoteColor(9915, 2, 140) -- green at 140: green <= 140, so yellow <= 2 * 140 - 160 (+1)
+c = NS.SkillColors(9915)
+ASSERT(c.gray == 160 and c.green <= 140 and c.yellow <= 121, "gray exact and green seen at 140: yellow at or below 121: " .. c.yellow .. "/" .. c.green .. "/" .. c.gray)
+NS.NoteColor(9915, 1, 139) -- yellow at 139: green is exactly 140, so yellow is 120 (within a point)
+c = NS.SkillColors(9915)
+ASSERT(c.green == 140 and c.yellow >= 119 and c.yellow <= 121, "and one yellow sighting next to it makes both exact: " .. c.yellow .. "/" .. c.green)
 
 ''')
 print("\n".join(L26.eval("PRINTS").values()))

@@ -161,6 +161,19 @@ end
 function ns.SkillColors(recipeID, recipe)
   local R = learnSkillOf(recipeID, recipe)
   local lo, hi, own = colorBounds(recipeID, recipe)
+  -- with gray exact, green = (yellow + gray) / 2 (within a point, true for every craft with all edges proven) ties the
+  -- two other edges: a range on green is a range on yellow and the reverse. In game the client gives gray exactly
+  -- (maxTrivialLevel) and only the colour at your skill for the rest, so this is what pins yellow down as you level.
+  if lo[3] ~= NO_LO and hi[3] ~= NO_HI and lo[3] + 1 == hi[3] then
+    local t = hi[3]
+    local yLo, yHi, gLo, gHi = lo[1], hi[1], lo[2], hi[2]
+    local function tighten(i, l, h)
+      local nl, nh = math.max(lo[i], l), math.min(hi[i], h)
+      if nl < nh then lo[i], hi[i] = nl, nh end -- never into a contradiction
+    end
+    tighten(1, gLo ~= NO_LO and 2 * gLo - t or NO_LO, gHi ~= NO_HI and 2 * gHi - t + 1 or NO_HI)
+    tighten(2, yLo ~= NO_LO and math.floor((yLo + 1 + t) / 2) - 1 or NO_LO, yHi ~= NO_HI and math.floor((yHi + t) / 2) + 1 or NO_HI)
+  end
   local any = false
   for i = 1, 3 do if lo[i] ~= NO_LO or hi[i] ~= NO_HI then any = true end end
   if R == 0 and not any then return nil end
