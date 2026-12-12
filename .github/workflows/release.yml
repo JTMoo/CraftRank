@@ -10,7 +10,11 @@
 #
 # Run by hand (Actions, "Release", Run workflow) from main to re-run the same logic. From any other branch,
 # or with "dry run" ticked, it only builds and keeps the zips as a workflow artifact: no tag, no release.
-# The CurseForge workflow is separate and disabled (curseforge.yml.disabled).
+# CurseForge: a new release (create or fill) also uploads CraftRank-<version>.zip to CurseForge
+# (tools/curseforge_upload.py, secret CF_API_KEY, project ID in CraftRank.toc; beta below 1.0.0).
+# A run that only builds checks the CurseForge token and game version without uploading.
+# Run by hand with "curseforge" ticked to upload a version whose GitHub release already exists
+# (when the CurseForge step of its run failed).
 
 name: Release
 
@@ -21,6 +25,10 @@ on:
     inputs:
       dry_run:
         description: "Build and verify only: no tag, no release, keep the zips as a workflow artifact"
+        type: boolean
+        default: false
+      curseforge:
+        description: "Upload this version to CurseForge even if its GitHub release already exists (when the CurseForge step failed)"
         type: boolean
         default: false
 
@@ -124,11 +132,11 @@ jobs:
           { echo '### Release notes'; echo; cat notes.md; } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Build the zips
-        if: steps.decide.outputs.action != 'skip'
+        if: steps.decide.outputs.action != 'skip' || github.event.inputs.curseforge == 'true'
         run: python3 tools/build_release.py
 
       - name: Verify the zips
-        if: steps.decide.outputs.action != 'skip'
+        if: steps.decide.outputs.action != 'skip' || github.event.inputs.curseforge == 'true'
         run: |
           python3 tools/build_release.py --verify
           { echo '### Zips'; echo '```'; ls -l dist; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
@@ -190,6 +198,26 @@ jobs:
           url=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq .html_url)
           echo "Release: $url"
           echo "Release: $url" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload to CurseForge
+        if: steps.decide.outputs.publish == 'true' && (steps.decide.outputs.action != 'skip' || github.event.inputs.curseforge == 'true')
+        env:
+          CF_API_KEY: ${{ secrets.CF_API_KEY }}
+          CF_GAME_VERSION_ID: ${{ vars.CF_GAME_VERSION_ID }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          python3 tools/curseforge_upload.py --version "$VERSION" | tee cf.txt
+          { echo '### CurseForge'; echo '```'; cat cf.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Check CurseForge (no upload)
+        if: steps.decide.outputs.publish != 'true'
+        env:
+          CF_API_KEY: ${{ secrets.CF_API_KEY }}
+          CF_GAME_VERSION_ID: ${{ vars.CF_GAME_VERSION_ID }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          if [ -z "$CF_API_KEY" ]; then echo "::warning::No CF_API_KEY secret: CurseForge not checked."; exit 0; fi
+          python3 tools/curseforge_upload.py --version "$VERSION" --check
 
       - name: Keep the zips (no release made)
         if: steps.decide.outputs.action != 'skip' && steps.decide.outputs.publish != 'true'
