@@ -4,7 +4,7 @@ local _, ns = ...
 --   1. Own minimap button (drag to move around the minimap, hide with /crank minimap)
 --   2. The client's addon menu on the minimap (AddonCompartmentFunc in the .toc)
 
-local ICON = "Interface\\Icons\\INV_Misc_Coin_02"
+local ICON = "Interface\\AddOns\\CraftRank\\Media\\LogoMinimap"
 local button
 
 local function showTooltip(owner)
@@ -50,7 +50,7 @@ function ns.InitMinimap()
   icon:SetTexture(ICON)
   icon:SetSize(20, 20)
   icon:SetPoint("TOPLEFT", 7, -5)
-  icon:SetTexCoord(0.05, 0.95, 0.05, 0.95)
+  icon:SetTexCoord(0.04, 0.96, 0.04, 0.96)
 
   local border = button:CreateTexture(nil, "OVERLAY")
   border:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")

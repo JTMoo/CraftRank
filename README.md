@@ -1,4 +1,4 @@
-# CraftRank
+# <img src="docs/logo/logo-512.png" width="40" align="top" alt=""> CraftRank
 
 WoW Forever addon: ranks your crafts, vendor flips and profession leveling by profit, from its own auction house scan (or Auctioneer / Auctionator).
 
@@ -9,7 +9,7 @@ WoW Forever addon: ranks your crafts, vendor flips and profession leveling by pr
 
 ## Getting started
 
-- Open CraftRank with `/crank` or the minimap coin. A short guided tour starts the first time (replay: the **?** button or `/crank tour`).
+- Open CraftRank with `/crank` or the minimap button. A short guided tour starts the first time (replay: the **?** button or `/crank tour`).
 - Open the auction house: CraftRank scans it by itself (or use its **CraftRank** tab, **Scan auction house**).
 - Open each profession window once so your recipes are read.
 - Tabs: **Crafts** (click a row for its shopping list, right-click for a menu), **Vendor flips**, **Leveling** (plan a profession to a target skill), **Cooldowns** (Transmutes, Mooncloth, Salt Shaker by profit per day).

@@ -2,6 +2,10 @@
 
 One section per version, newest first. The section of the version in `CraftRank.toc` is the body of that version's GitHub release (`tools/release_notes.py`). Add a line here with every change that alters behaviour; when the version is bumped, rename `Unreleased` to the new version and date.
 
+## 0.26.1 (2026-12-12)
+
+- **CraftRank has its own logo**: an anvil with rising gold bars, in the addon list and on the minimap button (was a plain coin).
+
 ## 0.26.0 (2026-12-12)
 
 - **Exact skill colours for nearly every craft.** Yellow, green and gray now come from the game's own data table (SkillLineAbility of the WoW Forever client, via wago.tools): 2,431 of 2,437 bundled crafts, Alchemy included, instead of estimates. The table agrees with every edge players proved. Green is halfway between yellow and gray rounded down, and crafts that go from orange straight to gray (Smelt Steel) are shown that way.
