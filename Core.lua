@@ -44,6 +44,7 @@ local defaults = {
   shopQty = {},      -- [recipeID] = number of crafts last used in the shopping list
   levelPlans = {},   -- [charKey#line] = { legs = { { recipe, from, to } }, excluded = { [recipeID] = true } }: the Leveling route the user picked (0.23.0 saved `choices`, same ranges)
   ignored = {},      -- [itemID] = true: items hidden with "Hide this item" in the row menu (/crank unhide, options page)
+  colorGray = {},    -- [recipeID] = skill at which the craft turns gray, as the client reports it (maxTrivialLevel; Leveling.lua ns.NoteGray)
   colorSeen = {},    -- [recipeID] = { yLo, yHi, gLo, gHi, tLo, tHi }: colour edges narrowed by what this account saw in its profession windows (Leveling.lua ns.NoteColor; 0 = no bound)
   settingsVersion = 5, -- one-time settings migrations done (see ADDON_LOADED)
   errors = {},       -- last 20 caught errors, see /crank errors

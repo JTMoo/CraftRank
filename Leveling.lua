@@ -78,6 +78,26 @@ function ns.NoteColor(recipeID, diff, skill)
   return changed
 end
 
+-- The client's gray edge for a craft (`maxTrivialLevel` of the recipe info: the game's own data, the skill at which the
+-- craft turns gray). Kept in `CraftRankDB.colorGray[id]`, but only while it agrees with the colour the client shows at
+-- the scanned skill (gray exactly when skill >= it); a value that disagrees is never stored and is counted in
+-- `ns.grayCheck` (/crank selftest says how many agreed). Returns true when it was stored.
+ns.grayCheck = { agree = 0, disagree = 0, missing = 0 }
+function ns.NoteGray(recipeID, gray, diff, skill)
+  if not ns.db or type(recipeID) ~= "number" then return false end
+  gray = tonumber(gray)
+  if not gray or gray < 1 or gray > 1000 then ns.grayCheck.missing = ns.grayCheck.missing + 1; return false end
+  diff, skill = tonumber(diff), tonumber(skill)
+  if diff and skill then
+    if (diff == 3) ~= (skill >= gray) then ns.grayCheck.disagree = ns.grayCheck.disagree + 1; return false end
+    ns.grayCheck.agree = ns.grayCheck.agree + 1
+  end
+  if type(ns.db.colorGray) ~= "table" then ns.db.colorGray = {} end
+  if ns.db.colorGray[recipeID] == gray then return false end
+  ns.db.colorGray[recipeID] = gray
+  return true
+end
+
 -- lo[3], hi[3] for a craft (NO_LO / NO_HI = no bound), and whether our own sightings took part.
 local function colorBounds(recipeID, recipe)
   local dLo, dHi = { NO_LO, NO_LO, NO_LO }, { NO_HI, NO_HI, NO_HI }
@@ -108,6 +128,8 @@ local function colorBounds(recipeID, recipe)
     end
   end
   if type(recipe) == "table" and recipe.learned ~= false and observe(oLo, oHi, recipe.diff, recipe.diffSkill) then own = true end
+  local gray = ns.db and type(ns.db.colorGray) == "table" and tonumber(ns.db.colorGray[recipeID])
+  if gray and gray > 1 then oLo[3], oHi[3] = gray - 1, gray; own = true end -- the client's own number: exact
   local lo, hi = {}, {}
   for i = 1, 3 do
     lo[i], hi[i] = math.max(dLo[i], oLo[i]), math.min(dHi[i], oHi[i])

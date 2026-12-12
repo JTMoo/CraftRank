@@ -5904,6 +5904,20 @@ PROFSKILL = nil
 local c = NS.SkillColors(101, { diff = 2, diffSkill = 77, learnSkill = 60 })
 ASSERT(c and c.green <= 77, "a scanned green at 77 is honoured by the thresholds")
 ASSERT(stored[101].learned == false or (type(NS.db.colorSeen[101]) == "table" and NS.db.colorSeen[101][4] == 77), "the scan adds the colour to the account's colour memory")
+-- the client's own gray edge (maxTrivialLevel): believed when it agrees with the colour shown, exact from then on
+NS.db.colorGray = {}
+NS.grayCheck = { agree = 0, disagree = 0, missing = 0 }
+RECIPES[101].diff = 2; RECIPES[101].trivial = 95    -- green at 77, gray from 95: agrees
+RECIPES[103].diff = 0; RECIPES[103].trivial = 70    -- orange at 77 but "gray from 70": disagrees, never stored
+PROFESSION = "Testing"; PROFSKILL = 77
+Fire("TRADE_SKILL_LIST_UPDATE"); RunTimers()
+PROFSKILL = nil
+ASSERT(NS.db.colorGray[101] == 95 and NS.db.colorGray[103] == nil, "the client's gray edge is kept only where it agrees with the colour shown")
+ASSERT(NS.grayCheck.agree >= 1 and NS.grayCheck.disagree >= 1, "and the check is counted for /crank selftest")
+c = NS.SkillColors(101, { learnSkill = 60 })
+ASSERT(c.gray == 95 and c.green < 95 and c.yellow < c.green, "the client's gray is used as the exact gray edge: " .. c.yellow .. "/" .. c.green .. "/" .. c.gray)
+ASSERT(not NS.NoteGray(101, 0) and not NS.NoteGray(101, "x") and not NS.NoteGray(101, 95), "no value, a bad value or the same value again stores nothing")
+RECIPES[101].trivial = nil; RECIPES[103].trivial = nil
 
 ''')
 print("\n".join(L26.eval("PRINTS").values()))

@@ -7,6 +7,22 @@ local COMMON = { 2589, 2592, 2770, 4306, 2447 } -- Linen Cloth, Wool Cloth, Copp
 
 local function typeName(v) return v == nil and "nil" or type(v) end
 
+-- 0.25.2: the client's gray edge per recipe (maxTrivialLevel) against the colours it shows
+local function checkGray(out)
+  local g = ns.grayCheck or {}
+  local n = 0
+  for _ in pairs(ns.db and type(ns.db.colorGray) == "table" and ns.db.colorGray or {}) do n = n + 1 end
+  local seen = (g.agree or 0) + (g.disagree or 0)
+  if seen == 0 and n == 0 then
+    out("SKIP", "gray edge from the client (maxTrivialLevel): open a profession window first")
+  elseif (g.disagree or 0) == 0 and n > 0 then
+    out("PASS", ("gray edge from the client: %d crafts known, %d checked against the colour shown, all agree"):format(n, seen))
+  else
+    out("FAIL", ("gray edge from the client: %d agree, %d disagree with the colour shown, %d without a value (%d stored)"):format(
+      g.agree or 0, g.disagree or 0, g.missing or 0, n))
+  end
+end
+
 local function checkPriceSource(out)
   local src = ns.Prices.SourceName()
   if not src then out("FAIL", "price source: no prices yet (scan the auction house with CraftRank, CraftRank tab at the AH, or install Auctioneer or Auctionator)"); return end
@@ -349,6 +365,7 @@ function ns.SelfTest()
     function() checkMarket(out) end,
     function() checkFaction(out) end,
     function() checkData(out) end,
+    function() checkGray(out) end,
   }
   ns.Print("Self-test, client build " .. tostring((select(2, GetBuildInfo()))) .. ":")
   for i, check in ipairs(checks) do
