@@ -8,51 +8,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import mockenv
 
 L = mockenv.load()
-L.execute(r'''
-CRAFTRANK_RAISE = true
-Fire("ADDON_LOADED", "CraftRank")
-math.randomseed(42)
-local N_PRICED, N_RECIPES, N_CHARS, PER_CHAR = 3000, 800, 6, 400
--- priced items
-for i = 1, N_PRICED do
-  local id = 10000 + i
-  NAMES[id] = "Item " .. i
-  AH[id] = math.random(50, 50000)
-  if math.random() < 0.7 then SEEN[id] = math.random(1, 300) end
-end
--- vendor items: every bundled one gets a name and an AH price
-local vendorIDs = NS.VendorDB.AllItems()
-for _, id in ipairs(vendorIDs) do
-  NAMES[id] = NAMES[id] or ("Vendor item " .. id)
-  local v = NS.VendorDB.Get(id)
-  AH[id] = math.floor((v and v.unit or 100) * (0.5 + math.random() * 1.5)) + 1
-end
--- recipe universe: outputs are priced items, reagents are priced items or other recipes' outputs
-local universe = {}
-for r = 1, N_RECIPES do
-  local reagents = {}
-  for k = 1, math.random(2, 4) do
-    local item
-    if math.random() < 0.25 and r > 10 then item = universe[math.random(1, r - 1)].output
-    else item = 10000 + math.random(1, N_PRICED) end
-    reagents[#reagents + 1] = { items = { item }, count = math.random(1, 5) }
-  end
-  universe[r] = { name = "Recipe " .. r, profession = (r % 2 == 0) and "Alchemy" or "Tailoring",
-                  output = 10000 + math.random(1, N_PRICED), qtyMin = 1, qtyMax = math.random(1, 2),
-                  learned = true, reagents = reagents }
-end
-local function copy(r) local c = {}; for k, v in pairs(r) do c[k] = v end return c end
-local me = NS.CharKey()
-for c = 1, N_CHARS do
-  local key = c == 1 and me or ("Alt" .. c .. "-Realm")
-  NS.db.chars[key] = NS.db.chars[key] or { recipes = {} }
-  local recipes = NS.db.chars[key].recipes
-  local n = 0
-  for r = 1, N_RECIPES do
-    if math.random() < PER_CHAR / N_RECIPES then recipes[r] = copy(universe[r]); n = n + 1 end
-  end
-end
-''')
+L.execute(open(os.path.join(mockenv.ROOT, "tests", "bench_data.lua")).read())
 
 L.execute(r'''
 local function ms(fn, reps)
@@ -195,52 +151,17 @@ end
 s.mode = "crafts"
 
 -- market: aggregate a 60k-entry replicate list (CHUNK entries per frame), then rank with market data
-AuctionHouseFrame = CreateFrame("Frame", "AuctionHouseFrame")
-Fire("AUCTION_HOUSE_SHOW"); AuctionHouseFrame:Show()
+MARKET_OPEN()
 local M = NS.Market
 line("  Rank, AH open, before any scan", ms(function() NS.Rank() end, 3))
-local N_ENTRIES, N_PRICED = 60000, 3000
-local sellers = {}
-for i = 1, 800 do sellers[i] = "Seller" .. i end
-local REPL = {}
-local setList = {}
-for id in pairs(M.Relevant(true)) do setList[#setList + 1] = id end
-table.sort(setList)
-print(string.format("relevant set: %d items (%d bundled recipe outputs and reagents, recipe items and every vendor item)", #setList, #setList))
-for i = 1, N_ENTRIES do
-  local id = math.random() < 0.7 and setList[math.random(1, #setList)] or (30000000 + math.random(1, 20000))
-  REPL[i] = { "n", 1, math.random(1, 20), 1, true, 1, "", 0, 0, math.random(100, 90000), 0, nil, nil, sellers[math.random(1, 800)], "x", 0, id, true }
-end
-C_AuctionHouse = {
-  ReplicateItems = function() end,
-  GetNumReplicateItems = function() return #REPL end,
-  GetReplicateItemInfo = function(i) return table.unpack(REPL[i], 1, 18) end,
-  GetReplicateItemTimeLeft = function(i) return (i * 7) % 4 end, -- a time-left band per auction (fingerprints)
-}
-local pending = {}
-C_Timer.After = function(_, fn) pending[#pending + 1] = fn end
-local function runFrames()
-  local frames, worst, total = 0, 0, 0
-  while #pending > 0 do
-    local fn = table.remove(pending, 1)
-    local t = os.clock(); fn(); local d = (os.clock() - t) * 1000
-    frames, total = frames + 1, total + d
-    if d > worst then worst = d end
-  end
-  return frames, worst, total
-end
+local tracked = MARKET_PREPARE()
+print(string.format("relevant set: %d items (%d bundled recipe outputs and reagents, recipe items and every vendor item)", tracked, tracked))
 line("  Market.Relevant(force)", ms(function() M.Relevant(true) end, 3))
-local realRefresh = NS.RefreshUI
 for round = 1, 6 do
-  NS.Market.CHUNK = 2500
-  SERVERTIME = 1000000 + round * 6 * 3600
-  NS.RefreshUI = function() end -- the ranking refresh after a scan is timed separately
-  M.StartAggregation("bench")
-  local frames, worst, total = runFrames()
+  local frames, worst, total = MARKET_SCAN(round)
   print(string.format("market scan %d: %d entries, %d frames, worst frame %.1f ms, total %.0f ms, tracked %d",
     round, N_ENTRIES, frames, worst, total, (function() local n = 0 for _ in pairs(M.Data().snaps[#M.Data().snaps].items) do n = n + 1 end return n end)()))
 end
-NS.RefreshUI = realRefresh
 line("RefreshUI after a scan (ranking, as its own frame)", ms(function() NS.RefreshUI() end, 3))
 line("Rank with market data", ms(function() NS.Rank() end, 3))
 local snaps = M.Data().snaps

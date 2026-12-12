@@ -3,7 +3,13 @@ import lupa, os
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
+# Lua run before the addon in every load() that gives no `pre` (tests/snapshot_mock.py sets it for its runs)
+DEFAULT_PRE = None
+
+
 def load(pre=None):
+    if pre is None:
+        pre = DEFAULT_PRE
     L = lupa.LuaRuntime(unpack_returned_tuples=True)
     L.execute(open(os.path.join(ROOT, "tests", "wow_mock.lua")).read())
     # The addon metadata the client would read from the .toc (the version is shown in several places)
@@ -128,7 +134,7 @@ def load(pre=None):
     ''')
     if pre:
         L.execute(pre)
-    FILES = ["Core.lua","Interact.lua","Data/Vendors.lua","Data/VendorKinds.lua","Data/Recipes.lua","Data/SkillColors.lua","Data/Training.lua","Data/Drops.lua","Data/Cooldowns.lua","Data/Gathering.lua","Data/Events.lua","Events.lua","VendorDB.lua","Training.lua","Drops.lua","Prices.lua","Recipes.lua","Bundled.lua","Market.lua","Calc.lua","Leveling.lua","Gathering.lua","AuctionHouse.lua","AHTab.lua","ShopUI.lua","Tooltip.lua","Options.lua","UI.lua","LevelUI.lua","LevelRoute.lua","Cooldowns.lua","CooldownUI.lua","SettingsUI.lua","Tour.lua","Minimap.lua","SelfTest.lua"]
+    FILES = ["Core.lua","Interact.lua","Data/Vendors.lua","Data/VendorKinds.lua","Data/Recipes.lua","Data/SkillColors.lua","Data/Training.lua","Data/Drops.lua","Data/Cooldowns.lua","Data/Gathering.lua","Data/Events.lua","Events.lua","VendorDB.lua","Training.lua","Drops.lua","Prices.lua","Recipes.lua","Bundled.lua","Market.lua","MarketIngest.lua","MarketScan.lua","MarketInfo.lua","MarketMail.lua","MarketEvents.lua","Calc.lua","CalcAcquire.lua","CalcShopping.lua","CalcFlips.lua","Leveling.lua","LevelColors.lua","LevelPlan.lua","Gathering.lua","AuctionHouse.lua","AHTab.lua","ShopUI.lua","Tooltip.lua","Options.lua","UI.lua","LevelUI.lua","LevelRoute.lua","Cooldowns.lua","CooldownUI.lua","SettingsUI.lua","Tour.lua","Minimap.lua","SelfTest.lua"]
     for f in FILES:
         src = open(os.path.join(ROOT, f)).read()
         L.execute("NS = NS or {}; local src, name = ...; local fn = assert(load(src, \"@\" .. name)); fn('CraftRank', NS)", src, f)
