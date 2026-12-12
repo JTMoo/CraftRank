@@ -56,6 +56,9 @@ def generate_ui():
     saved = mockenv.DEFAULT_PRE
     mockenv.DEFAULT_PRE = read("sorted_pairs.lua")
     lines = []
+    # the version shown in the window and on the options page changes with every release: not part of the behaviour
+    with open(os.path.join(mockenv.ROOT, "CraftRank.toc"), encoding="utf-8") as toc:
+        version = next(l.split(":", 1)[1].strip() for l in toc if l.startswith("## Version:"))
     try:
         for name, doc, fn in rp.STATES:
             L = rp.new_fresh_world() if getattr(fn, "fresh", False) else rp.new_world()
@@ -72,6 +75,9 @@ def generate_ui():
                 if not (text or kind in ("Button", "CheckButton", "DropdownButton", "EditBox")):
                     continue
                 r = lay.rect(n["id"])
+                if text and version in text:
+                    text = text.replace(version, "<version>")
+                    r = r and r[:2]  # its width and height follow the length of the version
                 where = "none" if not r else ",".join("%.1f" % v for v in r)
                 lines.append("%s %s %s [%s] %s" % (kind, n.get("name") or "-", where, "" if text is None else text,
                                                    "" if n.get("justifyH") is None else n.get("justifyH")))
