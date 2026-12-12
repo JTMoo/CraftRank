@@ -43,7 +43,7 @@ def load(pre=None):
     C_TradeSkillUI = {
       GetAllRecipeIDs = function() local t={} for id in pairs(RECIPES) do t[#t+1]=id end return t end,
       GetBaseProfessionInfo = function() return {professionName=PROFESSION or "Testing", skillLevel=PROFSKILL} end,
-      GetRecipeInfo = function(id) local r=RECIPES[id]; return {name=r.name, learned=r.learned ~= false, relativeDifficulty=r.diff} end,
+      GetRecipeInfo = function(id) local r=RECIPES[id]; return {name=r.name, learned=r.learned ~= false, relativeDifficulty=r.diff, maxTrivialLevel=r.trivial or 0} end,
       GetRecipeSchematic = function(id)
         local r = RECIPES[id]; local slots = {}
         for _, x in ipairs(r.r) do slots[#slots+1] = {required=true, reagentType=1, quantityRequired=x[2], reagents={{itemID=x[1]}}} end
@@ -128,7 +128,7 @@ def load(pre=None):
     ''')
     if pre:
         L.execute(pre)
-    FILES = ["Core.lua","Interact.lua","Data/Vendors.lua","Data/VendorKinds.lua","Data/Recipes.lua","Data/Training.lua","Data/Drops.lua","Data/Cooldowns.lua","Data/Gathering.lua","Data/Events.lua","Events.lua","VendorDB.lua","Training.lua","Drops.lua","Prices.lua","Recipes.lua","Bundled.lua","Market.lua","Calc.lua","Leveling.lua","Gathering.lua","AuctionHouse.lua","AHTab.lua","ShopUI.lua","Tooltip.lua","Options.lua","UI.lua","LevelUI.lua","LevelRoute.lua","Cooldowns.lua","CooldownUI.lua","SettingsUI.lua","Tour.lua","Minimap.lua","SelfTest.lua"]
+    FILES = ["Core.lua","Interact.lua","Data/Vendors.lua","Data/VendorKinds.lua","Data/Recipes.lua","Data/SkillColors.lua","Data/Training.lua","Data/Drops.lua","Data/Cooldowns.lua","Data/Gathering.lua","Data/Events.lua","Events.lua","VendorDB.lua","Training.lua","Drops.lua","Prices.lua","Recipes.lua","Bundled.lua","Market.lua","Calc.lua","Leveling.lua","Gathering.lua","AuctionHouse.lua","AHTab.lua","ShopUI.lua","Tooltip.lua","Options.lua","UI.lua","LevelUI.lua","LevelRoute.lua","Cooldowns.lua","CooldownUI.lua","SettingsUI.lua","Tour.lua","Minimap.lua","SelfTest.lua"]
     for f in FILES:
         src = open(os.path.join(ROOT, f)).read()
         L.execute("NS = NS or {}; local src, name = ...; local fn = assert(load(src, \"@\" .. name)); fn('CraftRank', NS)", src, f)

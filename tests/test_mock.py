@@ -5471,16 +5471,39 @@ end
 market({ [201] = 300, [202] = 300, [203] = 300, [204] = 10, [205] = 300, [206] = 300 })
 local LV = NS.Leveling
 
--- the bundled data: thresholds per recipe, in order where all are known
-local nS, bad = 0, 0
+-- the bundled data (Data/SkillColors.lua): exact edges from the game table SkillLineAbility (green = floor of the middle,
+-- edges in order, equal allowed: some crafts go from orange straight to gray), ranges only for crafts the table lacks
+local nS, bad, full, nBundled, covered = 0, 0, 0, 0, 0
 for id, t in pairs(NS.recipeDB.skill) do
-  do
-    nS = nS + 1
-    local y, g, t3 = t[1] or 0, t[2] or 0, t[3] or 0
-    if (y > 0 and g > 0 and y >= g) or (g > 0 and t3 > 0 and g >= t3) or (y > 0 and t3 > 0 and y >= t3) then bad = bad + 1 end
+  nS = nS + 1
+  local y, g, t3 = t[1] or 0, t[2] or 0, t[3] or 0
+  if (y > 0 and g > 0 and y > g) or (g > 0 and t3 > 0 and g > t3) or (y > 0 and t3 > 0 and y > t3) then bad = bad + 1 end
+  if y > 0 and g > 0 and t3 > 0 then
+    full = full + 1
+    if g ~= math.floor((y + t3) / 2) then bad = bad + 1 end
   end
 end
-ASSERT(nS >= 430 and bad == 0, "Data/Recipes.lua has " .. nS .. " recipes with thresholds, all in order")
+for id in pairs(NS.recipeDB.all) do
+  if id < 9000 or id > 9999 then
+    nBundled = nBundled + 1
+    local t = NS.recipeDB.skill[id]
+    if t and t[1] > 0 and t[2] > 0 and t[3] > 0 then covered = covered + 1 end
+  end
+end
+local nB, badB = 0, 0
+for id, b in pairs(NS.recipeDB.bounds) do
+  nB = nB + 1
+  for i = 1, 3 do local l, h = b[2 * i - 1], b[2 * i]; if l > 0 and h > 0 and l >= h then badB = badB + 1 end end
+end
+ASSERT(nS >= 2500 and full >= 2500 and bad == 0 and badB == 0 and covered >= nBundled - 10 and NS.recipeDB.skillBuild == "1.60.1.71346",
+  "Data/SkillColors.lua: " .. nS .. " crafts with edges (" .. full .. " all three), " .. covered .. " of " .. nBundled .. " bundled crafts exact, " .. nB .. " with ranges, all consistent")
+-- Spiced Wolf Meat, only ever seen gray at 300 by players, has its real edges now
+local wolf = NS.SkillColors(2539)
+ASSERT(wolf and wolf.yellow == 50 and wolf.green == 70 and wolf.gray == 90 and wolf.quality == "data", "Spiced Wolf Meat from the game table: " .. (wolf and wolf.yellow .. "/" .. wolf.green .. "/" .. wolf.gray or "nil"))
+-- equal edges stay equal: Smelt Steel is orange below 165 and gray from 165
+local steel = NS.SkillColors(3569)
+ASSERT(steel and steel.yellow == 165 and steel.green == 165 and steel.gray == 165 and NS.SkillChance(steel, 164) == 1 and NS.SkillChance(steel, 165) == 0,
+  "orange straight to gray: " .. (steel and steel.yellow .. "/" .. steel.green .. "/" .. steel.gray or "nil"))
 -- thresholds: data, partial, estimate, scanned corrections, unknown
 local c = NS.SkillColors(9001)
 ASSERT(c.yellow == 90 and c.green == 100 and c.gray == 110 and c.quality == "data" and c.learn == 50, "all three thresholds from the data")
@@ -5503,10 +5526,37 @@ ASSERT(c.yellow == 85 and c.corrected, "a yellow scan below yellow pulls it down
 c = NS.SkillColors(9911, { diff = 2, diffSkill = 100 })
 ASSERT(c.green == 100 and c.corrected, "a green scan below green pulls it down")
 c = NS.SkillColors(9999, { diff = 1, diffSkill = 100 })
-ASSERT(c and c.yellow == 95 and c.green == 110 and c.gray == 125 and c.quality == "estimate", "one scanned point alone builds thresholds 15 apart")
+ASSERT(c and c.yellow <= 100 and c.green > 100 and c.green - c.yellow == 15 and c.gray - c.green == 15 and c.quality == "partial", "one scanned point alone: thresholds 15 apart around it")
 ASSERT(NS.SkillColors(9999) == nil and NS.SkillColors(9999, {}) == nil, "nothing known: no colours")
 c = NS.SkillColors(9001, { diff = 1, diffSkill = 100 })
 ASSERT(c.yellow == 90 and c.green == 101 and c.gray == 110, "data that already agrees with the scan is kept (green moved above the scan point only)")
+
+-- 0.25.2: ranges from player sightings, the account's own colour memory
+NS.recipeDB.all[9913] = { 999, 201, 1, 1, 60, "Seen at 300 only", { 1, 1 } }
+NS.recipeDB.bounds[9913] = { 0, 300, 0, 300, 0, 300 }
+c = NS.SkillColors(9913)
+ASSERT(c.yellow == 90 and c.green == 105 and c.gray == 120 and c.quality == "partial", "an upper bound far away (only seen at 300) leaves the usual shape: " .. c.yellow .. "/" .. c.green .. "/" .. c.gray)
+NS.recipeDB.all[9914] = { 999, 201, 1, 1, 60, "Green range", { 1, 1 } }
+NS.recipeDB.bounds[9914] = { 0, 0, 80, 95, 0, 0 }
+c = NS.SkillColors(9914)
+ASSERT(c.green == 95 and c.yellow == 80 and c.gray == 110, "a green range 81..95 moves the whole shape down to fit it: " .. c.yellow .. "/" .. c.green .. "/" .. c.gray)
+NS.db.colorSeen = {}
+ASSERT(NS.NoteColor(9911, 1, 84) and NS.NoteColor(9911, 2, 99), "sightings narrow the ranges")
+ASSERT(not NS.NoteColor(9911, 2, 99), "the same sighting again narrows nothing and says so")
+c = NS.SkillColors(9911)
+ASSERT(c.yellow <= 84 and c.green > 84 and c.green <= 99 and c.corrected, "own sightings: yellow at or below 84, green in 85..99: " .. c.yellow .. "/" .. c.green)
+NS.NoteColor(9911, 1, 98)
+c = NS.SkillColors(9911)
+ASSERT(c.green == 99, "yellow at 98 and green at 99: the green edge is exact")
+NS.NoteColor(9001, 2, 95)
+c = NS.SkillColors(9001)
+ASSERT(c.green <= 95 and c.yellow <= 95 and c.corrected, "where the bundled data (green 100) disagrees with what we saw (green at 95), ours wins: " .. c.green)
+ASSERT(not NS.NoteColor(9001, 7, 95) and not NS.NoteColor(9001, 2, nil) and not NS.NoteColor("x", 1, 5), "bad sightings are ignored")
+NS.db.colorSeen = { [9911] = "broken", [9912] = { "a" } }
+ASSERT(NS.SkillColors(9911) and NS.SkillColors(9912), "damaged colour memory is ignored")
+NS.db.colorSeen = {}
+c = NS.SkillColors(9911, { diff = 2, diffSkill = 90, learned = false })
+ASSERT(c.green == 105, "the colour of an unlearned recipe is not trusted")
 
 -- chance
 local col = { yellow = 90, green = 100, gray = 110 }
@@ -5870,6 +5920,30 @@ ASSERT(stored[103].diff == 0 and stored[102].diff == nil, "a recipe without a co
 PROFSKILL = nil
 local c = NS.SkillColors(101, { diff = 2, diffSkill = 77, learnSkill = 60 })
 ASSERT(c and c.green <= 77, "a scanned green at 77 is honoured by the thresholds")
+ASSERT(stored[101].learned == false or (type(NS.db.colorSeen[101]) == "table" and NS.db.colorSeen[101][4] == 77), "the scan adds the colour to the account's colour memory")
+-- the client's own gray edge (maxTrivialLevel): believed when it agrees with the colour shown, exact from then on
+NS.db.colorGray = {}
+NS.grayCheck = { agree = 0, disagree = 0, missing = 0 }
+RECIPES[101].diff = 2; RECIPES[101].trivial = 95    -- green at 77, gray from 95: agrees
+RECIPES[103].diff = 0; RECIPES[103].trivial = 70    -- orange at 77 but "gray from 70": disagrees, never stored
+PROFESSION = "Testing"; PROFSKILL = 77
+Fire("TRADE_SKILL_LIST_UPDATE"); RunTimers()
+PROFSKILL = nil
+ASSERT(NS.db.colorGray[101] == 95 and NS.db.colorGray[103] == nil, "the client's gray edge is kept only where it agrees with the colour shown")
+ASSERT(NS.grayCheck.agree >= 1 and NS.grayCheck.disagree >= 1, "and the check is counted for /crank selftest")
+c = NS.SkillColors(101, { learnSkill = 60 })
+ASSERT(c.gray == 95 and c.green < 95 and c.yellow < c.green, "the client's gray is used as the exact gray edge: " .. c.yellow .. "/" .. c.green .. "/" .. c.gray)
+ASSERT(not NS.NoteGray(101, 0) and not NS.NoteGray(101, "x") and not NS.NoteGray(101, 95), "no value, a bad value or the same value again stores nothing")
+RECIPES[101].trivial = nil; RECIPES[103].trivial = nil
+-- gray exact plus one green sighting pins yellow down (green is halfway between yellow and gray)
+NS.recipeDB.all[9915] = { 999, 201, 1, 1, 100, "Tied edges", { 1, 1 } }
+NS.db.colorGray[9915] = 160
+NS.NoteColor(9915, 2, 140) -- green at 140: green <= 140, so yellow <= 2 * 140 - 160 (+1)
+c = NS.SkillColors(9915)
+ASSERT(c.gray == 160 and c.green <= 140 and c.yellow <= 121, "gray exact and green seen at 140: yellow at or below 121: " .. c.yellow .. "/" .. c.green .. "/" .. c.gray)
+NS.NoteColor(9915, 1, 139) -- yellow at 139: green is exactly 140, so yellow is 120 (within a point)
+c = NS.SkillColors(9915)
+ASSERT(c.green == 140 and c.yellow >= 119 and c.yellow <= 121, "and one yellow sighting next to it makes both exact: " .. c.yellow .. "/" .. c.green)
 
 ''')
 print("\n".join(L26.eval("PRINTS").values()))
