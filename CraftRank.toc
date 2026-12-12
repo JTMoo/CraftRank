@@ -32,6 +32,9 @@ Recipes.lua
 Bundled.lua
 Market.lua
 Calc.lua
+CalcAcquire.lua
+CalcShopping.lua
+CalcFlips.lua
 Leveling.lua
 Gathering.lua
 AuctionHouse.lua
