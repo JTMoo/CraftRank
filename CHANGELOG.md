@@ -2,6 +2,14 @@
 
 One section per version, newest first. The section of the version in `CraftRank.toc` is the body of that version's GitHub release (`tools/release_notes.py`). Add a line here with every change that alters behaviour; when the version is bumped, rename `Unreleased` to the new version and date.
 
+## Unreleased
+
+- Fixed: **recipes turned green (and yellow, gray) earlier in game than the Leveling tab said.** The player data CraftRank bundles records the lowest skill each colour was seen at, which only says the colour started at or before it; CraftRank read it as the exact edge (one cooking recipe seen only at 300 was "gray from 300"). On top, the estimate for crafts without data was about 11 skill points late on green. Now every edge is estimated from the learn skill with the shape Forever's crafts really have (measured on the edges players proved), kept inside the range player sightings allow, and green moves about 15 points earlier for a typical craft.
+- The Leveling tab now **learns the colours from your own profession windows**: every colour the client shows you is remembered for the account, so while you level with the window open the edges of your crafts become exact, on every character. Where the bundled data disagrees, what you saw wins.
+- **Exact gray from the game.** Opening a profession window now reads the skill at which every listed recipe turns gray straight from the client (learned or not), checked against the colour the client shows before it is used. `/crank selftest` reports whether those values agree with the colours in your window. Yellow and green are worked out from the colours you see: green is always halfway between yellow and gray, so each sighting narrows both.
+- **Exact skill colours for nearly every craft.** Yellow, green and gray now come from the game's own data table (SkillLineAbility of the WoW Forever client, via wago.tools): 2,431 of 2,437 bundled crafts, Alchemy included, instead of estimates. The table agrees with every edge players proved. Green is halfway between yellow and gray rounded down, and crafts that go from orange straight to gray (Smelt Steel) are shown that way.
+- The colour data moved to its own file, `Data/SkillColors.lua` (built by `tools/make_skill_data.py`).
+
 ## 0.25.1 (2026-12-11)
 
 - **Leveling map, less text.** A recipe's second line is only its cost per craft (a grey name still means not learned; the recipe price is in the tooltip). The hint line under the legend is gone (every bar tooltip ends with its clicks). Route steps drop "your pick" (the range turns blue instead, like the outline) and "nearest trainer". The bar tooltip no longer lists the reagents (the shopping list does) nor a Shift-click line that does the same as a click. The status line drops "N crafts give skill-ups", and "N with estimated colours" shows only in the List view, where the ~ marks are.

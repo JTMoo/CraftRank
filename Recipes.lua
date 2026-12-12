@@ -126,6 +126,16 @@ local function scanRecipe(recipeID, store, profName, skill, line)
     diff = type(info.relativeDifficulty) == "number" and skill and info.relativeDifficulty or nil,
     diffSkill = type(info.relativeDifficulty) == "number" and skill or nil,
   }
+  -- every colour seen while levelling narrows where the edges lie (kept per account: the edges are the same for every
+  -- character); learned recipes only, the client's colour of an unlearned one is not trusted
+  if learned and type(info.relativeDifficulty) == "number" and skill and ns.NoteColor then
+    ns.NoteColor(recipeID, info.relativeDifficulty, skill)
+  end
+  -- the client's own gray edge (TradeSkillRecipeInfo.maxTrivialLevel, the game data, exact): for every recipe the window
+  -- lists, learned or not; checked against the colour shown before it is believed (ns.NoteGray)
+  if ns.NoteGray then
+    ns.NoteGray(recipeID, info.maxTrivialLevel, learned and info.relativeDifficulty or nil, skill)
+  end
   return true
 end
 
