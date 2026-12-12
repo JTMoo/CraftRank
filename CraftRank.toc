@@ -4,6 +4,7 @@
 ## Author: Jonathan
 ## Version: 0.26.2
 ## IconTexture: Interface\AddOns\CraftRank\Media\Logo
+## X-Curse-Project-ID: 1869170
 ## AddonCompartmentFunc: CraftRank_OnAddonCompartmentClick
 ## AddonCompartmentFuncOnEnter: CraftRank_OnAddonCompartmentEnter
 ## AddonCompartmentFuncOnLeave: CraftRank_OnAddonCompartmentLeave

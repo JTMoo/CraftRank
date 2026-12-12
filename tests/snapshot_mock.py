@@ -77,7 +77,7 @@ def generate_ui():
                 r = lay.rect(n["id"])
                 if text and version in text:
                     text = text.replace(version, "<version>")
-                    r = r and r[:2]  # its width and height follow the length of the version
+                    r = r and r[1:2]  # left edge, width and height follow the length of the version (right-aligned text)
                 where = "none" if not r else ",".join("%.1f" % v for v in r)
                 lines.append("%s %s %s [%s] %s" % (kind, n.get("name") or "-", where, "" if text is None else text,
                                                    "" if n.get("justifyH") is None else n.get("justifyH")))
