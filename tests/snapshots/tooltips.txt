@@ -1,0 +1,653 @@
+## item 12064
+line[1] = Craft | cost 0g79s62c, profit +2g69s22c
+tip[12064].craft.cost = 7962
+tip[12064].craft.crafters[1] = "Jon"
+tip[12064].craft.crafters[2] = "Alt4"
+tip[12064].craft.mine = true
+tip[12064].craft.net = 34884
+tip[12064].craft.profit = 26922
+tip[12064].craft.seen = 64
+tip[12064].craft.via = "AH"
+## item 12618
+line[1] = Craft | cost 1g52s79c, profit +2g38s77c
+tip[12618].craft.cost = 15278.7
+tip[12618].craft.crafters[1] = "Jon"
+tip[12618].craft.mine = true
+tip[12618].craft.net = 39156.2
+tip[12618].craft.profit = 23877.5
+tip[12618].craft.seen = 242
+tip[12618].craft.via = "AH"
+## item 11423
+line[1] = Craft | cost 1g19s69c, profit +2g14s06c
+tip[11423].craft.cost = 11969.3
+tip[11423].craft.crafters[1] = "Jon"
+tip[11423].craft.crafters[2] = "Alt2"
+tip[11423].craft.crafters[3] = "Alt3"
+tip[11423].craft.crafters[4] = "Alt5"
+tip[11423].craft.mine = true
+tip[11423].craft.net = 33375.4
+tip[11423].craft.profit = 21406.1
+tip[11423].craft.seen = 87
+tip[11423].craft.via = "AH"
+## item 11465
+line[1] = Craft | cost 1g14s25c, profit +3g14s42c
+tip[11465].craft.cost = 11425
+tip[11465].craft.crafters[1] = "Jon"
+tip[11465].craft.crafters[2] = "Alt4"
+tip[11465].craft.mine = true
+tip[11465].craft.net = 42866.8
+tip[11465].craft.profit = 31441.8
+tip[11465].craft.seen = 142
+tip[11465].craft.via = "AH"
+## item 10108
+line[1] = Craft (Alt) | cost 2g88s73c, profit +1g79s87c
+tip[10108].craft.cost = 28873.3
+tip[10108].craft.crafters[1] = "Alt5"
+tip[10108].craft.mine = false
+tip[10108].craft.net = 46860.6
+tip[10108].craft.profit = 17987.3
+tip[10108].craft.seen = 15
+tip[10108].craft.via = "AH"
+## item 11263
+line[1] = Craft | cost 2g13s95c, profit +1g77s90c
+tip[11263].craft.cost = 21395.3
+tip[11263].craft.crafters[1] = "Jon"
+tip[11263].craft.crafters[2] = "Alt2"
+tip[11263].craft.crafters[3] = "Alt5"
+tip[11263].craft.crafters[4] = "Alt6"
+tip[11263].craft.mine = true
+tip[11263].craft.net = 39185.6
+tip[11263].craft.profit = 17790.3
+tip[11263].craft.seen = 106
+tip[11263].craft.via = "AH"
+## item 10291
+line[1] = Craft | cost 0g55s20c, profit +1g59s49c
+tip[10291].craft.cost = 5520
+tip[10291].craft.crafters[1] = "Jon"
+tip[10291].craft.crafters[2] = "Alt3"
+tip[10291].craft.crafters[3] = "Alt4"
+tip[10291].craft.crafters[4] = "Alt6"
+tip[10291].craft.mine = true
+tip[10291].craft.net = 21469
+tip[10291].craft.profit = 15949
+tip[10291].craft.via = "AH"
+## item 10304
+line[1] = Craft | cost 1g63s50c, profit +1g48s20c
+tip[10304].craft.cost = 16350
+tip[10304].craft.crafters[1] = "Jon"
+tip[10304].craft.crafters[2] = "Alt6"
+tip[10304].craft.mine = true
+tip[10304].craft.net = 31170.4
+tip[10304].craft.profit = 14820.4
+tip[10304].craft.seen = 30
+tip[10304].craft.via = "AH"
+## item 12123
+line[1] = Craft (Alt) | cost 1g51s11c, profit +1g34s39c
+tip[12123].craft.cost = 15111.3
+tip[12123].craft.crafters[1] = "Alt4"
+tip[12123].craft.crafters[2] = "Alt5"
+tip[12123].craft.crafters[3] = "Alt6"
+tip[12123].craft.mine = false
+tip[12123].craft.net = 28550.3
+tip[12123].craft.profit = 13439
+tip[12123].craft.via = "AH"
+## item 12447
+line[1] = Craft (Alt) | cost 2g46s58c, profit +1g23s26c
+tip[12447].craft.cost = 24658
+tip[12447].craft.crafters[1] = "Alt3"
+tip[12447].craft.crafters[2] = "Alt5"
+tip[12447].craft.mine = false
+tip[12447].craft.net = 36983.5
+tip[12447].craft.profit = 12325.5
+tip[12447].craft.seen = 286
+tip[12447].craft.via = "AH"
+## item 11985
+line[1] = Craft (Alt) | cost 1g57s79c, profit +1g16s86c
+tip[11985].craft.cost = 15779.3
+tip[11985].craft.crafters[1] = "Alt2"
+tip[11985].craft.crafters[2] = "Alt3"
+tip[11985].craft.crafters[3] = "Alt6"
+tip[11985].craft.mine = false
+tip[11985].craft.net = 27465.4
+tip[11985].craft.profit = 11686.1
+tip[11985].craft.seen = 100
+tip[11985].craft.via = "AH"
+## item 10409
+line[1] = Craft (Alt) | cost 2g21s82c, profit +1g09s05c
+tip[10409].craft.cost = 22182
+tip[10409].craft.crafters[1] = "Alt2"
+tip[10409].craft.mine = false
+tip[10409].craft.net = 33086.6
+tip[10409].craft.profit = 10904.6
+tip[10409].craft.seen = 81
+tip[10409].craft.via = "AH"
+## item 12724
+line[1] = Craft | cost 3g19s36c, profit +1g07s11c
+tip[12724].craft.cost = 31936
+tip[12724].craft.crafters[1] = "Jon"
+tip[12724].craft.crafters[2] = "Alt2"
+tip[12724].craft.crafters[3] = "Alt3"
+tip[12724].craft.crafters[4] = "Alt4"
+tip[12724].craft.crafters[5] = "Alt5"
+tip[12724].craft.mine = true
+tip[12724].craft.net = 42647.4
+tip[12724].craft.profit = 10711.4
+tip[12724].craft.seen = 115
+tip[12724].craft.via = "AH"
+## item 12917
+line[1] = Craft | cost 3g29s47c, profit +1g04s07c
+tip[12917].craft.cost = 32947.3
+tip[12917].craft.crafters[1] = "Jon"
+tip[12917].craft.crafters[2] = "Alt2"
+tip[12917].craft.crafters[3] = "Alt3"
+tip[12917].craft.crafters[4] = "Alt6"
+tip[12917].craft.mine = true
+tip[12917].craft.net = 43354.2
+tip[12917].craft.profit = 10406.9
+tip[12917].craft.seen = 8
+tip[12917].craft.via = "AH"
+## item 10717
+line[1] = Craft (Alt) | cost 2g41s98c, profit +0g69s39c
+tip[10717].craft.cost = 24198
+tip[10717].craft.crafters[1] = "Alt3"
+tip[10717].craft.mine = false
+tip[10717].craft.net = 31137.2
+tip[10717].craft.profit = 6939.2
+tip[10717].craft.seen = 54
+tip[10717].craft.via = "AH"
+## item 10134
+line[1] = Craft | cost 3g36s76c, profit +0g56s07c
+tip[10134].craft.cost = 33676
+tip[10134].craft.crafters[1] = "Jon"
+tip[10134].craft.crafters[2] = "Alt2"
+tip[10134].craft.crafters[3] = "Alt3"
+tip[10134].craft.crafters[4] = "Alt5"
+tip[10134].craft.mine = true
+tip[10134].craft.net = 39282.5
+tip[10134].craft.profit = 5606.5
+tip[10134].craft.via = "AH"
+## item 11574
+line[1] = Craft (Alt) | cost 3g96s83c, profit +0g49s74c
+tip[11574].craft.cost = 39682.7
+tip[11574].craft.crafters[1] = "Alt2"
+tip[11574].craft.crafters[2] = "Alt4"
+tip[11574].craft.crafters[3] = "Alt5"
+tip[11574].craft.mine = false
+tip[11574].craft.net = 44656.7
+tip[11574].craft.profit = 4973.98
+tip[11574].craft.seen = 174
+tip[11574].craft.via = "AH"
+## item 10558
+line[1] = Craft | cost 4g08s38c, profit +0g24s29c
+tip[10558].craft.cost = 40838
+tip[10558].craft.crafters[1] = "Jon"
+tip[10558].craft.crafters[2] = "Alt4"
+tip[10558].craft.crafters[3] = "Alt5"
+tip[10558].craft.mine = true
+tip[10558].craft.net = 43266.8
+tip[10558].craft.profit = 2428.8
+tip[10558].craft.seen = 64
+tip[10558].craft.via = "AH"
+## item 12694
+line[1] = Craft | cost 4g21s11c, profit +0g23s34c
+tip[12694].craft.cost = 42111
+tip[12694].craft.crafters[1] = "Jon"
+tip[12694].craft.mine = true
+tip[12694].craft.net = 44444.8
+tip[12694].craft.profit = 2333.8
+tip[12694].craft.seen = 206
+tip[12694].craft.via = "AH"
+## item 11099
+line[1] = Craft | cost 4g30s03c, profit +0g10s89c
+tip[11099].craft.cost = 43003
+tip[11099].craft.crafters[1] = "Jon"
+tip[11099].craft.crafters[2] = "Alt2"
+tip[11099].craft.crafters[3] = "Alt3"
+tip[11099].craft.crafters[4] = "Alt4"
+tip[11099].craft.crafters[5] = "Alt6"
+tip[11099].craft.mine = true
+tip[11099].craft.net = 44092.3
+tip[11099].craft.profit = 1089.35
+tip[11099].craft.seen = 226
+tip[11099].craft.via = "AH"
+## item 12954
+line[1] = Craft (Alt) | cost 10g44s10c, profit |cffff4040-10g16s54c|r
+tip[12954].craft.cost = 104410
+tip[12954].craft.crafters[1] = "Alt3"
+tip[12954].craft.mine = false
+tip[12954].craft.net = 2755.95
+tip[12954].craft.profit = -101654
+tip[12954].craft.via = "AH"
+## item 10370
+line[1] = Craft | cost 22g16s68c, profit |cffff4040-22g06s42c|r
+tip[10370].craft.cost = 221668
+tip[10370].craft.crafters[1] = "Jon"
+tip[10370].craft.crafters[2] = "Alt3"
+tip[10370].craft.mine = true
+tip[10370].craft.net = 1026
+tip[10370].craft.profit = -220642
+tip[10370].craft.seen = 100
+tip[10370].craft.via = "AH"
+## item 12363
+line[1] = Craft (Alt) | cost 16g32s68c, profit |cffff4040-14g17s56c|r
+tip[12363].craft.cost = 163268
+tip[12363].craft.crafters[1] = "Alt3"
+tip[12363].craft.crafters[2] = "Alt4"
+tip[12363].craft.crafters[3] = "Alt5"
+tip[12363].craft.crafters[4] = "Alt6"
+tip[12363].craft.mine = false
+tip[12363].craft.net = 21511.8
+tip[12363].craft.profit = -141756
+tip[12363].craft.seen = 248
+tip[12363].craft.via = "AH"
+## item 11152
+tip[11152] = false
+## item 12184
+line[1] = Craft (Alt) | cost 7g70s05c, profit |cffff4040-6g91s58c|r
+tip[12184].craft.cost = 77005
+tip[12184].craft.crafters[1] = "Alt4"
+tip[12184].craft.crafters[2] = "Alt5"
+tip[12184].craft.mine = false
+tip[12184].craft.net = 7847
+tip[12184].craft.profit = -69158
+tip[12184].craft.seen = 116
+tip[12184].craft.via = "AH"
+## item 10074
+tip[10074] = false
+## item 11882
+tip[11882] = false
+## item 12431
+tip[12431] = false
+## item 10393
+tip[10393] = false
+## item 11968
+line[1] = Craft | cost 12g53s97c, profit |cffff4040-11g18s60c|r
+tip[11968].craft.cost = 125397
+tip[11968].craft.crafters[1] = "Jon"
+tip[11968].craft.crafters[2] = "Alt3"
+tip[11968].craft.crafters[3] = "Alt6"
+tip[11968].craft.mine = true
+tip[11968].craft.net = 13537.5
+tip[11968].craft.profit = -111860
+tip[11968].craft.via = "AH"
+## item 11337
+tip[11337] = false
+## item 11108
+tip[11108] = false
+## item 11284
+line[1] = Vendor | 0g00s05c, General Goods vendor
+tip[11284].vendor.common = "General Goods vendor"
+tip[11284].vendor.limited = false
+tip[11284].vendor.name = "Thurman Mullby"
+tip[11284].vendor.price = 5
+tip[11284].vendor.zone = "Map1453"
+## item 12734
+tip[12734] = false
+## item 10144
+tip[10144] = false
+## item 11964
+line[1] = Craft | cost 17g14s83c, profit |cffff4040-16g88s93c|r
+tip[11964].craft.cost = 171483
+tip[11964].craft.crafters[1] = "Jon"
+tip[11964].craft.crafters[2] = "Alt2"
+tip[11964].craft.crafters[3] = "Alt4"
+tip[11964].craft.crafters[4] = "Alt5"
+tip[11964].craft.mine = true
+tip[11964].craft.net = 2590.65
+tip[11964].craft.profit = -168893
+tip[11964].craft.seen = 238
+tip[11964].craft.via = "AH"
+## item 10209
+tip[10209] = false
+## item 10918
+line[1] = Craft (Alt) | cost 21g98s19c, profit |cffff4040-21g95s06c|r
+line[2] = Vendor flip | buy 0g01s70c, profit +0g01s43c
+tip[10918].craft.cost = 219819
+tip[10918].craft.crafters[1] = "Alt2"
+tip[10918].craft.crafters[2] = "Alt6"
+tip[10918].craft.mine = false
+tip[10918].craft.net = 312.55
+tip[10918].craft.profit = -219506
+tip[10918].craft.seen = 48
+tip[10918].craft.via = "AH"
+tip[10918].flip.profit = 142.55
+tip[10918].flip.seen = 48
+tip[10918].vendor.limited = false
+tip[10918].vendor.name = "Kurdrum Barleybeard"
+tip[10918].vendor.price = 170
+## item 11048
+tip[11048] = false
+## item 10973
+tip[10973] = false
+## item 12803
+line[1] = Listed 117 | ~0/day
+tip[12803].market.listed = 117
+tip[12803].market.perDay = 0
+## item 12064
+line[1] = Craft | cost 0g79s62c, profit +2g69s22c
+line[2] = Listed 180 | ~0/day
+tip[12064].craft.cost = 7962
+tip[12064].craft.crafters[1] = "Jon"
+tip[12064].craft.crafters[2] = "Alt4"
+tip[12064].craft.mine = true
+tip[12064].craft.net = 34884
+tip[12064].craft.profit = 26922
+tip[12064].craft.seen = 64
+tip[12064].craft.via = "AH"
+tip[12064].market.listed = 180
+tip[12064].market.perDay = 0
+## item 10592
+line[1] = Listed 157 | ~0/day
+tip[10592].market.listed = 157
+tip[10592].market.perDay = 0
+## item 12618
+line[1] = Craft | cost 1g52s79c, profit +2g38s77c
+line[2] = Listed 186 | ~0/day
+tip[12618].craft.cost = 15278.7
+tip[12618].craft.crafters[1] = "Jon"
+tip[12618].craft.mine = true
+tip[12618].craft.net = 39156.2
+tip[12618].craft.profit = 23877.5
+tip[12618].craft.seen = 242
+tip[12618].craft.via = "AH"
+tip[12618].market.listed = 186
+tip[12618].market.perDay = 0
+## item 12808
+line[1] = Listed 109 | ~0/day
+tip[12808].market.listed = 109
+tip[12808].market.perDay = 0
+## item 12190
+line[1] = Listed 138 | ~0/day
+tip[12190].market.listed = 138
+tip[12190].market.perDay = 0
+## item 11465
+line[1] = Craft | cost 1g14s25c, profit +3g14s42c
+line[2] = Listed 201 | ~0/day
+tip[11465].craft.cost = 11425
+tip[11465].craft.crafters[1] = "Jon"
+tip[11465].craft.crafters[2] = "Alt4"
+tip[11465].craft.mine = true
+tip[11465].craft.net = 42866.8
+tip[11465].craft.profit = 31441.8
+tip[11465].craft.seen = 142
+tip[11465].craft.via = "AH"
+tip[11465].market.listed = 201
+tip[11465].market.perDay = 0
+## item 10291
+line[1] = Craft | cost 0g55s20c, profit +1g59s49c
+line[2] = Listed 182 | ~0/day
+tip[10291].craft.cost = 5520
+tip[10291].craft.crafters[1] = "Jon"
+tip[10291].craft.crafters[2] = "Alt3"
+tip[10291].craft.crafters[3] = "Alt4"
+tip[10291].craft.crafters[4] = "Alt6"
+tip[10291].craft.mine = true
+tip[10291].craft.net = 21469
+tip[10291].craft.profit = 15949
+tip[10291].craft.via = "AH"
+tip[10291].market.listed = 182
+tip[10291].market.perDay = 0
+## item 12447
+line[1] = Craft (Alt) | cost 2g46s58c, profit +1g23s26c
+line[2] = Listed 136 | ~0/day
+tip[12447].craft.cost = 24658
+tip[12447].craft.crafters[1] = "Alt3"
+tip[12447].craft.crafters[2] = "Alt5"
+tip[12447].craft.mine = false
+tip[12447].craft.net = 36983.5
+tip[12447].craft.profit = 12325.5
+tip[12447].craft.seen = 286
+tip[12447].craft.via = "AH"
+tip[12447].market.listed = 136
+tip[12447].market.perDay = 0
+## item 11985
+line[1] = Craft (Alt) | cost 1g57s79c, profit +1g16s86c
+line[2] = Listed 181 | ~0/day
+tip[11985].craft.cost = 15779.3
+tip[11985].craft.crafters[1] = "Alt2"
+tip[11985].craft.crafters[2] = "Alt3"
+tip[11985].craft.crafters[3] = "Alt6"
+tip[11985].craft.mine = false
+tip[11985].craft.net = 27465.4
+tip[11985].craft.profit = 11686.1
+tip[11985].craft.seen = 100
+tip[11985].craft.via = "AH"
+tip[11985].market.listed = 181
+tip[11985].market.perDay = 0
+## item 12724
+line[1] = Craft | cost 3g19s36c, profit +1g07s11c
+line[2] = Listed 130 | ~0/day
+tip[12724].craft.cost = 31936
+tip[12724].craft.crafters[1] = "Jon"
+tip[12724].craft.crafters[2] = "Alt2"
+tip[12724].craft.crafters[3] = "Alt3"
+tip[12724].craft.crafters[4] = "Alt4"
+tip[12724].craft.crafters[5] = "Alt5"
+tip[12724].craft.mine = true
+tip[12724].craft.net = 42647.4
+tip[12724].craft.profit = 10711.4
+tip[12724].craft.seen = 115
+tip[12724].craft.via = "AH"
+tip[12724].market.listed = 130
+tip[12724].market.perDay = 0
+## item 12917
+line[1] = Craft | cost 3g29s47c, profit +1g04s07c
+line[2] = Listed 143 | ~0/day
+tip[12917].craft.cost = 32947.3
+tip[12917].craft.crafters[1] = "Jon"
+tip[12917].craft.crafters[2] = "Alt2"
+tip[12917].craft.crafters[3] = "Alt3"
+tip[12917].craft.crafters[4] = "Alt6"
+tip[12917].craft.mine = true
+tip[12917].craft.net = 43354.2
+tip[12917].craft.profit = 10406.9
+tip[12917].craft.seen = 8
+tip[12917].craft.via = "AH"
+tip[12917].market.listed = 143
+tip[12917].market.perDay = 0
+## item 10717
+line[1] = Craft (Alt) | cost 2g41s98c, profit +0g69s39c
+line[2] = Listed 110 | ~0/day
+tip[10717].craft.cost = 24198
+tip[10717].craft.crafters[1] = "Alt3"
+tip[10717].craft.mine = false
+tip[10717].craft.net = 31137.2
+tip[10717].craft.profit = 6939.2
+tip[10717].craft.seen = 54
+tip[10717].craft.via = "AH"
+tip[10717].market.listed = 110
+tip[10717].market.perDay = 0
+## item 10134
+line[1] = Craft | cost 3g36s76c, profit +0g56s07c
+line[2] = Listed 132 | ~0/day
+tip[10134].craft.cost = 33676
+tip[10134].craft.crafters[1] = "Jon"
+tip[10134].craft.crafters[2] = "Alt2"
+tip[10134].craft.crafters[3] = "Alt3"
+tip[10134].craft.crafters[4] = "Alt5"
+tip[10134].craft.mine = true
+tip[10134].craft.net = 39282.5
+tip[10134].craft.profit = 5606.5
+tip[10134].craft.via = "AH"
+tip[10134].market.listed = 132
+tip[10134].market.perDay = 0
+## item 11574
+line[1] = Craft (Alt) | cost 3g96s83c, profit +0g49s74c
+line[2] = Listed 158 | ~0/day
+tip[11574].craft.cost = 39682.7
+tip[11574].craft.crafters[1] = "Alt2"
+tip[11574].craft.crafters[2] = "Alt4"
+tip[11574].craft.crafters[3] = "Alt5"
+tip[11574].craft.mine = false
+tip[11574].craft.net = 44656.7
+tip[11574].craft.profit = 4973.98
+tip[11574].craft.seen = 174
+tip[11574].craft.via = "AH"
+tip[11574].market.listed = 158
+tip[11574].market.perDay = 0
+## item 3828
+line[1] = Listed 128 | ~0/day
+tip[3828].market.listed = 128
+tip[3828].market.perDay = 0
+## item 12694
+line[1] = Craft | cost 4g21s11c, profit +0g23s34c
+line[2] = Listed 205 | ~0/day
+tip[12694].craft.cost = 42111
+tip[12694].craft.crafters[1] = "Jon"
+tip[12694].craft.mine = true
+tip[12694].craft.net = 44444.8
+tip[12694].craft.profit = 2333.8
+tip[12694].craft.seen = 206
+tip[12694].craft.via = "AH"
+tip[12694].market.listed = 205
+tip[12694].market.perDay = 0
+## item 7068
+line[1] = Listed 124 | ~0/day
+tip[7068].market.listed = 124
+tip[7068].market.perDay = 0
+## item 13459
+line[1] = Listed 130 | ~0/day
+tip[13459].market.listed = 130
+tip[13459].market.perDay = 0
+## item 2456
+line[1] = Listed 105 | ~0/day
+tip[2456].market.listed = 105
+tip[2456].market.perDay = 0
+## item 7076
+line[1] = Listed 148 | ~0/day
+tip[7076].market.listed = 148
+tip[7076].market.perDay = 0
+## item 12954
+line[1] = Craft (Alt) | cost 10g44s10c, profit |cffff4040-10g16s54c|r
+line[2] = Listed 124 | ~0/day
+tip[12954].craft.cost = 104410
+tip[12954].craft.crafters[1] = "Alt3"
+tip[12954].craft.mine = false
+tip[12954].craft.net = 2755.95
+tip[12954].craft.profit = -101654
+tip[12954].craft.via = "AH"
+tip[12954].market.listed = 124
+tip[12954].market.perDay = 0
+## item 10370
+line[1] = Craft | cost 22g16s68c, profit |cffff4040-22g06s42c|r
+line[2] = Listed 149 | ~0/day
+tip[10370].craft.cost = 221668
+tip[10370].craft.crafters[1] = "Jon"
+tip[10370].craft.crafters[2] = "Alt3"
+tip[10370].craft.mine = true
+tip[10370].craft.net = 1026
+tip[10370].craft.profit = -220642
+tip[10370].craft.seen = 100
+tip[10370].craft.via = "AH"
+tip[10370].market.listed = 149
+tip[10370].market.perDay = 0
+## item 3821
+line[1] = Listed 154 | ~0/day
+tip[3821].market.listed = 154
+tip[3821].market.perDay = 0
+## item 3818
+line[1] = Listed 149 | ~0/day
+tip[3818].market.listed = 149
+tip[3818].market.perDay = 0
+## item 3372
+line[1] = Listed 157 | ~0/day
+tip[3372].market.listed = 157
+tip[3372].market.perDay = 0
+tip[3372].vendor.common = "Alchemy Supplies vendor"
+tip[3372].vendor.limited = false
+tip[3372].vendor.name = "Amy Davenport"
+tip[3372].vendor.price = 40
+tip[3372].vendor.zone = "Map1433"
+## item 12363
+line[1] = Craft (Alt) | cost 16g32s68c, profit |cffff4040-14g17s56c|r
+line[2] = Listed 159 | ~0/day
+tip[12363].craft.cost = 163268
+tip[12363].craft.crafters[1] = "Alt3"
+tip[12363].craft.crafters[2] = "Alt4"
+tip[12363].craft.crafters[3] = "Alt5"
+tip[12363].craft.crafters[4] = "Alt6"
+tip[12363].craft.mine = false
+tip[12363].craft.net = 21511.8
+tip[12363].craft.profit = -141756
+tip[12363].craft.seen = 248
+tip[12363].craft.via = "AH"
+tip[12363].market.listed = 159
+tip[12363].market.perDay = 0
+## item 11152
+line[1] = Listed 72 | ~0/day
+tip[11152].market.listed = 72
+tip[11152].market.perDay = 0
+## item 7080
+line[1] = Listed 92 | ~0/day
+tip[7080].market.listed = 92
+tip[7080].market.perDay = 0
+## item 8831
+line[1] = Listed 66 | ~0/day
+tip[8831].market.listed = 66
+tip[8831].market.perDay = 0
+## item 8925
+line[1] = Listed 182 | ~0/day
+tip[8925].market.listed = 182
+tip[8925].market.perDay = 0
+tip[8925].vendor.common = "Alchemy Supplies vendor"
+tip[8925].vendor.limited = false
+tip[8925].vendor.name = "Dawn Brightstar"
+tip[8925].vendor.price = 500
+tip[8925].vendor.zone = "Map1429"
+## item 11882
+line[1] = Listed 153 | ~0/day
+tip[11882].market.listed = 153
+tip[11882].market.perDay = 0
+## item 12431
+line[1] = Listed 162 | ~0/day
+tip[12431].market.listed = 162
+tip[12431].market.perDay = 0
+## item 12734
+line[1] = Listed 103 | ~0/day
+tip[12734].market.listed = 103
+tip[12734].market.perDay = 0
+## item 10144
+line[1] = Listed 129 | ~0/day
+tip[10144].market.listed = 129
+tip[10144].market.perDay = 0
+## item 10973
+line[1] = Listed 117 | ~0/day
+tip[10973].market.listed = 117
+tip[10973].market.perDay = 0
+## item 11996
+line[1] = Listed 85 | ~0/day
+tip[11996].market.listed = 85
+tip[11996].market.perDay = 0
+## item 12293
+line[1] = Craft | cost 10g67s87c, profit |cffff4040-10g45s67c|r
+line[2] = Listed 153 | ~0/day
+tip[12293].craft.cost = 106787
+tip[12293].craft.crafters[1] = "Jon"
+tip[12293].craft.crafters[2] = "Alt2"
+tip[12293].craft.crafters[3] = "Alt4"
+tip[12293].craft.crafters[4] = "Alt5"
+tip[12293].craft.crafters[5] = "Alt6"
+tip[12293].craft.mine = true
+tip[12293].craft.net = 2219.2
+tip[12293].craft.profit = -104567
+tip[12293].craft.seen = 122
+tip[12293].craft.via = "AH"
+tip[12293].market.listed = 153
+tip[12293].market.perDay = 0
+## item 11979
+line[1] = Craft (Alt) | cost 19g41s15c, profit |cffff4040-18g05s07c|r
+line[2] = Listed 121 | ~0/day
+tip[11979].craft.cost = 194115
+tip[11979].craft.crafters[1] = "Alt2"
+tip[11979].craft.crafters[2] = "Alt4"
+tip[11979].craft.crafters[3] = "Alt5"
+tip[11979].craft.crafters[4] = "Alt6"
+tip[11979].craft.mine = false
+tip[11979].craft.net = 13608.8
+tip[11979].craft.profit = -180507
+tip[11979].craft.seen = 82
+tip[11979].craft.via = "AH"
+tip[11979].market.listed = 121
+tip[11979].market.perDay = 0
+## item 2406
+tip[2406] = false

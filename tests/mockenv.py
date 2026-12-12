@@ -3,7 +3,13 @@ import lupa, os
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
+# Lua run before the addon in every load() that gives no `pre` (tests/snapshot_mock.py sets it for its runs)
+DEFAULT_PRE = None
+
+
 def load(pre=None):
+    if pre is None:
+        pre = DEFAULT_PRE
     L = lupa.LuaRuntime(unpack_returned_tuples=True)
     L.execute(open(os.path.join(ROOT, "tests", "wow_mock.lua")).read())
     # The addon metadata the client would read from the .toc (the version is shown in several places)
