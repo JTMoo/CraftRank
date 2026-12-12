@@ -13,7 +13,7 @@ What this writes, per edge (yellow, green, gray), from the colours seen:
   lo = highest skill seen in an earlier colour          (the edge is above it)
   skill[id]  = { yellow, green, gray }  exact edges only (lo + 1 == hi), 0 = not proven
   bounds[id] = { yLo, yHi, gLo, gHi, tLo, tHi }  0 = no bound; an edge whose lo >= hi (conflicting reports) has none
-The addon estimates every edge from the learn skill and keeps it inside its bounds (Leveling.lua ns.SkillColors).
+The addon estimates every edge from the learn skill and keeps it inside its bounds (LevelColors.lua ns.SkillColors).
 
 With --db2, the game's own table SkillLineAbility of the WoW Forever client (a wago.tools CSV export) gives every edge
 exactly: yellow = TrivialSkillLineRankLow, gray = TrivialSkillLineRankHigh, green = floor((yellow + gray) / 2). Checked

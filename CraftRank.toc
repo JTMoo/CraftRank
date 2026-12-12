@@ -36,6 +36,8 @@ CalcAcquire.lua
 CalcShopping.lua
 CalcFlips.lua
 Leveling.lua
+LevelColors.lua
+LevelPlan.lua
 Gathering.lua
 AuctionHouse.lua
 AHTab.lua
