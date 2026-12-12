@@ -1,6 +1,7 @@
 package-as: CraftRank
 
-# Dev-only files: not shipped in the addon zip.
+# Dev-only files: not shipped in the addon zip. tools/build_release.py reads this list (the zips it builds go to
+# GitHub and CurseForge); package-as is the addon folder name.
 ignore:
   - tests
   - tools

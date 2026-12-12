@@ -33,7 +33,7 @@ Locally: `pip install lupa pillow` (and `fonts-dejavu-core` on Debian or Ubuntu:
 
 The installers are plain, readable scripts (no compiled or signed binaries, no network, no telemetry, no admin rights unless the user chooses "Run as administrator"). They find the WoW folders (default places, all drives, Battle.net registry entries, `/Applications` on Mac), preselect `_forever_` (WoW Forever), copy the addon to `<client>/Interface/AddOns/CraftRank`, keep the previous copy as `CraftRank.bak` and never touch `WTF`. Testers will see a SmartScreen (Windows) or Gatekeeper (Mac, use right-click, Open) warning because the files are unsigned: `INSTALL.txt` says so. Checked on Linux only (fake folder trees, `pwsh` for the PowerShell script); a real Windows and Mac run is still worth doing once per change to the scripts.
 
-When the addon is on CurseForge, testers can use the CurseForge app and this flow can stay as a fallback.
+The addon is on CurseForge too (below): testers can use the CurseForge app (beta files on), and these zips stay as the way without it.
 
 # CurseForge release
 

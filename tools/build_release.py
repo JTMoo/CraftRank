@@ -4,12 +4,12 @@
     python3 tools/build_release.py [--out dist]           build both zips, then verify them
     python3 tools/build_release.py --verify [--out dist]  only verify the zips already in dist/ (exit 1 on any problem)
 
-  dist/CraftRank-<version>.zip        the addon only: CraftRank/ (what CurseForge will get later)
+  dist/CraftRank-<version>.zip        the addon only: CraftRank/ (the file uploaded to CurseForge)
   dist/CraftRank-<version>-beta.zip   for testers: CraftRank/ + the two installers + INSTALL.txt
 
 <version> is read from CraftRank.toc (the only place it lives). The addon files are the git-tracked
-files minus the `ignore:` list of .pkgmeta (tests, tools, docs for developers, ...), so both zips
-match what the packager would ship. The installer scripts sit at the top level of the beta zip;
+files minus the `ignore:` list of .pkgmeta (tests, tools, docs for developers, ...), the list both zips
+leave out. The installer scripts sit at the top level of the beta zip;
 the .command file is stored with the Unix executable bit so double-click works on macOS.
 Line endings are fixed on the way in (CRLF for .bat/.ps1, LF for .command), whatever git checked out.
 Zips are reproducible: same files give the same bytes (timestamps come from the last commit).
