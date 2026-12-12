@@ -26,8 +26,14 @@ local function usable(r)
   return v
 end
 
--- Character keys are "Name-Realm".
-local function charName(key) return key:match("^([^-]+)") or key end
+-- Character keys are "Name-Realm". The name of a key is asked for once per crafter of every pooled recipe, so it is
+-- remembered.
+local charNames = {}
+local function charName(key)
+  local n = charNames[key]
+  if not n then n = key:match("^([^-]+)") or key; charNames[key] = n end
+  return n
+end
 local function charRealm(key) return key:match("^[^-]+%-(.+)$") end
 
 -- Characters whose recipes count: this one, plus alts on the same realm when "Use alts' recipes" is on.
@@ -51,7 +57,8 @@ end
 function ns.PooledRecipes()
   local pool = {}
   local me = ns.CharKey()
-  for _, key in ipairs(ns.PoolKeys()) do
+  local keys = ns.PoolKeys()
+  for _, key in ipairs(keys) do
     local data = ns.db.chars[key]
     local recipes = type(data) == "table" and type(data.recipes) == "table" and data.recipes or {}
     for id, r in pairs(recipes) do
@@ -70,7 +77,7 @@ function ns.PooledRecipes()
       end
     end
   end
-  if ns.AddBundled then ns.AddBundled(pool, ns.PoolKeys(), me) end
+  if ns.AddBundled then ns.AddBundled(pool, keys, me) end
   return pool
 end
 
@@ -529,9 +536,10 @@ local factionStatic = {} -- [faction][recipeID] = false or the faction that bloc
 function ns.ClearFactionCache() factionStatic = {} end
 function ns.RecipeFactionOnly(recipeID, recipe)
   local fac = ns.PlayerFaction() or "?"
-  factionStatic[fac] = factionStatic[fac] or {}
   local cache = factionStatic[fac]
+  if not cache then cache = {}; factionStatic[fac] = cache end
   local c = cache[recipeID]
+  if c == false then return nil end -- nothing blocks it: the common case needs nothing else
   if recipe == nil then
     local a = ns.recipeDB and ns.recipeDB.all and ns.recipeDB.all[recipeID]
     recipe = a and { name = a[6] } or nil -- bundled recipes: the English name finds the recipe item when the ID does not
@@ -1343,11 +1351,15 @@ end
 -- Every item your stored recipes make or use (own and alts), without duplicates.
 function ns.RecipeItems()
   local set, list = {}, {}
-  local function add(id) if id and not set[id] then set[id] = true; list[#list + 1] = id end end
   for _, e in pairs(ns.PooledRecipes()) do
     local r = e.recipe
-    add(r.output)
-    for _, slot in ipairs(r.reagents) do for _, id in ipairs(slot.items) do add(id) end end
+    local out = r.output
+    if out and not set[out] then set[out] = true; list[#list + 1] = out end
+    for _, slot in ipairs(r.reagents) do
+      for _, id in ipairs(slot.items) do
+        if id and not set[id] then set[id] = true; list[#list + 1] = id end
+      end
+    end
   end
   return list
 end
