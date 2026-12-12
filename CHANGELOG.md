@@ -2,7 +2,7 @@
 
 One section per version, newest first. The section of the version in `CraftRank.toc` is the body of that version's GitHub release (`tools/release_notes.py`). Add a line here with every change that alters behaviour; when the version is bumped, rename `Unreleased` to the new version and date.
 
-## Unreleased
+## 0.26.2 (2026-12-12)
 
 - Faster ranking, with no change in what is shown: craft costs are built without throwaway tables and the vendors are priced once per ranking (bench medians: Rank with market data 189 to 66 ms, RefreshUI after a scan 248 to 87 ms), and the recipe pool allocates less (search box keystrokes 35 to 28 ms).
 
