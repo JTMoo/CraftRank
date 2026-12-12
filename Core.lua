@@ -189,7 +189,7 @@ ns.OnScript(f, "OnEvent", function(self, event, name)
   if event == "PLAYER_LOGIN" then
     -- One hint until the window was opened once.
     if ns.db and not ns.db.introSeen then
-      print("|cff33ff99CraftRank|r loaded. Click the minimap coin or type /crank.")
+      print("|cff33ff99CraftRank|r loaded. Click the minimap button or type /crank.")
     end
     -- Users from before the tour hear about it once.
     if ns.db and ns.db.tourHint then

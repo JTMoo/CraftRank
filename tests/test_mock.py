@@ -334,7 +334,7 @@ local s = NS.db.settings
 NS.db.introSeen = false
 local before = #PRINTS
 Fire("PLAYER_LOGIN")
-ASSERT(PRINTS[#PRINTS] == "|cff33ff99CraftRank|r loaded. Click the minimap coin or type /crank." and #PRINTS == before + 1, "login hint printed once")
+ASSERT(PRINTS[#PRINTS] == "|cff33ff99CraftRank|r loaded. Click the minimap button or type /crank." and #PRINTS == before + 1, "login hint printed once")
 ASSERT(not PRINTS[#PRINTS]:find("\\226\\128\\148"), "no em dash in the hint")
 NS.db.introSeen = true
 before = #PRINTS
