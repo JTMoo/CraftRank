@@ -2,7 +2,7 @@
 
 One section per version, newest first. The section of the version in `CraftRank.toc` is the body of that version's GitHub release (`tools/release_notes.py`). Add a line here with every change that alters behaviour; when the version is bumped, rename `Unreleased` to the new version and date.
 
-## Unreleased
+## 0.26.1 (2026-12-12)
 
 - **CraftRank has its own logo**: an anvil with rising gold bars, in the addon list and on the minimap button (was a plain coin).
 
