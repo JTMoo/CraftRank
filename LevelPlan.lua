@@ -177,14 +177,9 @@ end
 -- Without ctx the route never trains (and a target above the maximum stops there).
 -- Returns { from, to, reached, steps, crafts, gold, learnCost, trainCost, trains, learnRows, items, cost, total }; a step has
 -- `chosen` when it follows one of your legs. `grid` (L.Grid) may be passed to save the work.
-function L.Plan(list, from, target, learnedOnly, ctx, grid)
-  local plan = { from = from, to = from, target = target, steps = {}, crafts = 0, gold = 0, learnCost = 0, trainCost = 0, trains = {},
-                 learnRows = {}, learnNames = {}, over = false, chosen = 0, cost = 0 }
-  local curMax = ctx and tonumber(ctx.max) or nil
-  local legs, excluded, budget = ctx and ctx.legs or {}, ctx and ctx.excluded or nil, ctx and ctx.budget or nil
-  if ctx and (not curMax or curMax <= 0) then curMax = select(2, ns.Training.NextRank(from - 1)) end -- unknown: the cap of the rank the skill is in
-  grid = grid or L.Grid(list, from, target, learnedOnly, excluded, budget)
-  -- 1. the points the route can cover, with the training steps in between and the entries each point may use
+-- 1. The points the route can cover: the entries each point may use, with the training steps in between. Returns the
+-- entries per point (avail), the training step per point (trainAt) and the number of points (N).
+local function routePoints(from, target, ctx, grid, legs, curMax)
   local avail, trainAt, N = {}, {}, 0
   for s = from, target - 1 do
     if ctx and curMax and s >= curMax then
@@ -215,7 +210,12 @@ function L.Plan(list, from, target, learnedOnly, ctx, grid)
     N = N + 1
     avail[N] = list2
   end
-  -- 2. the cheapest route; recipes that run out of supply are limited from where they run out, and the route is worked out again
+  return avail, trainAt, N
+end
+
+-- 2. The cheapest route. Recipes that run out of supply are limited from where they run out, and the route is worked out
+-- again. Returns the entry picked per point and the supply flags (both nil without points).
+local function solvePicks(avail, N)
   local picks, flags
   local limit = {}
   if N > 0 then
@@ -230,9 +230,13 @@ function L.Plan(list, from, target, learnedOnly, ctx, grid)
       if not changed then break end
     end
   end
-  -- 3. steps
+  return picks, flags
+end
+
+-- 3. The steps: adjacent points of one recipe form one step (a change of pick, of over-supply or of the leg's recipe starts
+-- a new one), and a training step goes in front of the point where the skill reaches its cap.
+local function addSteps(plan, from, N, picks, flags, legs, trainAt, target)
   local cur, bought = nil, {}
-  local at = from
   for i = 1, N do
     local s = from + i - 1
     if trainAt[s] then
@@ -264,15 +268,19 @@ function L.Plan(list, from, target, learnedOnly, ctx, grid)
     end
     plan.to = s + 1
     if over then plan.over = true end
-    at = s + 1
   end
   -- a training step right at the end (the skill is on the cap and nothing was left to craft) is kept as before
+  local at = from + N
   if trainAt[at] and at < target and not (plan.trains[#plan.trains] == trainAt[at]) then
     local st = trainAt[at]
     plan.steps[#plan.steps + 1] = st
     plan.trains[#plan.trains + 1] = st
     plan.trainCost = plan.trainCost + (st.info.cost or 0)
   end
+end
+
+-- 4. Totals of the steps (crafts, gold, materials), then the route's reach, net and total.
+local function finishTotals(plan, target)
   plan.craftSteps = 0
   for _, st in ipairs(plan.steps) do
     if not st.train then
@@ -289,6 +297,19 @@ function L.Plan(list, from, target, learnedOnly, ctx, grid)
   plan.reached = plan.to >= target
   plan.net = plan.gold - plan.learnCost - plan.trainCost
   plan.total = plan.cost + plan.learnCost -- what the route costs: materials and recipes (training is the same on every route)
+end
+
+function L.Plan(list, from, target, learnedOnly, ctx, grid)
+  local plan = { from = from, to = from, target = target, steps = {}, crafts = 0, gold = 0, learnCost = 0, trainCost = 0, trains = {},
+                 learnRows = {}, learnNames = {}, over = false, chosen = 0, cost = 0 }
+  local curMax = ctx and tonumber(ctx.max) or nil
+  local legs, excluded, budget = ctx and ctx.legs or {}, ctx and ctx.excluded or nil, ctx and ctx.budget or nil
+  if ctx and (not curMax or curMax <= 0) then curMax = select(2, ns.Training.NextRank(from - 1)) end -- unknown: the cap of the rank the skill is in
+  grid = grid or L.Grid(list, from, target, learnedOnly, excluded, budget)
+  local avail, trainAt, N = routePoints(from, target, ctx, grid, legs, curMax)
+  local picks, flags = solvePicks(avail, N)
+  addSteps(plan, from, N, picks, flags, legs, trainAt, target)
+  finishTotals(plan, target)
   return plan
 end
 
