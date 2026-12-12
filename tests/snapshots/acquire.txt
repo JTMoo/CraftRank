@@ -1,0 +1,60 @@
+acquire[732].options = {}
+acquire[732].quests = {}
+describe[732] trainer
+acquire[171].options = {}
+acquire[171].quests = {}
+describe[171] trainer
+acquire[305].options = {}
+acquire[305].quests = {}
+describe[305] trainer
+acquire[527].options = {}
+acquire[527].quests = {}
+describe[527] trainer
+acquire[379].options = {}
+acquire[379].quests = {}
+describe[379] trainer
+acquire[313].options = {}
+acquire[313].quests = {}
+describe[313] trainer
+acquire[564].options = {}
+acquire[564].quests = {}
+describe[564] trainer
+acquire[734].options = {}
+acquire[734].quests = {}
+describe[734] trainer
+acquire[202].options = {}
+acquire[202].quests = {}
+describe[202] trainer
+acquire[16].options = {}
+acquire[16].quests = {}
+describe[16] trainer
+acquire[695].options = {}
+acquire[695].quests = {}
+describe[695] trainer
+acquire[73].options = {}
+acquire[73].quests = {}
+describe[73] trainer
+acquire[475].options = {}
+acquire[475].quests = {}
+describe[475] trainer
+acquire[682].options = {}
+acquire[682].quests = {}
+describe[682] trainer
+acquire[258].options = {}
+acquire[258].quests = {}
+describe[258] trainer
+acquire[190].options = {}
+acquire[190].quests = {}
+describe[190] trainer
+acquire[664].options = {}
+acquire[664].quests = {}
+describe[664] trainer
+acquire[197].options = {}
+acquire[197].quests = {}
+describe[197] trainer
+acquire[99].options = {}
+acquire[99].quests = {}
+describe[99] trainer
+acquire[489].options = {}
+acquire[489].quests = {}
+describe[489] trainer
