@@ -204,72 +204,70 @@ local function storePrice(m, sid, id, robust)
   while #h > 2 * M.PRICE_HIST do table.remove(h, 1); table.remove(h, 1) end
 end
 
--- Handles items until `n` more are done or about INGEST_LISTINGS entries were priced. Returns true when the
--- snapshot is stored.
-local function ingestStep(b, n)
+-- One item of a scan: its totals and price, the sold / expired / reposted auctions against the previous snapshot, and its
+-- fingerprints for the next scan. Returns the work it took (see ingestStep).
+local function ingestItem(b, id)
   local m, snap = b.m, b.snap
-  local last = math.min(#b.ids, b.k + n)
   local work = 0
-  local i = b.k
-  while i < last and work < M.INGEST_LISTINGS do
-    i = i + 1
-    local id = b.ids[i]
-    local it = b.items[id]
-    local cur = it and it.sellers or {}
-    local drop
-    local prevKeys, prevBands, prevSellers = decodePrev(m, id)
-    local prev = prevSellers or m.sellers[id]
-    if b.valid and type(prev) == "table" then
-      drop = 0
-      for who, q in pairs(prev) do
-        local d = q - (cur[who] or 0)
-        if d > 0 then drop = drop + min(d, M.SELLER_CAP) end
-      end
-    end
-    if prevKeys then work = work + 3 * #prevKeys end -- decoding and comparing costs more than pricing
-    -- sold / expired / reposted auctions, when both scans have fingerprints of this item
-    local sold, expired, reposts
-    local bands = {}
-    if it and it.fk then
-      for k, raw in ipairs(it.ft) do
-        local band = raw == 9 and 9 or raw - b.base
-        bands[k] = (band >= 0 and band <= 3) and band or 9
-      end
-    end
-    if b.fvalid and prevKeys and (not it or it.fk) then
-      sold, expired, reposts = M.Compare(prevKeys, prevBands, it and it.fk or {}, bands, b.dt)
-    end
-    local low, robust = 0, nil
-    if it then
-      work = work + (it.fk and 3 or 1) * it.n
-      local l, r
-      if it.us then l, r = M.PriceOf(it.us, it.qs) elseif it.low then l = it.low; r = floor(it.low) end
-      low, robust = l and floor(l) or 0, r
-    end
-    local entry = { it and it.n or 0, it and it.q or 0, it and it.ns or 0, low, drop }
-    if sold and sold + expired + reposts > 0 then entry[6], entry[7], entry[8] = sold, expired, reposts end
-    snap.items[id] = entry
-    if robust then storePrice(m, b.sid, id, robust) end
-    if it then
-      if it.fk and #it.fk > 0 then
-        local parts = {}
-        for k, key in ipairs(it.fk) do
-          local who, count, silver = key:match("^(.*)|(%d+)|(%d+)$")
-          local oi = 0
-          if who and who ~= "?" then
-            oi = b.ownIdx[who]
-            if not oi then oi = #b.own + 1; b.own[oi] = who; b.ownIdx[who] = oi end
-          end
-          parts[k] = ("%d,%s,%s,%d"):format(oi, count or "1", silver or "0", bands[k])
-        end
-        b.auc[id] = table.concat(parts, ";")
-      else
-        b.sellers[id] = cur -- no fingerprints (too many auctions): the next scan compares sellers only
-      end
+  local it = b.items[id]
+  local cur = it and it.sellers or {}
+  local drop
+  local prevKeys, prevBands, prevSellers = decodePrev(m, id)
+  local prev = prevSellers or m.sellers[id]
+  if b.valid and type(prev) == "table" then
+    drop = 0
+    for who, q in pairs(prev) do
+      local d = q - (cur[who] or 0)
+      if d > 0 then drop = drop + min(d, M.SELLER_CAP) end
     end
   end
-  b.k = i
-  if i < #b.ids then return false end
+  if prevKeys then work = work + 3 * #prevKeys end -- decoding and comparing costs more than pricing
+  -- sold / expired / reposted auctions, when both scans have fingerprints of this item
+  local sold, expired, reposts
+  local bands = {}
+  if it and it.fk then
+    for k, raw in ipairs(it.ft) do
+      local band = raw == 9 and 9 or raw - b.base
+      bands[k] = (band >= 0 and band <= 3) and band or 9
+    end
+  end
+  if b.fvalid and prevKeys and (not it or it.fk) then
+    sold, expired, reposts = M.Compare(prevKeys, prevBands, it and it.fk or {}, bands, b.dt)
+  end
+  local low, robust = 0, nil
+  if it then
+    work = work + (it.fk and 3 or 1) * it.n
+    local l, r
+    if it.us then l, r = M.PriceOf(it.us, it.qs) elseif it.low then l = it.low; r = floor(it.low) end
+    low, robust = l and floor(l) or 0, r
+  end
+  local entry = { it and it.n or 0, it and it.q or 0, it and it.ns or 0, low, drop }
+  if sold and sold + expired + reposts > 0 then entry[6], entry[7], entry[8] = sold, expired, reposts end
+  snap.items[id] = entry
+  if robust then storePrice(m, b.sid, id, robust) end
+  if it then
+    if it.fk and #it.fk > 0 then
+      local parts = {}
+      for k, key in ipairs(it.fk) do
+        local who, count, silver = key:match("^(.*)|(%d+)|(%d+)$")
+        local oi = 0
+        if who and who ~= "?" then
+          oi = b.ownIdx[who]
+          if not oi then oi = #b.own + 1; b.own[oi] = who; b.ownIdx[who] = oi end
+        end
+        parts[k] = ("%d,%s,%s,%d"):format(oi, count or "1", silver or "0", bands[k])
+      end
+      b.auc[id] = table.concat(parts, ";")
+    else
+      b.sellers[id] = cur -- no fingerprints (too many auctions): the next scan compares sellers only
+    end
+  end
+  return work
+end
+
+-- The last item of a scan: the snapshot joins the saved ones, prices too old to use are forgotten, and the data changed.
+local function storeSnapshot(b)
+  local m, snap = b.m, b.snap
   m.sellers, m.auc, m.own, m.last, m.seen = b.sellers, b.auc, b.own, b.t, b.seen
   m.snaps[#m.snaps + 1] = snap
   while #m.snaps > M.MAX_SNAPS do table.remove(m.snaps, 1) end
@@ -289,6 +287,21 @@ local function ingestStep(b, n)
   for sid in pairs(m.pt) do if sid < oldest and sid ~= b.sid then m.pt[sid] = nil end end
   if ns.Prices and ns.Prices.ClearCache then ns.Prices.ClearCache() end
   changed()
+end
+
+-- Handles items until `n` more are done or about INGEST_LISTINGS entries were priced. Returns true when the
+-- snapshot is stored.
+local function ingestStep(b, n)
+  local last = math.min(#b.ids, b.k + n)
+  local work = 0
+  local i = b.k
+  while i < last and work < M.INGEST_LISTINGS do
+    i = i + 1
+    work = work + ingestItem(b, b.ids[i])
+  end
+  b.k = i
+  if i < #b.ids then return false end
+  storeSnapshot(b)
   return true
 end
 
