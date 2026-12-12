@@ -74,11 +74,12 @@ function ns.PooledRecipes()
   return pool
 end
 
--- One calculation run: indexes learned recipes by output and memoizes item costs.
-local function newRun()
+-- One calculation run: indexes learned recipes by output and memoizes item costs. `oneShot` runs (one ranking)
+-- also memoize vendor prices for their whole length (see vendorPrice).
+local function newRun(oneShot)
   local s = ns.db.settings
   local run = { memo = {}, blocked = 0, byOutput = {}, useSub = s.useSubCrafts, maxDepth = s.maxDepth or 4,
-                pool = ns.PooledRecipes() }
+                pool = ns.PooledRecipes(), vendor = oneShot and {} or nil }
   for id, e in pairs(run.pool) do
     if e.learned then
       local list = run.byOutput[e.recipe.output] or {}
@@ -92,10 +93,12 @@ end
 
 local resolveItem
 
--- Cost of crafting one batch of a recipe. Returns a result table or nil, missingItemID.
-local function craftCost(run, recipe, depth, visiting)
-  local total, parts = 0, {}
-  for _, slot in ipairs(recipe.reagents) do
+-- The cheapest source of every reagent slot of one batch: returns the total in copper and the chosen result of each
+-- slot (an array), or nil and the first item of the slot that has no source. Only the result of the craft that wins
+-- is turned into a cost table (costResult), so the losing candidates allocate little.
+local function slotCosts(run, recipe, depth, visiting)
+  local total, picks = 0, {}
+  for i, slot in ipairs(recipe.reagents) do
     local best
     for _, itemID in ipairs(slot.items) do
       local res = resolveItem(run, itemID, depth + 1, visiting)
@@ -103,11 +106,36 @@ local function craftCost(run, recipe, depth, visiting)
     end
     if not best then return nil, slot.items[1] end
     total = total + best.unit * slot.count
-    parts[#parts + 1] = { itemID = best.itemID, count = slot.count, unit = best.unit,
-                          source = best.source, sub = best.craft }
+    picks[i] = best
   end
-  local y = yieldOf(recipe)
+  return total, picks
+end
+
+-- The cost table of one batch from slotCosts: { total, perUnit, yield, parts }.
+local function costResult(recipe, total, picks, y)
+  local parts = {}
+  for i, slot in ipairs(recipe.reagents) do
+    local best = picks[i]
+    parts[i] = { itemID = best.itemID, count = slot.count, unit = best.unit, source = best.source, sub = best.craft }
+  end
   return { total = total, perUnit = total / y, yield = y, parts = parts }
+end
+
+-- Cost of crafting one batch of a recipe. Returns a result table or nil, missingItemID.
+local function craftCost(run, recipe, depth, visiting)
+  local total, picksOrMissing = slotCosts(run, recipe, depth, visiting)
+  if not total then return nil, picksOrMissing end
+  return costResult(recipe, total, picksOrMissing, yieldOf(recipe))
+end
+
+-- The vendor's unit price of an item, or nil. A ranking run (newRun with `oneShot`) keeps its own answers: nothing
+-- they read changes while it runs, and the same item is asked for again and again. Other runs ask every time.
+local function vendorPrice(run, itemID)
+  local memo = run.vendor
+  if not memo then return ns.Prices.Vendor(itemID) end
+  local v = memo[itemID]
+  if v == nil then v = ns.Prices.Vendor(itemID) or false; memo[itemID] = v end
+  return v or nil
 end
 
 -- Cheapest way to get one unit of an item: AH, vendor, or crafting it yourself.
@@ -119,7 +147,7 @@ function resolveItem(run, itemID, depth, visiting)
   local best
   local ah = ns.Prices.AH(itemID)
   if ah then best = { itemID = itemID, unit = ah, source = "AH" } end
-  local vendor = ns.Prices.Vendor(itemID)
+  local vendor = vendorPrice(run, itemID)
   if vendor and (not best or vendor < best.unit) then
     best = { itemID = itemID, unit = vendor, source = "Vendor" }
   end
@@ -131,10 +159,15 @@ function resolveItem(run, itemID, depth, visiting)
     visiting[itemID] = true
     for _, recipeID in ipairs(run.byOutput[itemID]) do
       local e = run.pool[recipeID]
-      local c = craftCost(run, e.recipe, depth, visiting)
-      if c and (not best or c.perUnit < best.unit) then
-        c.recipeID, c.crafters, c.mine, c.recipe = recipeID, e.crafters, e.mine, e.recipe
-        best = { itemID = itemID, unit = c.perUnit, source = "Craft", craft = c }
+      local total, picks = slotCosts(run, e.recipe, depth, visiting)
+      if total then
+        local y = yieldOf(e.recipe)
+        local perUnit = total / y
+        if not best or perUnit < best.unit then
+          local c = costResult(e.recipe, total, picks, y)
+          c.recipeID, c.crafters, c.mine, c.recipe = recipeID, e.crafters, e.mine, e.recipe
+          best = { itemID = itemID, unit = perUnit, source = "Craft", craft = c }
+        end
       end
     end
     visiting[itemID] = nil
@@ -289,7 +322,7 @@ end
 function ns.Rank(keepPrices)
   if not keepPrices then ns.Prices.ClearCache() end
   local s = ns.db.settings
-  local run = newRun()
+  local run = newRun(true)
   local rows, skipped, hidden, missing, quiet = {}, 0, 0, 0, 0
   local skippedIDs, temp = {}, ns.tempShow or {}
   local counts = {}
