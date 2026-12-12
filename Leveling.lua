@@ -25,7 +25,6 @@ local COOLDOWN_SUPPLY = 2 -- crafts a cooldown-made reagent allows when the scan
 
 -- ---- Thresholds
 
-local function round(x) return math.floor(x + 0.5) end
 
 -- The learn skill of a craft: positive when exact, negative in the data when estimated. 0 = unknown.
 local function learnSkillOf(recipeID, recipe)
@@ -140,14 +139,15 @@ local function colorBounds(recipeID, recipe)
 end
 
 -- The usual shape, measured on the proven edges of Forever's crafts (Data/SkillColors.lua): yellow this many points above
--- the learn skill, gray this many, green halfway between them (true for every craft with all three edges proven).
+-- the learn skill, gray this many, green floor((yellow + gray) / 2) (the game's rule: SkillLineAbility has no green column,
+-- and every proven green edge is the floor). Only used for crafts the game table lacks.
 local LEARN_BANDS = { { 75, 30, 60 }, { 150, 25, 50 }, { math.huge, 15, 45 } } -- 225+: too few proven edges, the 150-225 shape
 local SHAPE = { 0, 15, 30 } -- with no learn skill: green and gray this far above yellow
 
 local function shapeFor(R)
   if R > 0 then
     for _, b in ipairs(LEARN_BANDS) do
-      if R < b[1] then return { R + b[2], R + round((b[2] + b[3]) / 2), R + b[3] } end
+      if R < b[1] then return { R + b[2], R + math.floor((b[2] + b[3]) / 2), R + b[3] } end
     end
   end
   return { SHAPE[1], SHAPE[2], SHAPE[3] }
@@ -161,7 +161,7 @@ end
 function ns.SkillColors(recipeID, recipe)
   local R = learnSkillOf(recipeID, recipe)
   local lo, hi, own = colorBounds(recipeID, recipe)
-  -- with gray exact, green = (yellow + gray) / 2 (within a point, true for every craft with all edges proven) ties the
+  -- with gray exact, green = floor((yellow + gray) / 2) (the game's rule, see shapeFor) ties the
   -- two other edges: a range on green is a range on yellow and the reverse. In game the client gives gray exactly
   -- (maxTrivialLevel) and only the colour at your skill for the rest, so this is what pins yellow down as you level.
   if lo[3] ~= NO_LO and hi[3] ~= NO_HI and lo[3] + 1 == hi[3] then
@@ -196,13 +196,17 @@ function ns.SkillColors(recipeID, recipe)
     if hi[i] ~= NO_HI and v > hi[i] then v = hi[i] end
     e[i] = v
   end
-  -- green halfway between yellow and gray, inside its own range
-  local g = round((e[1] + e[3]) / 2)
+  -- green floor((yellow + gray) / 2), inside its own range
+  local g = math.floor((e[1] + e[3]) / 2)
   if lo[2] ~= NO_LO and g <= lo[2] then g = lo[2] + 1 end
   if hi[2] ~= NO_HI and g > hi[2] then g = hi[2] end
   local y, t = math.max(1, e[1]), e[3]
-  if g <= y then g = y + 1 end
-  if t <= g then t = g + 1 end
+  -- edges may coincide only where the ranges say so: the game has crafts that go from orange straight to gray
+  -- (Smelt Steel 165/165/165), elsewhere keep a point between them
+  if g < y then g = y end
+  if g == y and (hi[2] == NO_HI or hi[2] > y) then g = y + 1 end
+  if t < g then t = g end
+  if t == g and (hi[3] == NO_HI or hi[3] > g) then t = g + 1 end
   local exact = 0
   for i = 1, 3 do if lo[i] ~= NO_LO and hi[i] ~= NO_HI and lo[i] + 1 == hi[i] then exact = exact + 1 end end
   local quality = exact == 3 and "data" or any and "partial" or "estimate"

@@ -5471,22 +5471,39 @@ end
 market({ [201] = 300, [202] = 300, [203] = 300, [204] = 10, [205] = 300, [206] = 300 })
 local LV = NS.Leveling
 
--- the bundled data (Data/SkillColors.lua): proven edges in order, and a range per edge (lo < hi) for every craft seen
-local nS, bad = 0, 0
+-- the bundled data (Data/SkillColors.lua): exact edges from the game table SkillLineAbility (green = floor of the middle,
+-- edges in order, equal allowed: some crafts go from orange straight to gray), ranges only for crafts the table lacks
+local nS, bad, full, nBundled, covered = 0, 0, 0, 0, 0
 for id, t in pairs(NS.recipeDB.skill) do
   nS = nS + 1
   local y, g, t3 = t[1] or 0, t[2] or 0, t[3] or 0
-  if (y > 0 and g > 0 and y >= g) or (g > 0 and t3 > 0 and g >= t3) or (y > 0 and t3 > 0 and y >= t3) then bad = bad + 1 end
+  if (y > 0 and g > 0 and y > g) or (g > 0 and t3 > 0 and g > t3) or (y > 0 and t3 > 0 and y > t3) then bad = bad + 1 end
+  if y > 0 and g > 0 and t3 > 0 then
+    full = full + 1
+    if g ~= math.floor((y + t3) / 2) then bad = bad + 1 end
+  end
+end
+for id in pairs(NS.recipeDB.all) do
+  if id < 9000 or id > 9999 then
+    nBundled = nBundled + 1
+    local t = NS.recipeDB.skill[id]
+    if t and t[1] > 0 and t[2] > 0 and t[3] > 0 then covered = covered + 1 end
+  end
 end
 local nB, badB = 0, 0
 for id, b in pairs(NS.recipeDB.bounds) do
   nB = nB + 1
   for i = 1, 3 do local l, h = b[2 * i - 1], b[2 * i]; if l > 0 and h > 0 and l >= h then badB = badB + 1 end end
 end
-ASSERT(nS >= 100 and bad == 0 and nB >= 440 and badB == 0, "Data/SkillColors.lua: " .. nS .. " crafts with proven edges, " .. nB .. " with ranges, all consistent")
--- the old reading (lowest skill seen = the edge) is gone: Spiced Wolf Meat, only ever seen gray at 300, is not "gray from 300"
+ASSERT(nS >= 2500 and full >= 2500 and bad == 0 and badB == 0 and covered >= nBundled - 10 and NS.recipeDB.skillBuild == "1.60.1.71346",
+  "Data/SkillColors.lua: " .. nS .. " crafts with edges (" .. full .. " all three), " .. covered .. " of " .. nBundled .. " bundled crafts exact, " .. nB .. " with ranges, all consistent")
+-- Spiced Wolf Meat, only ever seen gray at 300 by players, has its real edges now
 local wolf = NS.SkillColors(2539)
-ASSERT(wolf and wolf.gray < 100 and wolf.green < wolf.gray, "a craft seen only at 300 keeps its usual shape: gray " .. (wolf and wolf.gray or -1))
+ASSERT(wolf and wolf.yellow == 50 and wolf.green == 70 and wolf.gray == 90 and wolf.quality == "data", "Spiced Wolf Meat from the game table: " .. (wolf and wolf.yellow .. "/" .. wolf.green .. "/" .. wolf.gray or "nil"))
+-- equal edges stay equal: Smelt Steel is orange below 165 and gray from 165
+local steel = NS.SkillColors(3569)
+ASSERT(steel and steel.yellow == 165 and steel.green == 165 and steel.gray == 165 and NS.SkillChance(steel, 164) == 1 and NS.SkillChance(steel, 165) == 0,
+  "orange straight to gray: " .. (steel and steel.yellow .. "/" .. steel.green .. "/" .. steel.gray or "nil"))
 -- thresholds: data, partial, estimate, scanned corrections, unknown
 local c = NS.SkillColors(9001)
 ASSERT(c.yellow == 90 and c.green == 100 and c.gray == 110 and c.quality == "data" and c.learn == 50, "all three thresholds from the data")
