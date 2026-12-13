@@ -2,7 +2,7 @@
 
 One section per version, newest first. The section of the version in `CraftRank.toc` is the body of that version's GitHub release (`tools/release_notes.py`). Add a line here with every change that alters behaviour; when the version is bumped, rename `Unreleased` to the new version and date.
 
-## Unreleased
+## 0.26.3 (2026-12-13)
 
 - Fixed the "blocked from an action only available to the Blizzard UI" error after a search from CraftRank. Put in AH search box, a shopping list line and Next item now only put the item's name in the auction house search box: press Search (or Enter) there yourself. The shopping list button "Search next" is now "Next item".
 - The guided tour no longer uses Escape: while it runs, Escape opens the game menu as usual and the tour goes on. Skip tour ends it.
