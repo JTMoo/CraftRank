@@ -2,7 +2,7 @@
 
 Newest first. One short, plain bullet per change, written for players. The section of the version in `CraftRank.toc` becomes the release notes.
 
-## Unreleased
+## 0.26.4 (2026-12-13)
 
 - Fixed the "blocked from an action only available to the Blizzard UI" error when closing any window with Escape.
 - Fixed the minimap and addon list icons showing upside down.
