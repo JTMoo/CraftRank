@@ -80,7 +80,7 @@ ASSERT(OPENED == 42, "More options opens the options page")
 RunTimers()
 local function specials()
   local out = {}
-  for _, n in ipairs(UISpecialFrames) do if n:find("CraftRank") then out[#out + 1] = n end end
+  if CraftRankEscape and CraftRankEscape:IsShown() then out[1] = NS.EscapeTarget() end
   return table.concat(out, ",")
 end
 ASSERT(specials() == "CraftRankSettingsFrame", "the panel is the one on the Escape list: " .. specials())

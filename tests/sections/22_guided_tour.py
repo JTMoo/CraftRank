@@ -14,7 +14,7 @@ Fire("TRADE_SKILL_SHOW"); RunTimers()
 NS.db.settings.includeUnlearned = false; NS.db.settings.unlearnedAll = false
 local function specials()
   local out = {}
-  for _, n in ipairs(UISpecialFrames) do if n:find("CraftRank") then out[#out + 1] = n end end
+  if CraftRankEscape and CraftRankEscape:IsShown() then out[1] = NS.EscapeTarget() end
   return table.concat(out, ",")
 end
 local function glowCount() local n = 0; for _, g in ipairs(NS.Tour.Glows() or {}) do if g:IsShown() then n = n + 1 end end return n end
