@@ -1,7 +1,7 @@
 local _, ns = ...
 
 -- Market volume, what happens by itself: the automatic scan when the auction house opens (setting autoScan, default
--- on; M.AutoCheck and M.AutoStatus say why it did or did not run), the event frame that starts the readers (scan,
+-- off; M.AutoCheck and M.AutoStatus say why it did or did not run), the event frame that starts the readers (scan,
 -- browse results, mailbox) and the auction house closing. Loaded last of the Market files.
 
 local M = ns.Market
@@ -11,7 +11,7 @@ local floor = math.floor
 local onReplicate, onBrowse = P.onReplicate, P.onBrowse
 local mailOpen = false -- the mailbox is open (MAIL_SHOW to MAIL_CLOSED)
 
--- ---- Scanning when the auction house opens (setting autoScan, default on)
+-- ---- Scanning when the auction house opens (setting autoScan, default off)
 --
 -- AUCTION_HOUSE_SHOW starts a timer (AUTO_DELAY, so Blizzard's window and other addons settle first); then M.AutoCheck
 -- decides. A scan starts only when all of these hold: the setting is on, no scan of ours is running, our last

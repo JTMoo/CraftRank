@@ -75,13 +75,13 @@ r1:Click("RightButton")
 ASSERT(MENU and MENU.owner == r1, "right-click opens the menu on that row")
 local titles = {}
 for _, e in ipairs(MENU.entries) do titles[#titles + 1] = e.text or "-" end
-ASSERT(MenuEntry("Shopping list") and MenuEntry("Search the AH") and MenuEntry("Link in chat") and MenuEntry("Hide this item"), "craft menu entries: " .. table.concat(titles, ","))
+ASSERT(MenuEntry("Shopping list") and MenuEntry("Put in AH search box") and MenuEntry("Link in chat") and MenuEntry("Hide this item"), "craft menu entries: " .. table.concat(titles, ","))
 ASSERT(not MenuEntry("Pin vendor"), "crafts have no vendor pin")
 ASSERT(r1.sel:IsShown(), "the row of an open menu is selected")
 MenuEntry("Shopping list").cb()
 ASSERT(CraftRankShopFrame:IsShown(), "menu: Shopping list opens the list")
-local search = MenuEntry("Search the AH")
-ASSERT(not search.enabled and search.tooltip, "Search the AH is disabled with a reason while the AH is closed")
+local search = MenuEntry("Put in AH search box")
+ASSERT(not search.enabled and search.tooltip, "Put in AH search box is disabled with a reason while the AH is closed")
 local tt = {}
 GameTooltip:ClearLines(); search.tooltip(GameTooltip)
 ASSERT(table.concat(TIPLINES, "\n"):find("Open the auction house", 1, true), "the reason names the fix")

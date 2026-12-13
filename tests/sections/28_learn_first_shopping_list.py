@@ -53,24 +53,19 @@ ASSERT(LASTPIN and LASTPIN.map == 1, "clicking the vendor line pins the vendor")
 panel.pinRoute:Click()
 ASSERT(LASTPIN.map == 1 and table.concat(PRINTS, "\n"):find("Route: 1. Bob", 1, true), "the recipe vendor is a stop of the route")
 
--- recipe at the auction house: same Search as the other AH lines
+-- recipe at the auction house: same box fill as the other AH lines
 NS.db.vendorItems[11] = nil
 AH[11] = 20000; SEEN[11] = nil; NS.Prices.ClearCache()
-SEARCHES = {}
 AHMODE = "buy"
-AuctionHouseFrame = CreateFrame("Frame", "AuctionHouseFrame")
-AuctionHouseFrame.SearchBar = CreateFrame("Frame")
-AuctionHouseFrame.SearchBar.SearchButton = CreateFrame("Button")
-AuctionHouseFrame.SetSearchText = function(self, text) self.SearchBar.text = text; return true end
-AuctionHouseFrame.SearchBar.SearchButton:SetScript("OnClick", function() SEARCHES[#SEARCHES + 1] = AuctionHouseFrame.SearchBar.text end)
+AH_TestWindow()
 Fire("AUCTION_HOUSE_SHOW"); AuctionHouseFrame:Show(); RunTimers()
 row = rowFor(110)
 NS.ShowShoppingList(row, CraftRankFrame)
 l = findLearn()
 ASSERT(NS.db.vendorItems[11] == nil and l.searchItem ~= nil, "AH recipe line has Search")
-ASSERT(panel.searchNext:IsEnabled(), "Search next is on")
+ASSERT(panel.searchNext:IsEnabled(), "Next item is on")
 panel.searchNext:Click()
-ASSERT(SEARCHES[#SEARCHES] == "Recipe: Cool", "Search next goes to the recipe first: " .. tostring(SEARCHES[#SEARCHES]))
+ASSERT(SEARCHES[#SEARCHES] == "Recipe: Cool", "Next item goes to the recipe first: " .. tostring(SEARCHES[#SEARCHES]))
 l:Click("LeftButton")
 ASSERT(#SEARCHES == 2, "clicking the line searches too")
 -- recipe item already in the bags

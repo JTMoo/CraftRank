@@ -1,9 +1,17 @@
 local _, ns = ...
 
 -- Auction house helpers. Events AUCTION_HOUSE_SHOW / AUCTION_HOUSE_CLOSED are documented in
--- Blizzard_APIDocumentationGenerated. Searching works like Blizzard's own code does it (the
--- professions frame): AuctionHouseFrame:SetSearchText(name) then a click on SearchBar.SearchButton.
--- Only ever called from a button click of ours (a hardware event). CraftRank never buys or bids.
+-- Blizzard_APIDocumentationGenerated.
+--
+-- CraftRank never runs Blizzard's search and never writes its state. ns.AH.Fill puts the item's name into the search box
+-- (a plain EditBox:SetText); the player presses Search or Enter there, which is Blizzard's own search from their click.
+-- The search this replaced (AuctionHouseFrame:SetSearchText, then a click on SearchBar.SearchButton) ran Blizzard's code
+-- from insecure addon code: SearchBar:StartSearch writes g_auctionHouseFilters (Blizzard_AuctionHouseSearchBar.lua:204)
+-- and SendBrowseQuery writes activeSearches, isDisplayingFavorites and displayMode (Blizzard_AuctionHouseFrame.lua:811-825).
+-- Blizzard's browse, row select and buy code reads those values later, and the buy calls (C_AuctionHouse.PlaceBid and
+-- StartCommoditiesPurchase, both HasRestrictions in the API docs) were blocked with ADDON_ACTION_BLOCKED naming CraftRank.
+-- The search box's own text handler (SearchBoxTemplate_OnTextChanged) only changes textures, the clear button and the
+-- placeholder text. CraftRank never buys or bids.
 
 ns.AH = {}
 local open = false
@@ -13,9 +21,10 @@ function ns.AH.IsOpen()
   return open and AuctionHouseFrame ~= nil and AuctionHouseFrame:IsShown() and true or false
 end
 
--- Puts the item's name into the AH search box and runs the search. Returns true when it started.
--- The browse query has no exact-match option, so this finds every item containing the name.
-function ns.AH.Search(itemID)
+-- Puts the item's name into the auction house search box. Nothing is searched here: the player presses Search (or
+-- Enter) in the auction house. The browse query has no exact-match option, so that search finds every item whose name
+-- contains the text. Returns true when the name is in the box.
+function ns.AH.Fill(itemID)
   if not ns.AH.IsOpen() then
     ns.Print("Open the auction house first.")
     return false
@@ -26,18 +35,15 @@ function ns.AH.Search(itemID)
     ns.Print("The item name is still loading. Click again.")
     return false
   end
-  local ok, accepted = pcall(AuctionHouseFrame.SetSearchText, AuctionHouseFrame, name)
-  if not ok then ns.ReportError("auction house search", accepted); return false end
-  if not accepted then
+  -- The search bar is shown on the Buy tab (Buy, Item buy and Commodities buy); the other tabs hide it.
+  local bar = AuctionHouseFrame.SearchBar
+  local box = bar and bar.SearchBox
+  if not (box and bar:IsShown()) then
     ns.Print("Switch the auction house to the Buy (Browse) tab, then click again.")
     return false
   end
-  local bar = AuctionHouseFrame.SearchBar
-  local button = bar and bar.SearchButton
-  local started, err = pcall(function()
-    if button and button.Click then button:Click() elseif bar and bar.StartSearch then bar:StartSearch() end
-  end)
-  if not started then ns.ReportError("auction house search", err); return false end
+  local ok, err = pcall(box.SetText, box, name)
+  if not ok then ns.ReportError("auction house search box", err); return false end
   return true
 end
 

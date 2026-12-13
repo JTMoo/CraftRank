@@ -170,22 +170,22 @@ NS.Market.Ingest({ [785] = { n = 5, q = 33, ns = 3, low = 250, sellers = { A = 1
 LASTPIN = nil
 gr[1]:Click()
 ASSERT(LASTPIN and (LASTPIN.map == 1429 or LASTPIN.map == 1430), "a click pins a hotspot of the herb: " .. tostring(LASTPIN and LASTPIN.map))
--- no place: search the AH
+-- no place: the name goes in the AH search box
 local saved = G.Nearest
 G.Nearest = function() return nil end
-SEARCHED = nil
-local oldSearch = NS.AH.Search
-NS.AH.Search = function(id) SEARCHED = id; return true end
+FILLED = nil
+local oldFill = NS.AH.Fill
+NS.AH.Fill = function(id) FILLED = id; return true end
 gr[1]:Click()
-ASSERT(SEARCHED == 785, "without a known place the click searches the herb on the AH")
+ASSERT(FILLED == 785, "without a known place the click puts the herb's name in the AH search box")
 local t2 = rowHover(gr[1])
-ASSERT(t2:find("Click: search on the AH", 1, true), "and the tooltip says so: " .. t2)
+ASSERT(t2:find("Click: put the name in the AH search box", 1, true), "and the tooltip says so: " .. t2)
 G.Nearest = saved
-NS.AH.Search = oldSearch
+NS.AH.Fill = oldFill
 -- menu
 MENU = nil
 gr[1]:Click("RightButton")
-ASSERT(MENU and MenuEntry("Search the AH") and MenuEntry("Link in chat"), "right-click: search, link")
+ASSERT(MENU and MenuEntry("Put in AH search box") and MenuEntry("Link in chat"), "right-click: put in the AH search box, link")
 local nearestPin
 for _, e in ipairs(MENU.entries) do if e.text and e.text:find("^Pin the nearest spot") then nearestPin = e end end
 ASSERT(nearestPin and nearestPin.enabled ~= false, "and pin the nearest spot")

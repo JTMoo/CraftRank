@@ -244,8 +244,8 @@ ASSERT(CraftRankShopFrame:IsShown() and NS.CurrentShoppingList().learn and NS.Cu
 -- menu
 MENU = nil
 rows[1]:Click("RightButton")
-ASSERT(MENU and MENU.owner == rows[1] and MenuEntry("Shopping list") and MenuEntry("Search the AH") and MenuEntry("Link in chat"), "right-click: the menu")
-ASSERT(MenuEntry("Search the AH").enabled == false and MenuEntry("Search the AH").tooltip, "no AH: disabled with a reason")
+ASSERT(MENU and MENU.owner == rows[1] and MenuEntry("Shopping list") and MenuEntry("Put in AH search box") and MenuEntry("Link in chat"), "right-click: the menu")
+ASSERT(MenuEntry("Put in AH search box").enabled == false and MenuEntry("Put in AH search box").tooltip, "no AH: disabled with a reason")
 ASSERT(not MenuEntry("Pin trainer") and not MenuEntry("Pin vendor"), "a learned craft has no pins")
 MenuEntry("Link in chat").cb()
 MENU = nil

@@ -171,7 +171,7 @@ local ORANGE = { 1, 0.5, 0.25 }
 -- The click line of a tooltip: what a click on this line does, in the same words everywhere. An auction house line says
 -- "Open the AH to search" while the AH is closed.
 local function searchLine(tt, text)
-  if ns.AH.IsOpen() then tt:AddLine(text or "Click: search on the AH", GREEN[1], GREEN[2], GREEN[3])
+  if ns.AH.IsOpen() then tt:AddLine(text or "Click: put the name in the AH search box", GREEN[1], GREEN[2], GREEN[3])
   else tt:AddLine("Open the AH to search", ORANGE[1], ORANGE[2], ORANGE[3]) end
 end
 
@@ -215,7 +215,7 @@ local function showLineTooltip(line)
     elseif g.where then
       GameTooltip:AddLine("Click: pin vendor", GREEN[1], GREEN[2], GREEN[3])
     elseif g.kind == "ah" then
-      searchLine(GameTooltip, "Click: search the next item")
+      searchLine(GameTooltip, "Click: put the next item in the AH search box")
     end
     GameTooltip:Show()
     return
@@ -306,10 +306,10 @@ local function lineClick(line)
   end
   if line.searchItem then
     state.cursor = line.searchItem
-    return ns.AH.Search(line.searchItem)
+    return ns.AH.Fill(line.searchItem)
   end
   if line.group and line.group.kind == "ah" and not line.mat then
-    return ns.ShopSearchNext()
+    return ns.ShopFillNext()
   end
   if line.pinTarget then
     return ns.VendorDB.Pin(line.pinTarget, m and ns.ItemName(m.itemID) or "shopping list")
@@ -581,7 +581,7 @@ local function build(parent)
     tt:AddLine("A one-time cost, not in the profit.", 0.6, 0.6, 0.6)
   end)
 
-  -- Bottom row: quantity, Search next, Pin route, Print to chat
+  -- Bottom row: quantity, Next item, Pin route, Print to chat
   local minus = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
   minus:SetSize(24, 22)
   minus:SetPoint("BOTTOMLEFT", 14, 10)
@@ -641,16 +641,16 @@ local function build(parent)
   local nextBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
   nextBtn:SetSize(84, 22)
   nextBtn:SetPoint("RIGHT", routeBtn, "LEFT", -4, 0)
-  nextBtn:SetText("Search next")
-  ns.OnClick(nextBtn, function() return ns.ShopSearchNext() end)
+  nextBtn:SetText("Next item")
+  ns.OnClick(nextBtn, function() return ns.ShopFillNext() end)
   ns.OnHover(nextBtn, function(tt)
-    tt:AddLine("Search next", 1, 1, 1)
+    tt:AddLine("Next item", 1, 1, 1)
     if not ns.AH.IsOpen() then
       tt:AddLine("Open the AH to search", 1, 0.5, 0.25, true)
     elseif #pendingAH() == 0 then
       tt:AddLine("Nothing left to buy at the AH.", 1, 0.5, 0.25, true)
     else
-      tt:AddLine("Click: search the next item", 0.4, 1, 0.4, true)
+      tt:AddLine("Click: put the next item in the AH search box", 0.4, 1, 0.4, true)
     end
   end, "ANCHOR_RIGHT")
   panel.searchNext = nextBtn
@@ -744,8 +744,8 @@ function ns.UpdateShoppingList(rows)
   render()
 end
 
--- Searches the next Auction house line that still has to be bought (after the last one searched).
-function ns.ShopSearchNext()
+-- Puts the name of the next Auction house line that still has to be bought into the search box (after the last one filled).
+function ns.ShopFillNext()
   if not list then return false end
   local pending = #pendingAH() > 0 and pendingAH() or nil
   if not pending then
@@ -759,7 +759,7 @@ function ns.ShopSearchNext()
     end
   end
   state.cursor = pick.itemID
-  return ns.AH.Search(pick.itemID)
+  return ns.AH.Fill(pick.itemID)
 end
 
 -- The auction house opened or closed: refresh the lines, and hint when a list was used recently.
@@ -770,7 +770,7 @@ function ns.ShopAHChanged(opened)
   applyPlan()
   local n = #pendingAH()
   if n > 0 then
-    ns.Print(("Shopping list for %s: %d item(s) to buy here. Open it, then click Search next."):format(
+    ns.Print(("Shopping list for %s: %d item(s) to buy here. Open it, then click Next item."):format(
       ns.ItemName(state.row.itemID), n))
   end
 end

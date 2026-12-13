@@ -32,7 +32,7 @@ C_AuctionHouse = {
 C_AuctionHouse.GetReplicateItemTimeLeft = function(i) TLCALLS = TLCALLS + 1; return REPL[i].tl end
 local M = NS.Market
 local s = NS.db.settings
-ASSERT(s.autoScan == true and s.autoScanGap == 15, "defaults: auto-scan on, 15 minutes")
+ASSERT(s.autoScan == false and s.autoScanGap == 15, "defaults: auto-scan off, 15 minutes")
 local T0 = 5000000
 local function printed(fn) local b = #PRINTS; fn(); return table.concat(PRINTS, "\n", b + 1) end
 local function openAH() Fire("AUCTION_HOUSE_SHOW"); AuctionHouseFrame:Show() end
@@ -46,7 +46,13 @@ local page, tab = CraftRankAHPage, CraftRankAHTab
 local cb = CraftRankAHAutoScan
 ASSERT(page and tab and cb, "AH tab with the auto-scan checkbox")
 tab._scripts.OnClick(tab)
-ASSERT(FindByText(page, "Auto-scan when the AH opens") ~= nil and cb:GetChecked(), "the checkbox is there and on by default")
+ASSERT(FindByText(page, "Auto-scan when the AH opens") ~= nil and cb:GetChecked() == false, "the checkbox is there and off by default")
+Advance(2)
+ASSERT(REPLCALLS == 0 and not M.Waiting(), "off by default: opening the AH asks for no scan")
+-- the player ticks the box (the client flips it before OnClick), then opens the window again
+cb:SetChecked(true); cb:Click("LeftButton")
+ASSERT(s.autoScan == true, "ticking the box turns auto-scan on")
+closeAH(); openAH(); Advance(0.1)
 local optBox = FindByText(CraftRankOptionsFrame, "Auto-scan when the AH opens")
 ASSERT(optBox ~= nil, "the options page mirrors it")
 

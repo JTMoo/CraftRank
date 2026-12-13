@@ -1425,7 +1425,7 @@ EditBox - 1456.0,684.0,38.0,22.0 [5] CENTER
 Button - 1498.0,684.0,24.0,22.0 [+] 
 Button - 1706.0,684.0,90.0,22.0 [Print to chat] 
 Button - 1624.0,684.0,78.0,22.0 [Pin route] 
-Button - 1536.0,684.0,84.0,22.0 [Search next] 
+Button - 1536.0,684.0,84.0,22.0 [Next item] 
 Button - 1420.0,420.0,380.0,18.0 [] 
 FontString - 1482.0,423.0,226.0,12.0 [|cffffffffAuction house|r] LEFT
 FontString - 1708.0,423.0,86.0,12.0 [3g90s00c] RIGHT
@@ -1662,7 +1662,7 @@ EditBox - 1456.0,684.0,38.0,22.0 [3] CENTER
 Button - 1498.0,684.0,24.0,22.0 [+] 
 Button - 1706.0,684.0,90.0,22.0 [Print to chat] 
 Button - 1624.0,684.0,78.0,22.0 [Pin route] 
-Button - 1536.0,684.0,84.0,22.0 [Search next] 
+Button - 1536.0,684.0,84.0,22.0 [Next item] 
 Button - 1420.0,420.0,380.0,18.0 [] 
 FontString - 1482.0,423.0,226.0,12.0 [|cffffffffAuction house|r] LEFT
 FontString - 1708.0,423.0,86.0,12.0 [2g16s00c] RIGHT
@@ -1981,7 +1981,7 @@ EditBox - 1456.0,684.0,38.0,22.0 [1] CENTER
 Button - 1498.0,684.0,24.0,22.0 [+] 
 Button - 1706.0,684.0,90.0,22.0 [Print to chat] 
 Button - 1624.0,684.0,78.0,22.0 [Pin route] 
-Button - 1536.0,684.0,84.0,22.0 [Search next] 
+Button - 1536.0,684.0,84.0,22.0 [Next item] 
 Button - 1420.0,420.0,380.0,18.0 [] 
 FontString - 1482.0,423.0,226.0,12.0 [|cffffffffAuction house|r] LEFT
 FontString - 1708.0,423.0,86.0,12.0 [0g10s50c] RIGHT
@@ -2850,7 +2850,7 @@ FontString - 528.0,765.0,102.4,12.0 [market scan 1 hour ago]
 FontString - 1064.0,753.0,2.9,12.0 [|] 
 FontString - 1459.0,754.0,92.0,19.2 [Shopping list] LEFT
 FontString - 1714.1,757.0,46.9,12.0 [Step 5 of 8] 
-FontString - 1459.0,780.0,302.0,43.2 [What to buy, where, what it costs and what you make. Search next jumps to the next item at the auction house, Pin route marks the vendors on your map.] LEFT
+FontString - 1459.0,780.0,302.0,57.6 [What to buy, where, what it costs and what you make. Next item fills the auction house search box with the next thing to buy, Pin route marks the vendors on your map.] LEFT
 Button - 1459.0,854.0,84.0,22.0 [Skip tour] 
 Button - 1617.0,854.0,64.0,22.0 [Back] 
 Button - 1685.0,854.0,76.0,22.0 [Next] 
@@ -2867,7 +2867,7 @@ EditBox - 1456.0,684.0,38.0,22.0 [1] CENTER
 Button - 1498.0,684.0,24.0,22.0 [+] 
 Button - 1706.0,684.0,90.0,22.0 [Print to chat] 
 Button - 1624.0,684.0,78.0,22.0 [Pin route] 
-Button - 1536.0,684.0,84.0,22.0 [Search next] 
+Button - 1536.0,684.0,84.0,22.0 [Next item] 
 Button - 1420.0,420.0,380.0,18.0 [] 
 FontString - 1482.0,423.0,226.0,12.0 [|cffffffffAuction house|r] LEFT
 FontString - 1708.0,423.0,86.0,12.0 [0g72s00c] RIGHT
@@ -3105,7 +3105,7 @@ EditBox - 1456.0,684.0,38.0,22.0 [1] CENTER
 Button - 1498.0,684.0,24.0,22.0 [+] 
 Button - 1706.0,684.0,90.0,22.0 [Print to chat] 
 Button - 1624.0,684.0,78.0,22.0 [Pin route] 
-Button - 1536.0,684.0,84.0,22.0 [Search next] 
+Button - 1536.0,684.0,84.0,22.0 [Next item] 
 Button - 1420.0,420.0,380.0,18.0 [] 
 FontString - 1482.0,423.0,226.0,12.0 [|cffffffffAuction house|r] LEFT
 FontString - 1708.0,423.0,86.0,12.0 [0g72s00c] RIGHT
@@ -4843,8 +4843,7 @@ Button CraftRankAHScanButton 280.0,348.2,260.0,48.0 [Scan auction house]
 CheckButton CraftRankAHAutoScan 280.0,404.2,26.0,26.0 [] 
 FontString - 310.0,410.0,156.3,14.4 [Auto-scan when the AH opens] 
 FontString - 130.0,494.6,560.0,14.4 [Last scan 1 hour ago: 12 items listed.] CENTER
-FontString - 130.0,519.0,560.0,14.4 [Auto-scan started.] CENTER
-FontString - 130.0,545.4,560.0,14.4 [No answer from the AH. Try again in a few minutes.] CENTER
+FontString - 130.0,519.0,560.0,14.4 [Auto-scan off.] CENTER
 Button CraftRankAHOpenButton 335.0,707.0,150.0,24.0 [Close CraftRank] 
 Button CraftRankAHTab 213.0,785.0,94.0,32.0 [CraftRank] 
 FontString - 299.0 [CraftRank <version>] 
@@ -5007,7 +5006,7 @@ FontString - 1566.0,753.0,2.9,12.0 [|]
 Button - 1786.0,760.0,112.0,20.0 [Scan market] 
 FontString - 347.0,712.0,43.1,19.2 [Prices] LEFT
 FontString - 602.1,715.0,46.9,12.0 [Step 2 of 8] 
-FontString - 347.0,738.0,302.0,100.8 [Prices and Listed counts come from a scan. It starts by itself when the auction house opens. Click this CraftRank tab to switch that off or to press Scan auction house. Auctioneer and Auctionator prices work too.
+FontString - 347.0,738.0,302.0,100.8 [Prices and Listed counts come from a scan. Click this CraftRank tab to press Scan auction house, or tick its auto-scan box to have it start when the auction house opens. Auctioneer and Auctionator prices work too.
 
 |cff40ff40Right now: prices from Auctioneer (AucAdvanced API), CraftRank scan.|r] LEFT
 Button - 347.0,868.0,84.0,22.0 [Skip tour] 
@@ -5771,7 +5770,7 @@ EditBox - 1456.0,684.0,38.0,22.0 [1] CENTER
 Button - 1498.0,684.0,24.0,22.0 [+] 
 Button - 1706.0,684.0,90.0,22.0 [Print to chat] 
 Button - 1624.0,684.0,78.0,22.0 [Pin route] 
-Button - 1536.0,684.0,84.0,22.0 [Search next] 
+Button - 1536.0,684.0,84.0,22.0 [Next item] 
 Button - 1420.0,420.0,380.0,18.0 [] 
 FontString - 1482.0,423.0,226.0,12.0 [|cffffffffAuction house|r] LEFT
 FontString - 1708.0,423.0,86.0,12.0 [0g72s00c] RIGHT
@@ -6009,7 +6008,7 @@ EditBox - 1456.0,684.0,38.0,22.0 [1] CENTER
 Button - 1498.0,684.0,24.0,22.0 [+] 
 Button - 1706.0,684.0,90.0,22.0 [Print to chat] 
 Button - 1624.0,684.0,78.0,22.0 [Pin route] 
-Button - 1536.0,684.0,84.0,22.0 [Search next] 
+Button - 1536.0,684.0,84.0,22.0 [Next item] 
 Button - 1420.0,420.0,380.0,18.0 [] 
 FontString - 1482.0,423.0,226.0,12.0 [|cffffffffAuction house|r] LEFT
 FontString - 1708.0,423.0,86.0,12.0 [0g72s00c] RIGHT
@@ -6262,7 +6261,7 @@ EditBox - 1511.4,719.0,70.0,20.0 [auto]
 Button - 1426.0,766.0,258.0,22.0 [More options] 
 FontString - 1459.0,754.0,92.0,19.2 [Shopping list] LEFT
 FontString - 1714.1,757.0,46.9,12.0 [Step 5 of 8] 
-FontString - 1459.0,780.0,302.0,43.2 [What to buy, where, what it costs and what you make. Search next jumps to the next item at the auction house, Pin route marks the vendors on your map.] LEFT
+FontString - 1459.0,780.0,302.0,57.6 [What to buy, where, what it costs and what you make. Next item fills the auction house search box with the next thing to buy, Pin route marks the vendors on your map.] LEFT
 Button - 1459.0,854.0,84.0,22.0 [Skip tour] 
 Button - 1617.0,854.0,64.0,22.0 [Back] 
 Button - 1685.0,854.0,76.0,22.0 [Next] 
@@ -6279,7 +6278,7 @@ EditBox - 1456.0,684.0,38.0,22.0 [1] CENTER
 Button - 1498.0,684.0,24.0,22.0 [+] 
 Button - 1706.0,684.0,90.0,22.0 [Print to chat] 
 Button - 1624.0,684.0,78.0,22.0 [Pin route] 
-Button - 1536.0,684.0,84.0,22.0 [Search next] 
+Button - 1536.0,684.0,84.0,22.0 [Next item] 
 Button - 1420.0,420.0,380.0,18.0 [] 
 FontString - 1482.0,423.0,226.0,12.0 [|cffffffffAuction house|r] LEFT
 FontString - 1708.0,423.0,86.0,12.0 [0g72s00c] RIGHT
@@ -8728,7 +8727,7 @@ EditBox - 1456.0,684.0,38.0,22.0 [5] CENTER
 Button - 1498.0,684.0,24.0,22.0 [+] 
 Button - 1706.0,684.0,90.0,22.0 [Print to chat] 
 Button - 1624.0,684.0,78.0,22.0 [Pin route] 
-Button - 1536.0,684.0,84.0,22.0 [Search next] 
+Button - 1536.0,684.0,84.0,22.0 [Next item] 
 Button - 1420.0,420.0,380.0,18.0 [] 
 FontString - 1482.0,423.0,226.0,12.0 [|cffffffffAuction house|r] LEFT
 FontString - 1708.0,423.0,86.0,12.0 [3g90s00c] RIGHT
@@ -10198,7 +10197,7 @@ EditBox - 1456.0,684.0,38.0,22.0 [5] CENTER
 Button - 1498.0,684.0,24.0,22.0 [+] 
 Button - 1706.0,684.0,90.0,22.0 [Print to chat] 
 Button - 1624.0,684.0,78.0,22.0 [Pin route] 
-Button - 1536.0,684.0,84.0,22.0 [Search next] 
+Button - 1536.0,684.0,84.0,22.0 [Next item] 
 Button - 1420.0,420.0,380.0,18.0 [] 
 FontString - 1482.0,423.0,226.0,12.0 [|cffffffffAuction house|r] LEFT
 FontString - 1708.0,423.0,86.0,12.0 [3g90s00c] RIGHT
@@ -10874,7 +10873,7 @@ EditBox - 1456.0,684.0,38.0,22.0 [1] CENTER
 Button - 1498.0,684.0,24.0,22.0 [+] 
 Button - 1706.0,684.0,90.0,22.0 [Print to chat] 
 Button - 1624.0,684.0,78.0,22.0 [Pin route] 
-Button - 1536.0,684.0,84.0,22.0 [Search next] 
+Button - 1536.0,684.0,84.0,22.0 [Next item] 
 Button - 1420.0,420.0,380.0,18.0 [] 
 FontString - 1482.0,423.0,226.0,12.0 [|cffffffffAuction house|r] LEFT
 FontString - 1708.0,423.0,86.0,12.0 [0g72s00c] RIGHT
@@ -12154,7 +12153,7 @@ EditBox - 1456.0,684.0,38.0,22.0 [1] CENTER
 Button - 1498.0,684.0,24.0,22.0 [+] 
 Button - 1706.0,684.0,90.0,22.0 [Print to chat] 
 Button - 1624.0,684.0,78.0,22.0 [Pin route] 
-Button - 1536.0,684.0,84.0,22.0 [Search next] 
+Button - 1536.0,684.0,84.0,22.0 [Next item] 
 Button - 1420.0,420.0,380.0,18.0 [] 
 FontString - 1482.0,423.0,226.0,12.0 [|cffffffffAuction house|r] LEFT
 FontString - 1708.0,423.0,86.0,12.0 [0g72s00c] RIGHT
@@ -15703,7 +15702,7 @@ EditBox - 1456.0,684.0,38.0,22.0 [1] CENTER
 Button - 1498.0,684.0,24.0,22.0 [+] 
 Button - 1706.0,684.0,90.0,22.0 [Print to chat] 
 Button - 1624.0,684.0,78.0,22.0 [Pin route] 
-Button - 1536.0,684.0,84.0,22.0 [Search next] 
+Button - 1536.0,684.0,84.0,22.0 [Next item] 
 Button - 1420.0,420.0,380.0,18.0 [] 
 FontString - 1482.0,423.0,226.0,12.0 [|cffffffffAuction house|r] LEFT
 FontString - 1708.0,423.0,86.0,12.0 [2g36s42c] RIGHT
@@ -18675,7 +18674,7 @@ EditBox - 1456.0,684.0,38.0,22.0 [1] CENTER
 Button - 1498.0,684.0,24.0,22.0 [+] 
 Button - 1706.0,684.0,90.0,22.0 [Print to chat] 
 Button - 1624.0,684.0,78.0,22.0 [Pin route] 
-Button - 1536.0,684.0,84.0,22.0 [Search next] 
+Button - 1536.0,684.0,84.0,22.0 [Next item] 
 Button - 1420.0,420.0,380.0,18.0 [] 
 FontString - 1482.0,423.0,226.0,12.0 [|cffffffffAuction house|r] LEFT
 FontString - 1708.0,423.0,86.0,12.0 [1g52s00c] RIGHT
@@ -18911,7 +18910,7 @@ EditBox - 1456.0,684.0,38.0,22.0 [1] CENTER
 Button - 1498.0,684.0,24.0,22.0 [+] 
 Button - 1706.0,684.0,90.0,22.0 [Print to chat] 
 Button - 1624.0,684.0,78.0,22.0 [Pin route] 
-Button - 1536.0,684.0,84.0,22.0 [Search next] 
+Button - 1536.0,684.0,84.0,22.0 [Next item] 
 Button - 1420.0,420.0,380.0,18.0 [] 
 FontString - 1482.0,423.0,226.0,12.0 [|cffffffffAuction house|r] LEFT
 FontString - 1708.0,423.0,86.0,12.0 [0g78s00c] RIGHT
@@ -19155,7 +19154,7 @@ EditBox - 1456.0,684.0,38.0,22.0 [1] CENTER
 Button - 1498.0,684.0,24.0,22.0 [+] 
 Button - 1706.0,684.0,90.0,22.0 [Print to chat] 
 Button - 1624.0,684.0,78.0,22.0 [Pin route] 
-Button - 1536.0,684.0,84.0,22.0 [Search next] 
+Button - 1536.0,684.0,84.0,22.0 [Next item] 
 Button - 1420.0,420.0,380.0,18.0 [] 
 FontString - 1482.0,423.0,226.0,12.0 [|cffffffffAuction house|r] LEFT
 FontString - 1708.0,423.0,86.0,12.0 [0g78s00c] RIGHT
@@ -19391,7 +19390,7 @@ EditBox - 1456.0,684.0,38.0,22.0 [1] CENTER
 Button - 1498.0,684.0,24.0,22.0 [+] 
 Button - 1706.0,684.0,90.0,22.0 [Print to chat] 
 Button - 1624.0,684.0,78.0,22.0 [Pin route] 
-Button - 1536.0,684.0,84.0,22.0 [Search next] 
+Button - 1536.0,684.0,84.0,22.0 [Next item] 
 Button - 1420.0,420.0,380.0,18.0 [] 
 FontString - 1482.0,423.0,226.0,12.0 [|cffffffffAuction house|r] LEFT
 FontString - 1708.0,423.0,86.0,12.0 [0g78s00c] RIGHT
@@ -19707,7 +19706,7 @@ EditBox - 1456.0,684.0,38.0,22.0 [1] CENTER
 Button - 1498.0,684.0,24.0,22.0 [+] 
 Button - 1706.0,684.0,90.0,22.0 [Print to chat] 
 Button - 1624.0,684.0,78.0,22.0 [Pin route] 
-Button - 1536.0,684.0,84.0,22.0 [Search next] 
+Button - 1536.0,684.0,84.0,22.0 [Next item] 
 Button - 1420.0,420.0,380.0,18.0 [] 
 FontString - 1482.0,423.0,226.0,12.0 [|cffffffffAuction house|r] LEFT
 FontString - 1708.0,423.0,86.0,12.0 [0g10s50c] RIGHT
@@ -20022,7 +20021,7 @@ EditBox - 1456.0,684.0,38.0,22.0 [1] CENTER
 Button - 1498.0,684.0,24.0,22.0 [+] 
 Button - 1706.0,684.0,90.0,22.0 [Print to chat] 
 Button - 1624.0,684.0,78.0,22.0 [Pin route] 
-Button - 1536.0,684.0,84.0,22.0 [Search next] 
+Button - 1536.0,684.0,84.0,22.0 [Next item] 
 Button - 1420.0,420.0,380.0,18.0 [] 
 FontString - 1482.0,423.0,226.0,12.0 [|cffffffffAuction house|r] LEFT
 FontString - 1708.0,423.0,86.0,12.0 [0g10s50c] RIGHT
