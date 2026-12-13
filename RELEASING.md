@@ -10,7 +10,7 @@ Workflow: `.github/workflows/release.yml`. Every push to `main` (and a manual ru
 2. Reads the version from `CraftRank.toc`.
 3. Release `v<version>` exists and has files: it does nothing and logs "the version was not bumped".
 4. Release exists but has no files (made by hand, or an earlier run failed after creating it): fills in the notes and uploads the zips.
-5. Otherwise creates the tag `v<version>` on the pushed commit and the release "CraftRank <version>" (marked prerelease while the version is below 1.0.0).
+5. Otherwise creates the tag `v<version>` on the pushed commit and the release "CraftRank <version>" (a full release, not a prerelease).
 
 The notes (`tools/release_notes.py`) are the `## <version>` section of `CHANGELOG.md`, the install lines, and a collapsible list "Commits since v<previous>" (`git log v<previous>..HEAD --no-merges`, previous = the highest older `v*` tag), so they cover everything since the previous release, not only the merge commit. A version without a CHANGELOG section fails the run before anything is created.
 
@@ -33,14 +33,14 @@ Locally: `pip install lupa pillow` (and `fonts-dejavu-core` on Debian or Ubuntu:
 
 The installers are plain, readable scripts (no compiled or signed binaries, no network, no telemetry, no admin rights unless the user chooses "Run as administrator"). They find the WoW folders (default places, all drives, Battle.net registry entries, `/Applications` on Mac), preselect `_forever_` (WoW Forever), copy the addon to `<client>/Interface/AddOns/CraftRank`, keep the previous copy as `CraftRank.bak` and never touch `WTF`. Testers will see a SmartScreen (Windows) or Gatekeeper (Mac, use right-click, Open) warning because the files are unsigned: `INSTALL.txt` says so. Checked on Linux only (fake folder trees, `pwsh` for the PowerShell script); a real Windows and Mac run is still worth doing once per change to the scripts.
 
-The addon is on CurseForge too (below): testers can use the CurseForge app (beta files on), and these zips stay as the way without it.
+The addon is on CurseForge too (below): testers can use the CurseForge app, and these zips stay as the way without it.
 
 # CurseForge release
 
 Status: **active.** The release workflow above also uploads to CurseForge, so a version reaches both with one push to `main`.
 
 - What: `CraftRank-<version>.zip` (the addon only, no installers), display name `CraftRank <version>`, changelog = the version's section of `CHANGELOG.md`, game version `1.60.1` (WoW Forever).
-- Release type: **beta** below 1.0.0, **release** from 1.0.0 on (same rule as the GitHub prerelease flag). CurseForge app users only get beta files when they opt in.
+- Release type: **release** for every version (the project is hidden while in testing, so the beta channel adds nothing). `--release-type` overrides it for a manual upload.
 - When: only when the workflow creates or fills a GitHub release. A push without a version bump uploads nothing.
 - Script: `tools/curseforge_upload.py` (`--check` looks up the project and game version without uploading; the workflow runs that on dry runs and on branches other than `main`).
 - Setup (done): project ID `1869170` in `CraftRank.toc` (`## X-Curse-Project-ID`), API token as the repository secret `CF_API_KEY` (GitHub: Settings, Secrets and variables, Actions). Never commit the token.

@@ -35,7 +35,7 @@ NS.db.shopQty[104] = nil
 RunTimers()
 local function specials()
   local out = {}
-  for _, n in ipairs(UISpecialFrames) do if n:find("CraftRank") then out[#out + 1] = n end end
+  if CraftRankEscape and CraftRankEscape:IsShown() then out[1] = NS.EscapeTarget() end
   return table.concat(out, ",")
 end
 ASSERT(panel:IsShown() and frame:IsShown(), "both windows open")

@@ -13,7 +13,7 @@ CRAFTRANK_RAISE = true
 NS.db.settings.includeUnlearned = false; NS.db.settings.unlearnedAll = false
 local function specials()
   local out = {}
-  for _, n in ipairs(UISpecialFrames) do if n:find("CraftRank") then out[#out + 1] = n end end
+  if CraftRankEscape and CraftRankEscape:IsShown() then out[1] = NS.EscapeTarget() end
   return table.concat(out, ",")
 end
 local function reset()
@@ -226,7 +226,7 @@ CRAFTRANK_RAISE = true
 SlashCmdList.CRAFTRANK(""); RunTimers(); RunTimers()
 ASSERT(NS.Tour.active, "the tour starts without the handler list")
 local out = {}
-for _, n in ipairs(UISpecialFrames) do if n:find("CraftRank") then out[#out + 1] = n end end
+if CraftRankEscape and CraftRankEscape:IsShown() then out[1] = NS.EscapeTarget() end
 ASSERT(table.concat(out, ",") == "", "nothing of ours is on the Escape list while the tour runs (the callout is never listed)")
 ASSERT(PressEscape() == "menu" and NS.Tour.active and NS.db.tourDone == false, "Escape opens the game menu, the tour goes on and is not counted as seen")
 """)

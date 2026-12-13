@@ -5,8 +5,8 @@
   python3 tools/curseforge_upload.py --version 0.27.0 --check        only look up the game version, upload nothing
 
 The API token comes from the environment variable CF_API_KEY (a repository secret in GitHub Actions; never commit it).
-The project ID is `## X-Curse-Project-ID` in CraftRank.toc. Release type: beta below 1.0.0, release from 1.0.0 on
-(the same rule as the GitHub prerelease flag); --release-type overrides it. The changelog is the version's section of
+The project ID is `## X-Curse-Project-ID` in CraftRank.toc. Release type: release (the project is hidden, so
+nothing needs the beta channel); --release-type overrides it. The changelog is the version's section of
 CHANGELOG.md. The game version is looked up by name (GAME_VERSION, or --game-version); CF_GAME_VERSION_ID skips the
 lookup when CurseForge's list ever becomes ambiguous.
 """
@@ -22,7 +22,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
-from release_notes import changelog_section, toc_version, vtuple  # noqa: E402
+from release_notes import changelog_section, toc_version  # noqa: E402
 
 API = "https://wow.curseforge.com/api"
 GAME_VERSION = "1.60.1"  # WoW Forever, client 1.60.1 (Interface 16001)
@@ -102,8 +102,7 @@ def main() -> None:
         sys.exit("CraftRank.toc has no '## X-Curse-Project-ID: <number>' line.")
     version = args.version or toc_version()
     zip_path = Path(args.zip) if args.zip else ROOT / "dist" / f"CraftRank-{version}.zip"
-    major = (vtuple(version) or (0,))[0]
-    release_type = args.release_type or ("beta" if major < 1 else "release")
+    release_type = args.release_type or "release"
     changelog = changelog_section(version)
 
     gv = game_version_id(token, args.game_version)
