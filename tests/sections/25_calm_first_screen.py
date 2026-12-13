@@ -12,7 +12,7 @@ C_SpellBook = { IsSpellKnown = function() return false end }
 Fire("ADDON_LOADED", "CraftRank"); Fire("PLAYER_LOGIN"); RunTimers()
 CRAFTRANK_RAISE = true
 local s = NS.db.settings
-ASSERT(s.includeUnlearned == true and s.unlearnedAll == false and NS.db.settingsVersion == 5, "fresh install: unlearned recipes of your own professions only")
+ASSERT(s.includeUnlearned == true and s.unlearnedAll == false and NS.db.settingsVersion == 6, "fresh install: unlearned recipes of your own professions only")
 Fire("TRADE_SKILL_SHOW"); RunTimers()
 NS.db.tourDone = true
 SlashCmdList.CRAFTRANK(""); RunTimers()
@@ -137,7 +137,7 @@ GetProfessionInfo = function(i) local p = PROFS[i]; return p.name, 1, p.rank, p.
 C_SpellBook = { IsSpellKnown = function() return false end }
 Fire("ADDON_LOADED", "CraftRank"); Fire("PLAYER_LOGIN"); RunTimers()
 CRAFTRANK_RAISE = true
-ASSERT(NS.db.settings.includeUnlearned and NS.db.settings.unlearnedAll and NS.db.settingsVersion == 5, "existing profile: choices untouched")
+ASSERT(NS.db.settings.includeUnlearned and NS.db.settings.unlearnedAll and NS.db.settingsVersion == 6, "existing profile: choices untouched")
 local lines = {}
 for _, e in pairs(NS.PooledRecipes()) do lines[e.recipe.profession or "?"] = true end
 ASSERT(lines.Blacksmithing and lines.Tailoring, "existing profile: every profession is still listed")
@@ -153,7 +153,7 @@ CraftRankDB = { settingsVersion = 4, tourDone = true, settings = {}, levelPlans 
   ["Me-Realm#171"] = "junk" } }
 Fire("ADDON_LOADED", "CraftRank"); Fire("PLAYER_LOGIN"); RunTimers()
 local d = NS.db.levelPlans["Me-Realm#164"]
-ASSERT(NS.db.settingsVersion == 5 and d.choices == nil and #d.legs == 2 and d.legs[1].recipe == 2663 and d.legs[2].to == 75 and d.excluded[2661], "a 0.23 plan: choices became legs, exclusions stay")
+ASSERT(NS.db.settingsVersion == 6 and d.choices == nil and #d.legs == 2 and d.legs[1].recipe == 2663 and d.legs[2].to == 75 and d.excluded[2661], "a 0.23 plan: choices became legs, exclusions stay")
 ASSERT(NS.db.levelPlans["Me-Realm#171"] == nil, "a damaged saved plan is dropped")
 """)
 print("\n".join(str(x) for x in L5h.eval("PRINTS").values()))

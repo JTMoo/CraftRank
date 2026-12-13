@@ -3,7 +3,7 @@ local _, ns = ...
 -- Market volume: how much of an item is listed on the auction house and roughly how fast it sells.
 --
 -- Where the data comes from (all of it only while the auction house or mailbox is open; the only thing that starts
--- by itself is the scan a second after the auction house opens, setting autoScan, see below):
+-- by itself is the scan a second after the auction house opens, if setting autoScan is on (off by default), see below):
 --   * Scan market (button, /crank scanmarket): C_AuctionHouse.ReplicateItems, then the whole list is read
 --     with GetNumReplicateItems / GetReplicateItemInfo when REPLICATE_ITEM_LIST_UPDATE arrives. A scan
 --     another addon (Auctioneer) starts is picked up the same way.

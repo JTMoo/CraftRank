@@ -32,7 +32,7 @@ local defaults = {
     flipMinListed = 0,     -- Vendor flips tab: hide flips with fewer than this many listed on the AH (0 = off; no data = shown)
     preferScan = false, -- price source: false = a price addon first (Auctioneer, Auctionator), true = CraftRank's own scan first
     announceFlips = true,
-    autoScan = true,    -- scan the auction house by itself when it opens (see Market.lua, AUCTION_HOUSE_SHOW)
+    autoScan = false,   -- scan the auction house by itself when it opens (off by default: settingsVersion 6 below; Market.lua, AUCTION_HOUSE_SHOW)
     autoScanGap = 15,   -- minutes that must have passed since the last scan before an automatic one starts
     matsInBags = false, -- only crafts you can make once from bags and bank
     hideRare = false,  -- hide items the price source has seen fewer than minSeen times
@@ -46,7 +46,7 @@ local defaults = {
   ignored = {},      -- [itemID] = true: items hidden with "Hide this item" in the row menu (/crank unhide, options page)
   colorGray = {},    -- [recipeID] = skill at which the craft turns gray, as the client reports it (maxTrivialLevel; Leveling.lua ns.NoteGray)
   colorSeen = {},    -- [recipeID] = { yLo, yHi, gLo, gHi, tLo, tHi }: colour edges narrowed by what this account saw in its profession windows (Leveling.lua ns.NoteColor; 0 = no bound)
-  settingsVersion = 5, -- one-time settings migrations done (see ADDON_LOADED)
+  settingsVersion = 6, -- one-time settings migrations done (see ADDON_LOADED)
   errors = {},       -- last 20 caught errors, see /crank errors
   introSeen = false, -- true once the window was opened (stops the login hint)
   tourDone = false, -- the guided tour was finished or skipped once (the ? button and /crank tour replay it)
@@ -264,6 +264,12 @@ ns.OnScript(f, "OnEvent", function(self, event, name)
       end
     end
     CraftRankDB.settingsVersion = 5
+  end
+  -- Unreleased: auto-scan is off by default. Everyone who had it on is turned off once here; a tick on the CraftRank tab
+  -- (or /crank autoscan on) is kept from then on. A new install starts at version 6 and never runs this.
+  if priorVersion < 6 then
+    st.autoScan = false
+    CraftRankDB.settingsVersion = 6
   end
   ns.db = CraftRankDB
   self:UnregisterEvent("ADDON_LOADED")
@@ -603,7 +609,7 @@ SlashCmdList.CRAFTRANK = ns.Safe(function(msg)
     ns.Print("/crank pin <n> - map pin on the vendor of flip n")
     ns.Print("/crank minseen <n> - what counts as rarely seen on the AH")
     ns.Print("/crank minlisted <n> - hide crafts with fewer than n listed on the AH (0 = off)")
-    ns.Print("/crank autoscan on|off|<minutes> - scan by itself when the auction house opens, at most every n minutes (default on, 15)")
+    ns.Print("/crank autoscan on|off|<minutes> - scan by itself when the auction house opens, at most every n minutes (default off, 15)")
     ns.Print("/crank scanmarket - scan the whole auction house (auction house open): listed counts, sales estimates and CraftRank's own prices")
     ns.Print("/crank ahtab - where the CraftRank tab of the auction house sits next to other addons' tabs (open the auction house first)")
     ns.Print("/crank market - what the market data holds (scanmarket clear forgets it)")

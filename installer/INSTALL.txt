@@ -28,4 +28,4 @@ By hand
   (create the Interface and AddOns folders if they do not exist).
 
 Then restart WoW, or type /reload in game if it was already running and you updated.
-Open the auction house: CraftRank scans by itself. Type /crank for the window.
+Open the auction house, click the CraftRank tab and press Scan auction house. Type /crank for the window.

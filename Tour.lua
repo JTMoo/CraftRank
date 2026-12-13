@@ -168,10 +168,15 @@ end
 
 local function pricesText()
   local lines = {}
+  local auto = ns.db and ns.db.settings and ns.db.settings.autoScan
   if pricesTarget() then
-    lines[1] = "Prices and Listed counts come from a scan. It starts by itself when the auction house opens. Click this CraftRank tab to switch that off or to press Scan auction house."
+    lines[1] = auto
+      and "Prices and Listed counts come from a scan. It starts by itself when the auction house opens. Click this CraftRank tab to switch that off or to press Scan auction house."
+      or "Prices and Listed counts come from a scan. Click this CraftRank tab to press Scan auction house, or tick its auto-scan box to have it start when the auction house opens."
   else
-    lines[1] = "Prices and Listed counts come from a scan. Open the auction house and it starts by itself (the CraftRank tab there has the switch and a Scan auction house button)."
+    lines[1] = auto
+      and "Prices and Listed counts come from a scan. Open the auction house and it starts by itself (the CraftRank tab there has the switch and a Scan auction house button)."
+      or "Prices and Listed counts come from a scan. Open the auction house, click the CraftRank tab and press Scan auction house (the tab also has an auto-scan box)."
   end
   local src = ns.Prices and ns.Prices.SourceName and ns.Prices.SourceName()
   lines[2] = src and "Auctioneer and Auctionator prices work too."

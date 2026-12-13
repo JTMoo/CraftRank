@@ -4843,8 +4843,7 @@ Button CraftRankAHScanButton 280.0,348.2,260.0,48.0 [Scan auction house]
 CheckButton CraftRankAHAutoScan 280.0,404.2,26.0,26.0 [] 
 FontString - 310.0,410.0,156.3,14.4 [Auto-scan when the AH opens] 
 FontString - 130.0,494.6,560.0,14.4 [Last scan 1 hour ago: 12 items listed.] CENTER
-FontString - 130.0,519.0,560.0,14.4 [Auto-scan started.] CENTER
-FontString - 130.0,545.4,560.0,14.4 [No answer from the AH. Try again in a few minutes.] CENTER
+FontString - 130.0,519.0,560.0,14.4 [Auto-scan off.] CENTER
 Button CraftRankAHOpenButton 335.0,707.0,150.0,24.0 [Close CraftRank] 
 Button CraftRankAHTab 213.0,785.0,94.0,32.0 [CraftRank] 
 FontString - 299.0 [CraftRank <version>] 
@@ -5007,7 +5006,7 @@ FontString - 1566.0,753.0,2.9,12.0 [|]
 Button - 1786.0,760.0,112.0,20.0 [Scan market] 
 FontString - 347.0,712.0,43.1,19.2 [Prices] LEFT
 FontString - 602.1,715.0,46.9,12.0 [Step 2 of 8] 
-FontString - 347.0,738.0,302.0,100.8 [Prices and Listed counts come from a scan. It starts by itself when the auction house opens. Click this CraftRank tab to switch that off or to press Scan auction house. Auctioneer and Auctionator prices work too.
+FontString - 347.0,738.0,302.0,100.8 [Prices and Listed counts come from a scan. Click this CraftRank tab to press Scan auction house, or tick its auto-scan box to have it start when the auction house opens. Auctioneer and Auctionator prices work too.
 
 |cff40ff40Right now: prices from Auctioneer (AucAdvanced API), CraftRank scan.|r] LEFT
 Button - 347.0,868.0,84.0,22.0 [Skip tour] 
