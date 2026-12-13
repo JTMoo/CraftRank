@@ -364,7 +364,7 @@ local function openRowMenu(row)
         pin:SetTooltip(function(tt) tt:AddLine("No vendor location is known for this item.", 1, 0.5, 0.25, true) end)
       end
     end
-    local search = root:CreateButton("Search the AH", function() ns.AH.Search(d.itemID) end)
+    local search = root:CreateButton("Put in AH search box", function() ns.AH.Fill(d.itemID) end)
     if not ns.AH.IsOpen() then
       search:SetEnabled(false)
       search:SetTooltip(function(tt) tt:AddLine("Open the auction house first.", 1, 0.5, 0.25, true) end)
@@ -382,7 +382,7 @@ local function openRowMenu(row)
   if ok then return false end
   -- no menu in this client: the two actions the right button had before
   if d.kind == "craft" then ns.ShowShoppingList(d, frame)
-  elseif ns.AH.IsOpen() then ns.AH.Search(d.itemID)
+  elseif ns.AH.IsOpen() then ns.AH.Fill(d.itemID)
   else return false end
 end
 
@@ -1352,19 +1352,16 @@ end
 -- Escape (CloseSpecialWindows) hides every frame in UISpecialFrames at once. To close the shopping list, then the
 -- settings, then the main window on the next presses, only one of them is listed at a time.
 -- Changed one frame later because the list is being walked while frames hide.
--- While the tour runs nothing of ours is listed: the tour takes Escape through the game menu's handler list
--- (Tour.lua, RegisterGameMenuEscHandler), so a Blizzard panel that opens (it calls CloseSpecialWindows) closes neither
--- the tour nor the window. Without that handler (older client) the tour itself is the one frame listed.
-local ESCAPE_NAMES = { CraftRankFrame = true, CraftRankShopFrame = true, CraftRankSettingsFrame = true, CraftRankTour = true }
+-- While the tour runs nothing of ours is listed (CraftRank registers no Escape handler, see Tour.lua): a Blizzard panel
+-- that opens (it calls CloseSpecialWindows) closes neither the tour nor the window, and Escape opens the game menu as
+-- usual. The callout itself is never listed, so the tour cannot end when a panel opens.
+local ESCAPE_NAMES = { CraftRankFrame = true, CraftRankShopFrame = true, CraftRankSettingsFrame = true }
 function ns.SyncEscape()
   ns.After(0, function()
     for i = #UISpecialFrames, 1, -1 do
       if ESCAPE_NAMES[UISpecialFrames[i]] then table.remove(UISpecialFrames, i) end
     end
-    if ns.Tour and ns.Tour.active and CraftRankTour and CraftRankTour:IsShown() then
-      if not ns.Tour.EscapeHandled() then tinsert(UISpecialFrames, "CraftRankTour") end
-      return
-    end
+    if ns.Tour and ns.Tour.active then return end
     local shop, set = CraftRankShopFrame, CraftRankSettingsFrame
     local pick = "CraftRankFrame"
     if shop and shop:IsShown() then pick = "CraftRankShopFrame"

@@ -9,8 +9,8 @@ Every clickable thing highlights under the mouse and gives feedback when pressed
 | Vendor name or "<kind> vendor" (flips) | the three nearest sellers with distance | pin the nearest (again: the next) | menu |
 | Seen, Listed cells | what the number means and this item's scan data | as the row | menu |
 | AH tab: Auto-scan when the AH opens | what it does, the current gap and why the last auto-scan did or did not run | toggles it (the options page follows) | |
-| Row menu (craft) | | Shopping list, Search the AH (greyed out with the reason when the AH is closed), Link in chat, Hide this item | |
-| Row menu (flip) | | Pin vendor, Search the AH, Link in chat, Hide this item | |
+| Row menu (craft) | | Shopping list, Put in AH search box (greyed out with the reason when the AH is closed), Link in chat, Hide this item | |
+| Row menu (flip) | | Pin vendor, Put in AH search box, Link in chat, Hide this item | |
 | Column header | what the column is, and how a click sorts | sort, again: reverse | |
 | Status line: "N skipped (no price)" | what skipped means | prints the first 10 and why | |
 | Status line: "N hidden (under N listed)" and other hidden counts | what hid them | shows them for now (click again to hide); closes with the tab or the window | |
@@ -24,18 +24,18 @@ Every clickable thing highlights under the mouse and gives feedback when pressed
 | Settings panel: More options | what the options page holds | opens the game's options page for CraftRank (also `/crank options`) | |
 | **(?)** next to the Min listed box | what Listed and Min listed mean | | |
 | Min listed box (Crafts) | what it hides | type a number and press Enter | |
-| Tour: Back, Next / Done, Skip tour | what the button does | previous step, next step, end the tour (Escape ends it too, without closing the window; other windows opening do not end it) | |
-| Shopping list: AH line | "Click: search on the AH" (AH closed: "Open the AH to search") | search the AH while it is open, otherwise a note to open it | |
+| Tour: Back, Next / Done, Skip tour | what the button does | previous step, next step, end the tour (Escape does not end it: the game menu opens and the tour goes on; other windows opening do not end it) | |
+| Shopping list: AH line | "Click: put the name in the AH search box" (AH closed: "Open the AH to search") | puts the item name in the AH search box while the AH is open (press Search there), otherwise a note to open it | |
 | Shopping list: vendor header or line | "Click: pin vendor" | pin the vendor | |
 | Shopping list: craft step | the recipe | prints the recipe link | |
-| Shopping list: Learn first line | the recipe price and where (trainer, vendor, AH, quest, drops), then the click | pins the trainer, vendor, quest giver or the drop mob; an AH recipe is searched; a world drop or a recipe without a place explains itself in chat | |
+| Shopping list: Learn first line | the recipe price and where (trainer, vendor, AH, quest, drops), then the click | pins the trainer, vendor, quest giver or the drop mob; an AH recipe name goes in the AH search box; a world drop or a recipe without a place explains itself in chat | |
 | Shopping list: "Already have" | the covered materials | lists them in chat | |
 | Shopping list: totals | the breakdown (buy, sell after the AH cut, profit) | | |
-| Leveling: row, or its Craft, Skill-up, Net/craft, Listed cells | the row summary, or that cell's details (chance and thresholds, net split, Listed), and for an unlearned recipe its price, where and the drops | select the row and open its shopping list (with the planned crafts); Shift links, Ctrl dresses | menu: Shopping list, Search the AH, Link in chat, Never use / Use again, Pin trainer / Pin quest giver / Pin drop, Link the recipe, Wowhead link (only when no source is known) |
-| Leveling, Herbalism or Mining ore: row | skill needed, skill-up chance and thresholds, AH price, Listed, the best 3 zones | pin the nearest spot (search the AH when none is known); Shift links | menu: Pin the nearest spot, one Pin per top zone, Search the AH (AH open), Link in chat |
-| Leveling, Herbalism or Mining ore: plan step | herb, skill range, nodes, their value | pin the nearest spot of that herb (else search the AH) | |
+| Leveling: row, or its Craft, Skill-up, Net/craft, Listed cells | the row summary, or that cell's details (chance and thresholds, net split, Listed), and for an unlearned recipe its price, where and the drops | select the row and open its shopping list (with the planned crafts); Shift links, Ctrl dresses | menu: Shopping list, Put in AH search box, Link in chat, Never use / Use again, Pin trainer / Pin quest giver / Pin drop, Link the recipe, Wowhead link (only when no source is known) |
+| Leveling, Herbalism or Mining ore: row | skill needed, skill-up chance and thresholds, AH price, Listed, the best 3 zones | pin the nearest spot (put the name in the AH search box when none is known); Shift links | menu: Pin the nearest spot, one Pin per top zone, Put in AH search box (AH open), Link in chat |
+| Leveling, Herbalism or Mining ore: plan step | herb, skill range, nodes, their value | pin the nearest spot of that herb (else put the name in the AH search box) | |
 | Leveling: column header (Craft, Skill-up, Net/craft, Listed, Gray at) | what the column is | sort, again: reverse, a third time: the ranking | |
-| Cooldowns: row, or its Who, Profit/use, Profit/day, Ready cells | the row summary, or that cell (who and why, the profit split, the cooldown length, time left, the other transmutes of the group); unlearned: where to get the recipe | select the row and open its shopping list (one use); Shift links the item, Ctrl dresses | menu: Shopping list, Search the AH, Search the AH: <tool> (Salt Shaker), Link in chat, Pin trainer / Pin vendor / Pin quest giver / Pin drop, Wowhead link (unlearned) |
+| Cooldowns: row, or its Who, Profit/use, Profit/day, Ready cells | the row summary, or that cell (who and why, the profit split, the cooldown length, time left, the other transmutes of the group); unlearned: where to get the recipe | select the row and open its shopping list (one use); Shift links the item, Ctrl dresses | menu: Shopping list, Put in AH search box, Put in AH search box: <tool> (Salt Shaker), Link in chat, Pin trainer / Pin vendor / Pin quest giver / Pin drop, Wowhead link (unlearned) |
 | Cooldowns: column header (Cooldown, Who, Profit/use, Profit/day, Ready) | what the column is | sort, again: reverse | |
 | Leveling, route map: a bar | what using that recipe from the skill under the mouse covers (range, colour, crafts, materials, recipe price), the cost against the route shown, the click lines | use the recipe from that skill to the end of its window or the next pick of yours (a leg; switches to My route); Shift-click: to the next training cap | menu: Remove this leg, Shopping list for this leg, Never use / Use again, pin the recipe source, Wowhead link |
 | Leveling, route map: a recipe name | usable range, materials, net, listed, where to learn it | shopping list of that recipe | same menu as the bar |

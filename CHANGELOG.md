@@ -2,6 +2,11 @@
 
 One section per version, newest first. The section of the version in `CraftRank.toc` is the body of that version's GitHub release (`tools/release_notes.py`). Add a line here with every change that alters behaviour; when the version is bumped, rename `Unreleased` to the new version and date.
 
+## Unreleased
+
+- Fixed the "blocked from an action only available to the Blizzard UI" error after a search from CraftRank. Put in AH search box, a shopping list line and Next item now only put the item's name in the auction house search box: press Search (or Enter) there yourself. The shopping list button "Search next" is now "Next item".
+- The guided tour no longer uses Escape: while it runs, Escape opens the game menu as usual and the tour goes on. Skip tour ends it.
+
 ## 0.26.2 (2026-12-12)
 
 - Faster ranking, with no change in what is shown: craft costs are built without throwaway tables and the vendors are priced once per ranking (bench medians: Rank with market data 189 to 66 ms, RefreshUI after a scan 248 to 87 ms), and the recipe pool allocates less (search box keystrokes 35 to 28 ms).

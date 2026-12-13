@@ -317,8 +317,8 @@ ASSERT(CraftRankShopFrame:IsShown() and rows[1].sel:IsShown(), "another row take
 MENU = nil
 rows[1]:Click("RightButton")
 ASSERT(MENU and MENU.owner == rows[1], "right-click opens a menu")
-ASSERT(MenuEntry("Shopping list") and MenuEntry("Link in chat") and MenuEntry("Link the recipe") and MenuEntry("Search the AH"), "menu entries")
-ASSERT(MenuEntry("Search the AH").enabled == false and MenuEntry("Search the AH").tooltip, "no AH open: Search is disabled and says why")
+ASSERT(MenuEntry("Shopping list") and MenuEntry("Link in chat") and MenuEntry("Link the recipe") and MenuEntry("Put in AH search box"), "menu entries")
+ASSERT(MenuEntry("Put in AH search box").enabled == false and MenuEntry("Put in AH search box").tooltip, "no AH open: Search is disabled and says why")
 MenuEntry("Link the recipe").cb()
 MenuEntry("Shopping list").cb()
 -- sort

@@ -5,18 +5,9 @@ local frame = CraftRankFrame
 local s = NS.db.settings
 s.mode = "crafts"
 frame:Show(); NS.RefreshUI()
--- a fake Blizzard auction house window
-SEARCHES = {}
+-- a fake Blizzard auction house window (tests/wow_mock.lua: its search box, and AH_WRITES logs every write to Blizzard's search state)
 AHMODE = "buy"
-AuctionHouseFrame = CreateFrame("Frame", "AuctionHouseFrame")
-AuctionHouseFrame.SearchBar = CreateFrame("Frame")
-AuctionHouseFrame.SearchBar.SearchButton = CreateFrame("Button")
-AuctionHouseFrame.SetSearchText = function(self, text)
-  if AHMODE ~= "buy" then return false end
-  self.SearchBar.text = text
-  return true
-end
-AuctionHouseFrame.SearchBar.SearchButton:SetScript("OnClick", function() SEARCHES[#SEARCHES + 1] = AuctionHouseFrame.SearchBar.text end)
+AH_TestWindow()
 local origGet, origWhere = NS.VendorDB.Get, NS.VendorDB.Where
 NS.VendorDB.Where = function(info)
   return { { name = info.vendor or "Jon", zone = info.zone or "Ironforge", npcID = info.npcID or 5, map = 1, x = 0.5, y = 0.5 } }
@@ -49,15 +40,15 @@ ASSERT(hover(ln("Thread")):find("Click: pin vendor", 1, true) or hover(ln("Threa
 Fire("AUCTION_HOUSE_SHOW"); AuctionHouseFrame:Show(); RunTimers()
 ASSERT(NS.AH.IsOpen(), "AUCTION_HOUSE_SHOW plus a visible frame means open")
 ASSERT(not ln("Auction house").cells.item:GetText():find("click", 1, true), "the AH header carries no prose, the lines explain themselves")
-ASSERT(hover(ln("Bronze Bar")):find("Click: search on the AH", 1, true) and not hover(ln("Bronze Bar")):find("Open the AH", 1, true), "AH line tooltip, AH open: Click: search on the AH")
-ASSERT(hover(ln("Auction house")):find("Click: search the next item", 1, true), "AH head tooltip, AH open: search the next item")
+ASSERT(hover(ln("Bronze Bar")):find("Click: put the name in the AH search box", 1, true) and not hover(ln("Bronze Bar")):find("Open the AH", 1, true), "AH line tooltip, AH open: Click: put the name in the AH search box")
+ASSERT(hover(ln("Auction house")):find("Click: put the next item in the AH search box", 1, true), "AH head tooltip, AH open: search the next item")
 ASSERT(ln("Bronze Bar").searchItem and not ln("Thread").searchItem, "AH lines can be searched, vendor lines not")
 click(ln("Bronze Bar"))
 ASSERT(#SEARCHES == 1 and SEARCHES[1] == "Bronze Bar", "clicking an AH line searches by item name")
-btn("Search next"):Click()
-ASSERT(SEARCHES[2] == "Tin Ore", "Search next goes to the next AH line")
-btn("Search next"):Click()
-ASSERT(SEARCHES[3] == "Bronze Bar", "Search next wraps around")
+btn("Next item"):Click()
+ASSERT(SEARCHES[2] == "Tin Ore", "Next item goes to the next AH line")
+btn("Next item"):Click()
+ASSERT(SEARCHES[3] == "Bronze Bar", "Next item wraps around")
 -- Buy tab not showing
 AHMODE = "sell"
 ASSERT(printed(function() click(ln("Tin Ore")) end):find("Buy (Browse) tab", 1, true) and #SEARCHES == 3, "wrong AH tab: a hint, no search")
@@ -72,7 +63,7 @@ IsShiftKeyDown = function() return false end
 NS.InsertLink = origInsert
 ASSERT(linked == 2 and #SEARCHES == 3, "shift-click still links the item")
 
--- bags fill in: line gets a check and Search next skips it
+-- bags fill in: line gets a check and Next item skips it
 BAGS[5] = 2
 Fire("BAG_UPDATE_DELAYED"); RunTimers()
 local done = ln("Bronze Bar")
@@ -85,13 +76,13 @@ end
 local flat = table.concat(texts, "\\n")
 ASSERT(flat:find("Auction house.*%[x%] +Bronze Bar.*Jon") ~= nil, "the filled line stays in the Auction house group")
 SEARCHES = {}
-btn("Search next"):Click()
-ASSERT(#SEARCHES == 1 and SEARCHES[1] == "Tin Ore", "Search next skips the filled line")
+btn("Next item"):Click()
+ASSERT(#SEARCHES == 1 and SEARCHES[1] == "Tin Ore", "Next item skips the filled line")
 BAGS[2] = 4
 Fire("BAG_UPDATE_DELAYED"); RunTimers()
-ASSERT(printed(function() NS.ShopSearchNext() end):find("Nothing left to buy", 1, true) and #SEARCHES == 1, "nothing left: Search next says so")
-ASSERT(not btn("Search next"):IsEnabled(), "nothing left: the button is disabled")
-btn("Search next")._scripts.OnEnter(btn("Search next"))
+ASSERT(printed(function() NS.ShopFillNext() end):find("Nothing left to buy", 1, true) and #SEARCHES == 1, "nothing left: Next item says so")
+ASSERT(not btn("Next item"):IsEnabled(), "nothing left: the button is disabled")
+btn("Next item")._scripts.OnEnter(btn("Next item"))
 ASSERT(table.concat(TIPLINES, "\\n"):find("Nothing left to buy at the AH", 1, true), "and its tooltip says why")
 local out = printed(function() btn("Print to chat"):Click() end)
 ASSERT(not out:find("link5", 1, true) and out:find("buy ", 1, true), "print to chat leaves out the filled lines: " .. out)
@@ -109,7 +100,7 @@ TIME = TIME + 3 * 3600
 out = printed(function() Fire("AUCTION_HOUSE_SHOW"); AuctionHouseFrame:Show() end)
 ASSERT(not out:find("Shopping list for", 1, true), "an old list gives no hint")
 
--- flip rows: right-click searches while the AH is open
+-- flip rows: right-click puts the name in the AH search box while the AH is open
 s.mode = "flips"; NS.RefreshUI()
 local flip
 for _, rf in ipairs(FindAll(function(f) return f.cells ~= nil end, frame)) do
@@ -119,8 +110,8 @@ ASSERT(flip, "a flip row is listed")
 SEARCHES = {}
 flip:Click("RightButton")
 ASSERT(MENU and MENU.owner == flip, "right-click on a flip opens the row menu")
-local search = MenuEntry("Search the AH")
-ASSERT(search and search.enabled, "Search the AH is enabled while the AH is open")
+local search = MenuEntry("Put in AH search box")
+ASSERT(search and search.enabled, "Put in AH search box is enabled while the AH is open")
 search.cb()
 ASSERT(#SEARCHES == 1 and SEARCHES[1] == NAMES[flip.data.itemID], "the menu entry searches the AH")
 flip._scripts.OnEnter(flip)
@@ -128,7 +119,7 @@ ASSERT(table.concat(TIPLINES, "\\n"):find("Right-click: menu", 1, true), "flip t
 Fire("AUCTION_HOUSE_CLOSED"); AuctionHouseFrame:Hide()
 SEARCHES = {}
 flip:Click("RightButton")
-search = MenuEntry("Search the AH")
+search = MenuEntry("Put in AH search box")
 ASSERT(search and not search.enabled and search.tooltip, "with the AH closed the entry is disabled and says why")
 s.mode = "crafts"
 NS.VendorDB.Get, NS.VendorDB.Where = origGet, origWhere

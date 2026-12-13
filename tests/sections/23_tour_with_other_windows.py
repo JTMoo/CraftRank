@@ -88,10 +88,13 @@ ASSERT(NS.Tour.active and CraftRankFrame:IsShown(), "CloseAllWindows (control lo
 CraftRankFrame._scripts.OnHide(CraftRankFrame)
 ASSERT(NS.Tour.active and NS.db.tourDone == false, "a window hidden only through UIParent does not end the tour")
 
--- 3. Escape: the tour first (the game menu handler), then the window, never the game menu while the tour runs
-ASSERT(PressEscape() == "handler" and not NS.Tour.active and NS.db.tourDone == true, "Escape ends the tour")
+-- 3. Escape: CraftRank registers no game menu handler, so while the tour runs Escape opens the game menu and the tour goes on
+ASSERT(#ESC_HANDLERS == 0, "CraftRank registers no game menu handler")
+ASSERT(PressEscape() == "menu" and NS.Tour.active and CraftRankFrame:IsShown(), "Escape while the tour runs: the game menu opens, the tour and the window stay")
 RunTimers()
-ASSERT(CraftRankFrame:IsShown() and specials() == "CraftRankFrame", "the window stays and is on the Escape list again")
+NS.Tour.Stop()
+RunTimers()
+ASSERT(CraftRankFrame:IsShown() and specials() == "CraftRankFrame", "once the tour is over the window is on the Escape list again")
 ASSERT(PressEscape() == "windows" and not CraftRankFrame:IsShown(), "the next Escape closes the window")
 ASSERT(PressEscape() == "menu", "and then the game menu opens as usual")
 RunTimers()
@@ -212,7 +215,7 @@ ASSERT(raised >= 1, "the tour raises the window")
 NS.Tour.Stop()
 ASSERT(#NS.db.errors == 0, "no error was caught anywhere: " .. tostring(NS.db.errors[1] and NS.db.errors[1].msg))
 """)
-# the fallback: a client without the game menu handler list keeps the old way (the callout on UISpecialFrames)
+# the same tour in a client without the game menu handler list: CraftRank never uses that list, so nothing changes
 L5c = mockenv.load("RegisterGameMenuEscHandler = nil")
 L5c.execute(r"""
 print("=== round 13b: no game menu handler list")
@@ -221,9 +224,9 @@ Fire("ADDON_LOADED", "CraftRank")
 Fire("PLAYER_LOGIN"); Fire("TRADE_SKILL_SHOW"); RunTimers()
 CRAFTRANK_RAISE = true
 SlashCmdList.CRAFTRANK(""); RunTimers(); RunTimers()
-ASSERT(NS.Tour.active and not NS.Tour.EscapeHandled(), "the tour starts without the handler list")
+ASSERT(NS.Tour.active, "the tour starts without the handler list")
 local out = {}
 for _, n in ipairs(UISpecialFrames) do if n:find("CraftRank") then out[#out + 1] = n end end
-ASSERT(table.concat(out, ",") == "CraftRankTour", "the callout is the one frame on the Escape list")
-ASSERT(CloseSpecialWindows() and not NS.Tour.active and CraftRankFrame:IsShown() and NS.db.tourDone, "Escape ends it as before")
+ASSERT(table.concat(out, ",") == "", "nothing of ours is on the Escape list while the tour runs (the callout is never listed)")
+ASSERT(PressEscape() == "menu" and NS.Tour.active and NS.db.tourDone == false, "Escape opens the game menu, the tour goes on and is not counted as seen")
 """)

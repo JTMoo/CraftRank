@@ -174,7 +174,7 @@ local function recipeLink(d)
   end
 end
 
--- Herbs and ores: pin the nearest spot or one of the best zones, search the AH, link the item.
+-- Herbs and ores: pin the nearest spot or one of the best zones, put the name in the AH search box, link the item.
 local function gatherMenu(row)
   local d = row.data
   local G = ns.Gathering
@@ -191,7 +191,7 @@ local function gatherMenu(row)
         ns.VendorDB.Pin({ name = ns.ItemName(d.itemID), zone = z.zone, map = z.map, x = z.x, y = z.y }, d.e.line == 186 and "ore" or "herb")
       end)
     end
-    local search = root:CreateButton("Search the AH", function() ns.AH.Search(d.itemID) end)
+    local search = root:CreateButton("Put in AH search box", function() ns.AH.Fill(d.itemID) end)
     if not ns.AH.IsOpen() then
       search:SetEnabled(false)
       search:SetTooltip(function(tt) tt:AddLine("Open the auction house first.", 1, 0.5, 0.25, true) end)
@@ -244,7 +244,7 @@ local function rowMenu(row)
   local function build(_, root)
     root:CreateTitle(ns.ItemName(d.itemID))
     root:CreateButton("Shopping list", function() openRowList(d) end)
-    local search = root:CreateButton("Search the AH", function() ns.AH.Search(d.itemID) end)
+    local search = root:CreateButton("Put in AH search box", function() ns.AH.Fill(d.itemID) end)
     if not ns.AH.IsOpen() then
       search:SetEnabled(false)
       search:SetTooltip(function(tt) tt:AddLine("Open the auction house first.", 1, 0.5, 0.25, true) end)
@@ -421,7 +421,7 @@ local function gatherClickLines(tt, d)
     local place = ns.VendorDB.Place(near, ", ")
     tt:AddLine("Click: pin the nearest spot" .. (place and (" (" .. place .. ")") or ""), GREEN[1], GREEN[2], GREEN[3])
   else
-    tt:AddLine(ns.AH.IsOpen() and "Click: search on the AH" or "Click: search on the AH (open it first)", GREEN[1], GREEN[2], GREEN[3])
+    tt:AddLine(ns.AH.IsOpen() and "Click: put the name in the AH search box" or "Click: put the name in the AH search box (open it first)", GREEN[1], GREEN[2], GREEN[3])
   end
   tt:AddLine("Right-click: menu", 0.6, 0.6, 0.6)
 end

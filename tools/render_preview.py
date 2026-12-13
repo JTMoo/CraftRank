@@ -1688,7 +1688,7 @@ def s_row_menu(L, ctx):
     return {"roots": ["CraftRankFrame"], "menu": True}
 
 
-@state("row_menu_flip", "Right-click menu of a vendor flip with the AH closed (Search the AH is greyed out)")
+@state("row_menu_flip", "Right-click menu of a vendor flip with the AH closed (Put in AH search box is greyed out)")
 def s_row_menu_flip(L, ctx):
     L.execute(ROWS_LUA + """SlashCmdList.CRAFTRANK(""); CraftRankFrameTab2:Click(); NS.RefreshUI(); RunTimers()
       rowFor(91401, "flip"):Click("RightButton")""")
@@ -2073,7 +2073,7 @@ def s_shop_item_closed(L, ctx):
     return {"roots": ["CraftRankFrame"], "tip": True}
 
 
-@state("shopping_item_hover_ah_open", "Shopping list: hovering an item bought at the AH while the AH is open (click searches it)")
+@state("shopping_item_hover_ah_open", "Shopping list: hovering an item bought at the AH while the AH is open (click puts its name in the AH search box)")
 def s_shop_item_open(L, ctx):
     L.execute(ROWS_LUA + SHOP_HOVER_LUA + """AuctionHouseFrame = CreateFrame("Frame", "AuctionHouseFrame"); Fire("AUCTION_HOUSE_SHOW"); AuctionHouseFrame:Show()
       SlashCmdList.CRAFTRANK(""); NS.RefreshUI(); RunTimers()

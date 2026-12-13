@@ -48,7 +48,7 @@ end
 NS.VendorDB.Pin = origPin
 -- right-click menu of a flip: pin, search, link, hide
 MENU = nil; multi:Click("RightButton")
-ASSERT(MenuEntry("Pin vendor (again: next)") and MenuEntry("Search the AH") and MenuEntry("Link in chat") and MenuEntry("Hide this item"), "flip menu entries")
+ASSERT(MenuEntry("Pin vendor (again: next)") and MenuEntry("Put in AH search box") and MenuEntry("Link in chat") and MenuEntry("Hide this item"), "flip menu entries")
 
 -- column headers: hover explains, click sorts
 local function header(title)
@@ -90,12 +90,8 @@ out = printed(function() pr:Click("LeftButton") end)
 ASSERT(out:find("Prices come from", 1, true), "the prices part explains the source: " .. out)
 out = printed(function() statusBtn("market scan"):Click("LeftButton") end)
 ASSERT(out:find("Market scan", 1, true) or out:find("market scan", 1, true), "the market scan part reports the last scan: " .. out)
-AuctionHouseFrame = CreateFrame("Frame", "AuctionHouseFrame")
-AuctionHouseFrame.SearchBar = CreateFrame("Frame")
-AuctionHouseFrame.SearchBar.SearchButton = CreateFrame("Button")
-AuctionHouseFrame.SetSearchText = function(self, text) self.SearchBar.text = text; return true end
-SEARCHES = {}
-AuctionHouseFrame.SearchBar.SearchButton:SetScript("OnClick", function() SEARCHES[#SEARCHES + 1] = AuctionHouseFrame.SearchBar.text end)
+AHMODE = "buy"
+AH_TestWindow()
 Fire("AUCTION_HOUSE_SHOW"); AuctionHouseFrame:Show()
 out = printed(function() statusBtn("market scan"):Click("LeftButton") end)
 ASSERT(out:find("tab at the auction house is open", 1, true) and AuctionHouseFrame ~= nil and CraftRankAHPage ~= nil and CraftRankAHPage:IsShown(), "with the AH open the part opens CraftRank's tab: " .. out)
