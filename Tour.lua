@@ -12,15 +12,17 @@ local _, ns = ...
 --     list step, selects the first craft (what a left-click does) so the panel exists.
 --   * A step anchors to a real frame. When there is none (auction house closed, no craft listed, no Leveling tab) it
 --     is either shown as a text-only callout at the window, or dropped (steps flagged `skip`).
---   * Escape ends the tour. It is taken through the game menu's handler list (RegisterGameMenuEscHandler, the
---     Forever UI source: ToggleGameMenu runs the handlers, CloseAllWindows is the last one). While the tour runs
---     NOTHING of ours is on UISpecialFrames (ns.SyncEscape): every Blizzard panel in the "center" or "full" area calls
---     CloseWindows -> CloseSpecialWindows when it opens (UIParentPanelManager.lua), and so do control loss, entering the
---     world and the UI being shown again. With the old design (the callout on UISpecialFrames) the first Settings,
---     game menu or add-on list that opened hid the callout and the window and the tour ended at once, marked as seen.
---     Without the handler API the callout is on the list as before (the fallback).
---   * Skip tour, Done and Escape end it for good (CraftRankDB.tourDone). Closing the window ends it too but it is
---     offered again (at most MAX_AUTO automatic starts), so a tour cut short is not lost.
+--   * Escape is not taken while the tour runs. CraftRank registers no game menu handler: that list belongs to Blizzard
+--     (RegisterGameMenuEscHandler writes it from addon code, and ToggleGameMenu reads it on every Escape press, so the
+--     taint sits on Blizzard's Escape path; see the Taint section of CLAUDE.md). While the tour runs NOTHING of ours is on
+--     UISpecialFrames (ns.SyncEscape): every Blizzard panel in the "center" or "full" area calls CloseWindows ->
+--     CloseSpecialWindows when it opens (UIParentPanelManager.lua), and so do control loss, entering the world and the UI
+--     being shown again. So the window and the tour survive them. Escape opens the game menu as usual and the tour goes
+--     on. With the old design (the callout on UISpecialFrames) the first Settings, game menu or add-on list that opened
+--     hid the callout and the window, and the tour ended at once, marked as seen.
+--   * Skip tour and Done end it for good (CraftRankDB.tourDone). Closing the window ends it too, but it is offered again
+--     (at most MAX_AUTO automatic starts), so a tour cut short is not lost. Once the tour is over, Escape closes the
+--     window as before.
 --   * First window open of a new user starts it (ns.Tour.MaybeStart from the window's OnShow). Users from before the
 --     tour get one chat line (Core.lua), the ? button in the title bar and /crank tour replay it.
 
@@ -34,21 +36,6 @@ local callout, arrow, bars, glows
 local list, index = {}, 0
 local MAX_AUTO = 3 -- automatic starts for a user who closes the window before the end
 T.active = false
-
--- Escape through the game menu's handler list (once). False when this client has no such list.
-local escRegistered, escTried = false, false
-local function registerEscape()
-  if escTried then return end
-  escTried = true
-  if type(RegisterGameMenuEscHandler) == "function" and type(GameMenuEscPriority) == "table" then
-    local ok = pcall(RegisterGameMenuEscHandler, GameMenuEscPriority.AddOn, ns.Safe(function()
-      if T.active then T.Stop(); return true end
-      return false
-    end, "tour escape"))
-    escRegistered = ok and true or false
-  end
-end
-function T.EscapeHandled() return escRegistered end
 
 -- One ring of 4 edge textures around `f`: `inset` px outside its edge (negative: inside), `thick` px wide.
 local function addRing(f, layer, inset, thick, r, g, b, a)
@@ -155,10 +142,7 @@ local function buildOverlay()
   ns.OnClick(callout.next, function()
     if index >= #list then T.Stop() else T.Go(index + 1, 1) end
   end)
-  -- Fallback without the game menu handler: Escape hides the callout, which is then on UISpecialFrames.
-  ns.OnScript(callout, "OnHide", function() if T.active and not escRegistered then T.Stop() end end)
-
-  arrow = CreateFrame("Frame", "CraftRankTourArrow", UIParent)
+  arrow =CreateFrame("Frame", "CraftRankTourArrow", UIParent)
   arrow:SetFrameStrata("DIALOG")
   arrow:SetFrameLevel(6)
   arrow:EnableMouse(false)
@@ -184,10 +168,15 @@ end
 
 local function pricesText()
   local lines = {}
+  local auto = ns.db and ns.db.settings and ns.db.settings.autoScan
   if pricesTarget() then
-    lines[1] = "Prices and Listed counts come from a scan. It starts by itself when the auction house opens. Click this CraftRank tab to switch that off or to press Scan auction house."
+    lines[1] = auto
+      and "Prices and Listed counts come from a scan. It starts by itself when the auction house opens. Click this CraftRank tab to switch that off or to press Scan auction house."
+      or "Prices and Listed counts come from a scan. Click this CraftRank tab to press Scan auction house, or tick its auto-scan box to have it start when the auction house opens."
   else
-    lines[1] = "Prices and Listed counts come from a scan. Open the auction house and it starts by itself (the CraftRank tab there has the switch and a Scan auction house button)."
+    lines[1] = auto
+      and "Prices and Listed counts come from a scan. Open the auction house and it starts by itself (the CraftRank tab there has the switch and a Scan auction house button)."
+      or "Prices and Listed counts come from a scan. Open the auction house, click the CraftRank tab and press Scan auction house (the tab also has an auto-scan box)."
   end
   local src = ns.Prices and ns.Prices.SourceName and ns.Prices.SourceName()
   lines[2] = src and "Auctioneer and Auctionator prices work too."
@@ -260,7 +249,7 @@ local STEPS = {
   { id = "listed", title = "Listed and Min listed", text = ns.MIN_LISTED_HELP,
     targets = minListedTargets, side = "below" },
   { id = "shopping", title = "Shopping list",
-    text = "What to buy, where, what it costs and what you make. Search next jumps to the next item at the auction house, Pin route marks the vendors on your map.",
+    text = "What to buy, where, what it costs and what you make. Next item fills the auction house search box with the next thing to buy, Pin route marks the vendors on your map.",
     avail = function() return ns.UI.HasCraftRows() end, skip = true,
     prep = function()
       local was = CraftRankShopFrame and CraftRankShopFrame:IsShown()
@@ -391,7 +380,6 @@ function T.Start()
   local w = win()
   if not w then return end
   buildOverlay()
-  registerEscape()
   T.active = true -- before the window opens: its OnShow must not start the tour a second time
   T.openedList = false
   if not w:IsShown() then w:Show() end
@@ -407,7 +395,7 @@ function T.Start()
 end
 
 -- Ends the tour. `reason` "closed" = the window was closed: it is offered again. Anything else (Done, Skip tour,
--- Escape, a call) counts as seen.
+-- a call) counts as seen.
 function T.Stop(reason)
   if not T.active then return end
   T.active = false

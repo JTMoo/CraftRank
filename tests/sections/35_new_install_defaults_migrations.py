@@ -11,12 +11,28 @@ for label, pre, want in (
 ):
     L = mockenv.load()
     L.execute(pre + '\nFire("ADDON_LOADED", "CraftRank")')
-    L.execute('local s = NS.db.settings; ASSERT((s.includeUnlearned == %s) and (s.unlearnedAll == %s) and NS.db.settingsVersion == 5, "defaults and migration: %s")' % (
+    L.execute('local s = NS.db.settings; ASSERT((s.includeUnlearned == %s) and (s.unlearnedAll == %s) and NS.db.settingsVersion == 6, "defaults and migration: %s")' % (
         str(want[0]).lower(), str(want[1]).lower(), label))
     # a second load never migrates again
     L.execute('NS.db.settings.includeUnlearned = false; NS.db.settings.unlearnedAll = false; Fire("ADDON_LOADED", "CraftRank")')
     L.execute('ASSERT(NS.db.settings.includeUnlearned == false and NS.db.settings.unlearnedAll == false, "the migration ran once only")')
 print("ok: own professions by default for new installs, existing choices kept, migrated once")
+
+# ---- 0.27: auto-scan is off by default. Existing profiles are turned off once (settingsVersion 6); a tick made later is kept
+for label, pre, want in (
+    ("a fresh install (no saved data)", "CraftRankDB = nil", False),
+    ("a fresh install (empty table)", "CraftRankDB = {}", False),
+    ("a 0.26 profile that had it on is turned off once", "CraftRankDB = { settingsVersion = 5, settings = { autoScan = true, autoScanGap = 15 } }", False),
+    ("a profile without a settings version that had it on is turned off once", "CraftRankDB = { settings = { autoScan = true } }", False),
+    ("a 0.26 profile that had it off stays off", "CraftRankDB = { settingsVersion = 5, settings = { autoScan = false } }", False),
+):
+    L = mockenv.load()
+    L.execute(pre + '\nFire("ADDON_LOADED", "CraftRank")')
+    L.execute('ASSERT(NS.db.settings.autoScan == %s and NS.db.settingsVersion == 6, "auto-scan default and migration: %s")' % (str(want).lower(), label))
+    # ticked again after the migration: kept, and the migration never runs again
+    L.execute('NS.db.settings.autoScan = true; Fire("ADDON_LOADED", "CraftRank")')
+    L.execute('ASSERT(NS.db.settings.autoScan == true, "a tick made after the migration is kept: %s")' % label)
+print("ok: auto-scan off by default, turned off once for existing profiles, a later tick is kept")
 
 L = mockenv.load()
 L.execute(r"""

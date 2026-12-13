@@ -258,7 +258,7 @@ for label, pre, mode, key, desc in (
 ):
     L = mockenv.load()
     L.execute(pre + '\nFire("ADDON_LOADED", "CraftRank")')
-    L.execute('local s = NS.db.settings; ASSERT(s.mode == "%s" and s.flipSortKey == "%s" and (s.flipSortDesc ~= false) == %s and NS.db.settingsVersion == 5, "migration: %s: " .. tostring(s.mode) .. " " .. tostring(s.flipSortKey))' % (
+    L.execute('local s = NS.db.settings; ASSERT(s.mode == "%s" and s.flipSortKey == "%s" and (s.flipSortDesc ~= false) == %s and NS.db.settingsVersion == 6, "migration: %s: " .. tostring(s.mode) .. " " .. tostring(s.flipSortKey))' % (
         mode, key, str(desc).lower(), label))
     L.execute('local s = NS.db.settings; ASSERT(s.flipFaction == nil and s.flipContinent == false and s.flipMinProfit == 0 and s.flipMinListed == 0, "migration: flip filter defaults")')
 # a saved flips tab opens on it

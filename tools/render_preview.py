@@ -1538,7 +1538,7 @@ AH_FRAME = AH_WINDOW + r'''
 
 @state("ah_tab", "Auction house CraftRank tab, auto-scan on: the scan was requested when the window opened")
 def s_ah_tab(L, ctx):
-    L.execute(AH_API + "NS.db.market = {}" + AH_FRAME)
+    L.execute(AH_API + "NS.db.market = {}; NS.db.settings.autoScan = true" + AH_FRAME)
     return {"roots": ["AuctionHouseFrame"]}
 
 
@@ -1578,19 +1578,19 @@ AH_LIBAHTAB = AH_WINDOW + r'''
 
 @state("ah_tab_auctionator", "Auction house CraftRank tab next to the tabs of another auction addon (Auctionator-like): ours sits behind the last one")
 def s_ah_auctionator(L, ctx):
-    L.execute(AH_API + "NS.db.market = {}" + AH_AUCTIONATOR)
+    L.execute(AH_API + "NS.db.market = {}; NS.db.settings.autoScan = true" + AH_AUCTIONATOR)
     return {"roots": ["AuctionHouseFrame"]}
 
 
 @state("ah_tab_libahtab", "Auction house CraftRank tab next to Auctionator's tabs as LibAHTab builds them (own root frame): behind the last one, not under the first")
 def s_ah_libahtab(L, ctx):
-    L.execute(AH_API + "NS.db.market = {}" + AH_LIBAHTAB)
+    L.execute(AH_API + "NS.db.market = {}; NS.db.settings.autoScan = true" + AH_LIBAHTAB)
     return {"roots": ["AuctionHouseFrame"]}
 
 
 @state("ah_tab_crowded", "Auction house: the tab row is full to the edge of the screen, CraftRank shows its plain button under the window")
 def s_ah_crowded(L, ctx):
-    L.execute(AH_API + "NS.db.market = {}" + AH_AUCTIONATOR + '''
+    L.execute(AH_API + "NS.db.market = {}; NS.db.settings.autoScan = true" + AH_AUCTIONATOR + '''
       local wide = CreateFrame("Button", "OtherAddonWideTab", AuctionHouseFrame, "AuctionHouseFrameDisplayModeTabTemplate")
       wide._scripts.OnClick = nil
       wide:SetText("Another addon"); wide:SetSize(1100, 32); wide:SetPoint("LEFT", AuctionatorTabs_Cancelling, "RIGHT", -15, 0)
@@ -1601,7 +1601,7 @@ def s_ah_crowded(L, ctx):
 
 @state("ah_tab_no_template", "Auction house: the client knows none of the tab templates, CraftRank shows its plain button (the reason was told once in chat)")
 def s_ah_no_template(L, ctx):
-    L.execute(AH_API + "NS.db.market = {}" + AH_WINDOW + '''
+    L.execute(AH_API + "NS.db.market = {}; NS.db.settings.autoScan = true" + AH_WINDOW + '''
       MISSING_TEMPLATES = { AuctionHouseFrameTabTemplate = true, AuctionHouseFrameDisplayModeTabTemplate = true, PanelTabButtonTemplate = true }
       Fire("AUCTION_HOUSE_SHOW"); AuctionHouseFrame:Show(); RunTimers()
       NS.AHTab.Ensure()
@@ -1618,6 +1618,7 @@ def s_ah_auto_off(L, ctx):
 @state("ah_tab_auto_skipped", "Auction house CraftRank tab: auto-scan skipped, last scan 6 minutes ago")
 def s_ah_auto_skipped(L, ctx):
     L.execute(AH_API + """NS.db.market = {}
+      NS.db.settings.autoScan = true
       NS.Market.Ingest({ [2320] = { n = 3, q = 40, ns = 2, low = 30, sellers = { A = 30, B = 10 } } }, { [2320] = true, [159] = true }, NS.Now() - 360)""" + AH_FRAME)
     return {"roots": ["AuctionHouseFrame"]}
 
@@ -1688,7 +1689,7 @@ def s_row_menu(L, ctx):
     return {"roots": ["CraftRankFrame"], "menu": True}
 
 
-@state("row_menu_flip", "Right-click menu of a vendor flip with the AH closed (Search the AH is greyed out)")
+@state("row_menu_flip", "Right-click menu of a vendor flip with the AH closed (Put in AH search box is greyed out)")
 def s_row_menu_flip(L, ctx):
     L.execute(ROWS_LUA + """SlashCmdList.CRAFTRANK(""); CraftRankFrameTab2:Click(); NS.RefreshUI(); RunTimers()
       rowFor(91401, "flip"):Click("RightButton")""")
@@ -2073,7 +2074,7 @@ def s_shop_item_closed(L, ctx):
     return {"roots": ["CraftRankFrame"], "tip": True}
 
 
-@state("shopping_item_hover_ah_open", "Shopping list: hovering an item bought at the AH while the AH is open (click searches it)")
+@state("shopping_item_hover_ah_open", "Shopping list: hovering an item bought at the AH while the AH is open (click puts its name in the AH search box)")
 def s_shop_item_open(L, ctx):
     L.execute(ROWS_LUA + SHOP_HOVER_LUA + """AuctionHouseFrame = CreateFrame("Frame", "AuctionHouseFrame"); Fire("AUCTION_HOUSE_SHOW"); AuctionHouseFrame:Show()
       SlashCmdList.CRAFTRANK(""); NS.RefreshUI(); RunTimers()

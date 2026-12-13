@@ -122,10 +122,10 @@ function G.Pin(e)
   return ns.VendorDB.Pin(w, e.line == 186 and "ore" or "herb") and true or false
 end
 
--- Click on a herb or ore: pin the nearest hotspot when there is one, else search it on the AH.
+-- Click on a herb or ore: pin the nearest hotspot when there is one, else put its name in the AH search box.
 function G.Go(e)
   if G.Nearest(e) and G.Pin(e) then return end
-  ns.AH.Search(e.itemID)
+  ns.AH.Fill(e.itemID)
 end
 
 -- ---- What the Leveling tab shows

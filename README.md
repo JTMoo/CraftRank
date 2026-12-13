@@ -10,7 +10,7 @@ WoW Forever addon: ranks your crafts, vendor flips and profession leveling by pr
 ## Getting started
 
 - Open CraftRank with `/crank` or the minimap button. A short guided tour starts the first time (replay: the **?** button or `/crank tour`).
-- Open the auction house: CraftRank scans it by itself (or use its **CraftRank** tab, **Scan auction house**).
+- Open the auction house, click its **CraftRank** tab and press **Scan auction house** (or tick **Auto-scan when the AH opens** there to have it scan by itself).
 - Open each profession window once so your recipes are read.
 - Tabs: **Crafts** (click a row for its shopping list, right-click for a menu), **Vendor flips**, **Leveling** (plan a profession to a target skill), **Cooldowns** (Transmutes, Mooncloth, Salt Shaker by profit per day).
 

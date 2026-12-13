@@ -135,11 +135,11 @@ local function rowMenu(row)
     local list = root:CreateButton("Shopping list", function() openList(d) end)
     if not d.row then disabled(list, "No price yet: scan the auction house.") end
     local function search(label, item)
-      local b = root:CreateButton(label, function() ns.AH.Search(item) end)
+      local b = root:CreateButton(label, function() ns.AH.Fill(item) end)
       if not ns.AH.IsOpen() then disabled(b, "Open the auction house first.") end
     end
-    search("Search the AH", d.entry.out)
-    if d.whoKind == "tool" and d.entry.tool then search("Search the AH: " .. d.entry.name, d.entry.tool) end
+    search("Put in AH search box", d.entry.out)
+    if d.whoKind == "tool" and d.entry.tool then search("Put in AH search box: " .. d.entry.name, d.entry.tool) end
     root:CreateButton("Link in chat", function() ns.InsertLink(d.entry.out) end)
     if d.whoKind == "learn" then sourceItems(root, d) end
   end

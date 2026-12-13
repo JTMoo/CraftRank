@@ -443,3 +443,44 @@ end
 function MenuEntry(text)
   for _, e in ipairs(MENU and MENU.entries or {}) do if e.text == text then return e end end
 end
+
+-- The auction house window the tests use, shaped like Blizzard's (Blizzard_AuctionHouseFrame.xml:71 SearchBar,
+-- Blizzard_AuctionHouseSearchBar.xml:54 SearchBox and :59 SearchButton). The state Blizzard's search and browse code keeps
+-- is what a write from addon code taints (AuctionHouse.lua): every call of the Blizzard search functions and every write to
+-- that state is appended to AH_WRITES, so a test can prove that CraftRank code made none. SEARCHES gets the text of every
+-- SetText on the search box (what ns.AH.Fill puts there). AHMODE = "buy" shows the search bar (Buy, Item buy and
+-- Commodities buy show it, Blizzard_AuctionHouseFrame.lua 485-520); any other value hides it.
+function AH_TestWindow()
+  SEARCHES = {}
+  AH_WRITES = {}
+  AHMODE = AHMODE or "buy"
+  local function wrote(what) AH_WRITES[#AH_WRITES + 1] = what end
+  -- g_auctionHouseFilters (Blizzard_AuctionHouseSearchBar.lua:204): any new field written by addon code is logged
+  g_auctionHouseFilters = setmetatable({ minLevel = 0, maxLevel = 0, filters = {} }, {
+    __newindex = function(t, k, v) wrote("g_auctionHouseFilters." .. tostring(k)); rawset(t, k, v) end })
+  C_AuctionHouse = C_AuctionHouse or {}
+  C_AuctionHouse.SendBrowseQuery = function() wrote("C_AuctionHouse.SendBrowseQuery") end
+  AuctionHouseFrame = CreateFrame("Frame", "AuctionHouseFrame")
+  local ah = AuctionHouseFrame
+  ah.displayMode = "Buy"
+  ah.SearchBar = CreateFrame("Frame")
+  local box = CreateFrame("EditBox")
+  ah.SearchBar.SearchBox = box
+  ah.SearchBar.SearchButton = CreateFrame("Button")
+  ah.SearchBar.IsShown = function() return AHMODE == "buy" end
+  -- SetText is what Fill calls; the text is recorded, nothing else of Blizzard's is touched
+  box.SetText = function(self, text) self._text = text; SEARCHES[#SEARCHES + 1] = text end
+  box.GetText = function(self) return self._text or "" end
+  ah.SetSearchText = function(self, text)
+    wrote("AuctionHouseFrame:SetSearchText")
+    if AHMODE ~= "buy" then return false end
+    box:SetText(text)
+    return true
+  end
+  ah.SetDisplayMode = function(self, mode) wrote("AuctionHouseFrame:SetDisplayMode"); self.displayMode = mode end
+  ah.SendBrowseQuery = function() wrote("AuctionHouseFrame:SendBrowseQuery") end
+  -- the search bar's StartSearch is what the Search button runs (AuctionHouseSearchButtonMixin:OnClick)
+  ah.SearchBar.StartSearch = function() wrote("AuctionHouseSearchBar:StartSearch"); ah:SendBrowseQuery() end
+  ah.SearchBar.SearchButton:SetScript("OnClick", function() ah.SearchBar:StartSearch() end)
+  return ah
+end

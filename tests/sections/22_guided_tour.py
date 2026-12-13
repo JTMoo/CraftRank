@@ -71,7 +71,7 @@ ASSERT(CraftRankTour.body._text:find("Scan auction house", 1, true) and CraftRan
 goTo("Listed and Min listed")
 ASSERT(CraftRankTour.body._text == NS.MIN_LISTED_HELP and NS.MIN_LISTED_HELP:find("Min listed hides crafts below that number (default 100).", 1, true) and NS.MIN_LISTED_HELP:find("how fast it sells", 1, true), "the Min listed step: " .. CraftRankTour.body._text)
 goTo("Shopping list")
-ASSERT(CraftRankShopFrame:IsShown() and CraftRankTour.body._text:find("Search next", 1, true) and CraftRankTour.body._text:find("Pin route", 1, true), "shopping list step opens the list")
+ASSERT(CraftRankShopFrame:IsShown() and CraftRankTour.body._text:find("Next item", 1, true) and CraftRankTour.body._text:find("Pin route", 1, true), "shopping list step opens the list")
 goTo("Settings")
 ASSERT(CraftRankTour.body._text:find("Include unlearned", 1, true) and CraftRankTour.body._text:find("is off right now", 1, true), "settings step keeps the unlearned tip while it is off")
 ASSERT(CraftRankTour.body._text:find("Only profitable", 1, true), "settings step names where the checkboxes went")
@@ -86,13 +86,16 @@ ASSERT(titleOf() == "Settings", "Back goes to the previous step")
 for _ = 1, 20 do if CraftRankTour.back:IsShown() then CraftRankTour.back:Click("LeftButton") end end
 ASSERT(titleOf() == "Welcome to CraftRank" and not CraftRankTour.back:IsShown(), "all the way back to step 1")
 
--- Escape ends it (and only it)
+-- Escape is not taken while the tour runs (CraftRank registers no game menu handler): the game menu opens, the tour and
+-- the window stay. Skip tour ends it, then Escape closes the window as before
 RunTimers()
-ASSERT(PressEscape() == "handler", "Escape is taken by the tour's game menu handler")
+ASSERT(specials() == "" and PressEscape() == "menu" and NS.Tour.active and CraftRankTour:IsShown() and CraftRankFrame:IsShown(), "Escape while the tour runs: nothing of ours is taken, the game menu opens, the tour goes on")
 RunTimers()
-ASSERT(not NS.Tour.active and not CraftRankTour:IsShown() and CraftRankFrame:IsShown(), "Escape ends the tour and leaves the window")
+CraftRankTour.skip:Click("LeftButton")
+RunTimers()
+ASSERT(not NS.Tour.active and not CraftRankTour:IsShown() and CraftRankFrame:IsShown(), "Skip tour ends the tour and leaves the window")
 ASSERT(specials() == "CraftRankFrame", "then the window is on the Escape list")
-ASSERT(NS.db.tourDone == true, "Escape counts as seen")
+ASSERT(NS.db.tourDone == true, "Skip tour counts as seen")
 -- the next Escape closes the window as before
 ASSERT(PressEscape() == "windows", "the next Escape closes the window as before")
 RunTimers()
