@@ -1349,25 +1349,53 @@ function placeLayout(mode)
   end
 end
 
--- Escape (CloseSpecialWindows) hides every frame in UISpecialFrames at once. To close the shopping list, then the
--- settings, then the main window on the next presses, only one of them is listed at a time.
--- Changed one frame later because the list is being walked while frames hide.
--- While the tour runs nothing of ours is listed (CraftRank registers no Escape handler, see Tour.lua): a Blizzard panel
--- that opens (it calls CloseSpecialWindows) closes neither the tour nor the window, and Escape opens the game menu as
--- usual. The callout itself is never listed, so the tour cannot end when a panel opens.
-local ESCAPE_NAMES = { CraftRankFrame = true, CraftRankShopFrame = true, CraftRankSettingsFrame = true }
+-- Escape. CraftRank puts ONE name on UISpecialFrames, ONCE, and only appends it: "CraftRankEscape", an invisible frame
+-- that is shown while one of our windows is open and the tour is not running. Escape (CloseSpecialWindows) hides it;
+-- its OnHide closes the topmost of our windows (shopping list, then settings, then the main window) and the frame is
+-- shown again while one is still open.
+-- Never remove, reorder or re-insert entries of UISpecialFrames (0.26.3 and older did, on every open and close):
+-- table.remove shifts Blizzard's own entries into slots written by addon code, CloseSpecialWindows then reads them and
+-- hides Blizzard's panels from tainted code, and every Escape that closed a window was blocked.
+-- While the tour runs the frame is hidden: a Blizzard panel that opens (it calls CloseSpecialWindows) closes neither
+-- the tour nor the window, and Escape opens the game menu as usual. The callout itself is never listed.
+local escape, escapeSyncing
+local function escapeTarget()
+  if ns.Tour and ns.Tour.active then return nil end
+  local shop, set = CraftRankShopFrame, CraftRankSettingsFrame
+  if shop and shop:IsShown() then return shop end
+  if set and set:IsShown() then return set end
+  if frame and frame:IsShown() then return frame end
+end
+
+-- The name of the window the next Escape closes, or nil.
+function ns.EscapeTarget()
+  local t = escapeTarget()
+  return t and t:GetName() or nil
+end
+
+local function syncEscapeNow()
+  if not escape then return end
+  escapeSyncing = true
+  if escapeTarget() then escape:Show() else escape:Hide() end
+  escapeSyncing = false
+end
+
+-- Right away (a panel opening in the same frame finds the window) and once more a frame later (after a chain of hides).
 function ns.SyncEscape()
-  ns.After(0, function()
-    for i = #UISpecialFrames, 1, -1 do
-      if ESCAPE_NAMES[UISpecialFrames[i]] then table.remove(UISpecialFrames, i) end
-    end
-    if ns.Tour and ns.Tour.active then return end
-    local shop, set = CraftRankShopFrame, CraftRankSettingsFrame
-    local pick = "CraftRankFrame"
-    if shop and shop:IsShown() then pick = "CraftRankShopFrame"
-    elseif set and set:IsShown() then pick = "CraftRankSettingsFrame" end
-    tinsert(UISpecialFrames, pick)
+  syncEscapeNow()
+  ns.After(0, syncEscapeNow, "escape sync")
+end
+
+local function buildEscape()
+  escape = CreateFrame("Frame", "CraftRankEscape", UIParent)
+  escape:Hide()
+  ns.OnScript(escape, "OnHide", function()
+    if escapeSyncing then return end
+    local t = escapeTarget()
+    if t then t:Hide() end
+    ns.SyncEscape()
   end)
+  tinsert(UISpecialFrames, "CraftRankEscape")
 end
 
 -- Saves where the window was dragged to, and puts it back there.
@@ -1411,7 +1439,7 @@ function build()
   end)
   frame:SetClampedToScreen(true)
   frame:SetFrameStrata("HIGH")
-  tinsert(UISpecialFrames, "CraftRankFrame")
+  buildEscape()
   ns.ApplySavedPosition()
 
   local title = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")

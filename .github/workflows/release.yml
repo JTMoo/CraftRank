@@ -4,14 +4,14 @@
 #   2. version = CraftRank.toc
 #   3. release v<version> exists WITH assets: nothing to do (the version was not bumped)
 #   4. release exists WITHOUT assets (a hand-made one, or an earlier failed run): notes and assets are filled in
-#   5. no release: tag v<version> on the pushed commit and a release "CraftRank <version>" (prerelease below 1.0.0)
+#   5. no release: tag v<version> on the pushed commit and a release "CraftRank <version>" (a full release, never a prerelease)
 #   Notes: the CHANGELOG.md section of that version, the install lines, and the commits since the previous release.
 #   Both zips are verified (tools/build_release.py --verify) before anything is uploaded.
 #
 # Run by hand (Actions, "Release", Run workflow) from main to re-run the same logic. From any other branch,
 # or with "dry run" ticked, it only builds and keeps the zips as a workflow artifact: no tag, no release.
 # CurseForge: a new release (create or fill) also uploads CraftRank-<version>.zip to CurseForge
-# (tools/curseforge_upload.py, secret CF_API_KEY, project ID in CraftRank.toc; beta below 1.0.0).
+# (tools/curseforge_upload.py, secret CF_API_KEY, project ID in CraftRank.toc; release type release).
 # A run that only builds checks the CurseForge token and game version without uploading.
 # Run by hand with "curseforge" ticked to upload a version whose GitHub release already exists
 # (when the CurseForge step of its run failed).
@@ -77,8 +77,7 @@ jobs:
             echo "::error::Cannot read a version like 1.2.3 from CraftRank.toc (got '$version')"
             exit 1
           fi
-          major=${version%%.*}
-          if [ "$major" -lt 1 ]; then prerelease=true; else prerelease=false; fi
+          prerelease=false # every version is a full release (the CurseForge project is hidden while in testing)
           {
             echo "version=$version"
             echo "tag=v$version"
