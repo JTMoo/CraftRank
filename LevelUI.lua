@@ -987,18 +987,7 @@ local function build()
       tt:AddLine(b.title or text, 1, 1, 1)
       if b.reason then tt:AddLine(b.reason, 1, 0.5, 0.25, true) else tt:AddLine(b.tip or "", 0.8, 0.8, 0.8, true) end
     end, "ANCHOR_BOTTOM")
-    -- the look of the shown view: a gold frame and a light fill (the button stays enabled, never greyed)
-    b.sel = {}
-    for k = 1, 4 do
-      local t = b:CreateTexture(nil, "OVERLAY")
-      t:SetColorTexture(1, 0.82, 0, 1)
-      t:Hide()
-      b.sel[k] = t
-    end
-    b.sel[1]:SetPoint("TOPLEFT", b, "TOPLEFT", 0, 0); b.sel[1]:SetPoint("TOPRIGHT", b, "TOPRIGHT", 0, 0); b.sel[1]:SetHeight(2)
-    b.sel[2]:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", 0, 0); b.sel[2]:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", 0, 0); b.sel[2]:SetHeight(2)
-    b.sel[3]:SetPoint("TOPLEFT", b, "TOPLEFT", 0, 0); b.sel[3]:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", 0, 0); b.sel[3]:SetWidth(2)
-    b.sel[4]:SetPoint("TOPRIGHT", b, "TOPRIGHT", 0, 0); b.sel[4]:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", 0, 0); b.sel[4]:SetWidth(2)
+    -- the look of the shown view: a light fill (the button stays enabled, never greyed; no frame, like the other buttons)
     b.selFill = b:CreateTexture(nil, "ARTWORK")
     b.selFill:SetAllPoints()
     b.selFill:SetColorTexture(1, 0.82, 0, 0.28)
@@ -1176,7 +1165,6 @@ local function updateToggles()
   local picks = L.HasPicks(state.pick)
   local function mark(b, selected)
     b.shown = selected or nil
-    for _, t in ipairs(b.sel) do t:SetShown(selected) end
     b.selFill:SetShown(selected)
     if selected then b:LockHighlight() else b:UnlockHighlight() end
   end
