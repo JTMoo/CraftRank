@@ -116,7 +116,18 @@ Fire("AUCTION_HOUSE_SHOW"); AuctionHouseFrame:Show()
 M.RequestScan(); Fire("REPLICATE_ITEM_LIST_UPDATE")
 ASSERT(printed(function() Advance(3) end):find("empty list", 1, true), "an empty list is reported")
 M.RequestScan()
-ASSERT(printed(function() Advance(31) end):find("did not answer", 1, true) and not M.Waiting(), "no answer within the timeout")
+ASSERT(not printed(function() Advance(31) end):find("did not answer", 1, true) and M.Waiting() and M.Notice():find("Still waiting", 1, true), "still waiting after 31 s, the tab says it can take minutes")
+ASSERT(printed(function() Advance(M.TIMEOUT) end):find("did not answer", 1, true) and not M.Waiting() and M.lastWait.outcome == "no answer", "no answer within the timeout")
+-- the list arrives but no REPLICATE_ITEM_LIST_UPDATE reaches us: the polled size changes, settles and is read
+local snapsBefore = #M.Data().snaps
+M.RequestScan()
+Advance(2)
+REPL = { E(3, 5, 500, "A"), E(4, 4, 800, "A") }
+Advance(M.SETTLE_S + 2)
+ASSERT(not M.Waiting() and M.lastWait.outcome == "size", "a list that arrived without the event is read: " .. tostring(M.lastWait and M.lastWait.outcome))
+Advance(20)
+ASSERT(not M.Scanning() and #M.Data().snaps == snapsBefore + 1, "and stored")
+M.Clear(); REPL = {}
 C_AuctionHouse.ReplicateItems = function() error("throttled") end
 ASSERT(printed(function() M.RequestScan() end):find("refused", 1, true) and not M.Waiting(), "a failing ReplicateItems is handled")
 C_AuctionHouse.ReplicateItems = function() REPLCALLS = REPLCALLS + 1 end

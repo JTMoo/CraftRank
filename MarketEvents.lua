@@ -112,12 +112,13 @@ local onMailDebounced = ns.Debounce(1, function() if mailOpen then M.ProcessMail
 local f = CreateFrame("Frame")
 for _, e in ipairs({ "REPLICATE_ITEM_LIST_UPDATE", "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED",
                      "AUCTION_HOUSE_BROWSE_RESULTS_ADDED", "MAIL_SHOW", "MAIL_CLOSED", "MAIL_INBOX_UPDATE",
-                     "AUCTION_HOUSE_SHOW", "PLAYER_REGEN_ENABLED" }) do
-  f:RegisterEvent(e)
+                     "AUCTION_HOUSE_SHOW", "PLAYER_REGEN_ENABLED", "AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED" }) do
+  pcall(f.RegisterEvent, f, e) -- an event this client does not know is skipped
 end
 ns.OnScript(f, "OnEvent", function(_, event)
   if not ns.db then return end
-  if event == "REPLICATE_ITEM_LIST_UPDATE" then lastListEvent = ns.Clock(); onReplicateDebounced()
+  if event == "REPLICATE_ITEM_LIST_UPDATE" then lastListEvent = ns.Clock(); P.noteListEvent(); onReplicateDebounced()
+  elseif event == "AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED" then P.noteDropped()
   elseif event == "AUCTION_HOUSE_SHOW" then onAHShow()
   elseif event == "PLAYER_REGEN_ENABLED" then onCombatEnd()
   elseif event == "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED" or event == "AUCTION_HOUSE_BROWSE_RESULTS_ADDED" then onBrowseDebounced()
