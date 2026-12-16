@@ -9224,7 +9224,7 @@ CheckButton CraftRankAHAutoScan 830.0,404.2,26.0,26.0 []
 FontString - 860.0,410.0,156.3,14.4 [Auto-scan when the AH opens] 
 FontString - 680.0,494.6,560.0,14.4 [No scan yet.] CENTER
 FontString - 680.0,519.0,560.0,14.4 [Auto-scan started.] CENTER
-FontString - 680.0,545.4,560.0,14.4 [No answer from the AH. Try again in a few minutes.] CENTER
+FontString - 680.0,545.4,560.0,14.4 [No answer from the AH after 5 minutes. Try again later.] CENTER
 Button CraftRankAHOpenButton 885.0,707.0,150.0,24.0 [Open CraftRank] 
 Button CraftRankAHTab 763.0,785.0,94.0,32.0 [CraftRank] 
 ## ah_tab_auctionator
@@ -9282,7 +9282,7 @@ CheckButton CraftRankAHAutoScan 830.0,404.2,26.0,26.0 []
 FontString - 860.0,410.0,156.3,14.4 [Auto-scan when the AH opens] 
 FontString - 680.0,494.6,560.0,14.4 [No scan yet.] CENTER
 FontString - 680.0,519.0,560.0,14.4 [Auto-scan started.] CENTER
-FontString - 680.0,545.4,560.0,14.4 [No answer from the AH. Try again in a few minutes.] CENTER
+FontString - 680.0,545.4,560.0,14.4 [No answer from the AH after 5 minutes. Try again later.] CENTER
 Button CraftRankAHOpenButton 885.0,707.0,150.0,24.0 [Open CraftRank] 
 Button CraftRankAHTab 1006.0,785.0,94.0,32.0 [CraftRank] 
 Button AuctionatorTabs_Shopping 763.0,785.0,88.0,32.0 [Shopping] 
@@ -9343,7 +9343,7 @@ CheckButton CraftRankAHAutoScan 830.0,404.2,26.0,26.0 []
 FontString - 860.0,410.0,156.3,14.4 [Auto-scan when the AH opens] 
 FontString - 680.0,494.6,560.0,14.4 [No scan yet.] CENTER
 FontString - 680.0,519.0,560.0,14.4 [Auto-scan started.] CENTER
-FontString - 680.0,545.4,560.0,14.4 [No answer from the AH. Try again in a few minutes.] CENTER
+FontString - 680.0,545.4,560.0,14.4 [No answer from the AH after 5 minutes. Try again later.] CENTER
 Button CraftRankAHOpenButton 885.0,707.0,150.0,24.0 [Open CraftRank] 
 Button CraftRankAHTab 1060.0,785.0,94.0,32.0 [CraftRank] 
 Button LibAHFrame-1.0-Shopping 781.0,785.0,88.0,32.0 [Shopping] 
@@ -9404,7 +9404,7 @@ CheckButton CraftRankAHAutoScan 830.0,404.2,26.0,26.0 []
 FontString - 860.0,410.0,156.3,14.4 [Auto-scan when the AH opens] 
 FontString - 680.0,494.6,560.0,14.4 [No scan yet.] CENTER
 FontString - 680.0,519.0,560.0,14.4 [Auto-scan started.] CENTER
-FontString - 680.0,545.4,560.0,14.4 [No answer from the AH. Try again in a few minutes.] CENTER
+FontString - 680.0,545.4,560.0,14.4 [No answer from the AH after 5 minutes. Try again later.] CENTER
 Button CraftRankAHOpenButton 885.0,707.0,150.0,24.0 [Open CraftRank] 
 Button AuctionatorTabs_Shopping 763.0,785.0,88.0,32.0 [Shopping] 
 Button AuctionatorTabs_Selling 836.0,785.0,82.0,32.0 [Selling] 
@@ -9466,7 +9466,7 @@ CheckButton CraftRankAHAutoScan 830.0,404.2,26.0,26.0 []
 FontString - 860.0,410.0,156.3,14.4 [Auto-scan when the AH opens] 
 FontString - 680.0,494.6,560.0,14.4 [No scan yet.] CENTER
 FontString - 680.0,519.0,560.0,14.4 [Auto-scan started.] CENTER
-FontString - 680.0,545.4,560.0,14.4 [No answer from the AH. Try again in a few minutes.] CENTER
+FontString - 680.0,545.4,560.0,14.4 [No answer from the AH after 5 minutes. Try again later.] CENTER
 Button CraftRankAHOpenButton 885.0,707.0,150.0,24.0 [Open CraftRank] 
 Button CraftRankAHTab 1242.0,823.0,110.0,22.0 [CraftRank] 
 ## ah_tab_auto_off

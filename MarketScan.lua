@@ -14,6 +14,7 @@ local floor, max = math.floor, math.max
 
 local scan     -- running aggregation
 local waiting  -- a button scan asked for the list and the answer has not come
+local startFromWait -- defined with RequestScan
 
 function M.Scanning() return scan ~= nil end
 function M.Waiting() return waiting ~= nil end
@@ -184,6 +185,32 @@ function M.StartAggregation(source)
   return true
 end
 
+-- The size of the replicate list the client holds now (0 when unknown).
+local function replicateCount()
+  local ok, n = pcall(C_AuctionHouse.GetNumReplicateItems)
+  return ok and type(n) == "number" and n or 0
+end
+
+-- What the last button scan saw while it waited, for /crank debug: { outcome, waited, events, dropped, n0, n }.
+M.lastWait = nil
+local function noteWait(w, outcome)
+  M.lastWait = { outcome = outcome, waited = floor(ns.Clock() - w.at), events = w.events, dropped = w.dropped,
+                 n0 = w.n0, n = replicateCount() }
+end
+
+-- The answer to a button scan came (the list event, or the polled size settled): read it.
+startFromWait = function(how)
+  local w = waiting
+  if not w then return end
+  waiting = nil
+  noteWait(w, how)
+  setNotice(nil)
+  if not M.StartAggregation("button") then
+    setNotice("The auction house sent an empty list. Try again in a few minutes.")
+    changed(); ns.Print("The auction house sent an empty list.")
+  end
+end
+
 -- The Scan market button / /crank scanmarket: asks the game for the whole list. User click only.
 function M.RequestScan()
   if not M.Available() then
@@ -202,19 +229,37 @@ function M.RequestScan()
     return false
   end
   setNotice(nil)
-  waiting = { at = ns.Clock() }
+  local n0 = replicateCount()
+  waiting = { at = ns.Clock(), n0 = n0, last = n0, same = 0, events = 0, dropped = 0 }
   local mine = waiting
   changed()
-  local function tick() -- the AH tab shows how long we have waited
-    if waiting == mine then progress(); ns.After(1, tick, "market scan wait") end
+  -- Every second: the AH tab shows how long we have waited, and the list size is polled. A list that changed size and
+  -- then held still for SETTLE_S seconds is read even if no REPLICATE_ITEM_LIST_UPDATE reached us.
+  local function tick()
+    if waiting ~= mine then return end
+    local n = replicateCount()
+    if n > 0 and n ~= mine.n0 then
+      mine.same = (n == mine.last) and mine.same + 1 or 0
+      if mine.same >= M.SETTLE_S then startFromWait("size") return end
+    end
+    mine.last = n
+    mine.ticks = (mine.ticks or 0) + 1
+    if not mine.slow and mine.ticks >= M.SLOW_AFTER then
+      mine.slow = true
+      setNotice("Still waiting for the AH. A big auction house can take a few minutes: keep the window open.")
+      changed()
+    end
+    progress()
+    ns.After(1, tick, "market scan wait")
   end
   ns.After(1, tick, "market scan wait")
   ns.After(M.TIMEOUT, function()
     if waiting == mine then
       waiting = nil
-      setNotice("No answer from the AH. Try again in a few minutes.")
+      noteWait(mine, "no answer")
+      setNotice(("No answer from the AH after %d minutes. Try again later."):format(floor(M.TIMEOUT / 60)))
       changed()
-      ns.Print("The auction house did not answer. The game may allow a full scan only once in a while, try again later.")
+      ns.Print(("The auction house did not answer within %d minutes. The game may allow a full scan only once in a while, try again later. /crank debug shows what was seen."):format(floor(M.TIMEOUT / 60)))
     end
   end, "market scan timeout")
   return true
@@ -223,14 +268,7 @@ end
 -- REPLICATE_ITEM_LIST_UPDATE arrives in bursts while the list loads: act once it settles.
 local function onReplicate()
   if scan then return end
-  if waiting then
-    waiting = nil
-    if not M.StartAggregation("button") then
-      setNotice("The auction house sent an empty list. Try again in a few minutes.")
-      changed(); ns.Print("The auction house sent an empty list.")
-    end
-    return
-  end
+  if waiting then startFromWait("event") return end
   if not ns.AH.IsOpen() then return end
   local m = M.Data()
   if m.last and ns.Now() - m.last < M.PASSIVE_GAP then return end
@@ -255,9 +293,13 @@ local function onBrowse()
 end
 
 P.onReplicate, P.onBrowse = onReplicate, onBrowse
+-- Counted while a button scan waits (MarketEvents.lua): list events, and throttled messages the game dropped.
+function P.noteListEvent() if waiting then waiting.events = waiting.events + 1 end end
+function P.noteDropped() if waiting then waiting.dropped = waiting.dropped + 1 end end
 
 -- A closed auction house stops a running read and forgets a waiting scan (ns.MarketAHChanged, MarketEvents.lua).
 function P.abandon()
+  if waiting then noteWait(waiting, "auction house closed") end
   waiting = nil
   if scan then finish(false, "the auction house closed.") end
 end

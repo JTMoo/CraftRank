@@ -4,6 +4,7 @@ Newest first. One short, plain bullet per change, written for players. The secti
 
 ## Unreleased
 
+- The auction house scan waits longer for a big auction house instead of giving up after 30 seconds.
 - The Suggested route and My route buttons no longer have a gold frame.
 
 ## 0.26.4 (2026-12-13)
