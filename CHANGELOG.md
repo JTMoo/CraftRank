@@ -2,6 +2,11 @@
 
 Newest first. One short, plain bullet per change, written for players. The section of the version in `CraftRank.toc` becomes the release notes.
 
+## 0.26.5 (2026-12-16)
+
+- The auction house scan waits longer for a big auction house instead of giving up after 30 seconds.
+- The Suggested route and My route buttons no longer have a gold frame.
+
 ## 0.26.4 (2026-12-13)
 
 - Fixed the "blocked from an action only available to the Blizzard UI" error when closing any window with Escape.

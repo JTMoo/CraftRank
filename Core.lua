@@ -352,6 +352,11 @@ local function debug()
     ns.Print(("Market: %d scans, last %s, %d of %d tracked items listed in it, prices for %d items, sales records for %d items; mail subjects %s"):format(
       st.snapshots, st.last and ns.FormatAge(ns.Now() - st.last) or "never", st.items, st.tracked, st.priced, st.sales,
       ns.Market.MailFormats() and "known" or "|cffff4040missing|r"))
+    local w = ns.Market.lastWait
+    if w then
+      ns.Print(("Last scan request: %s after %d s, %d list events, %d dropped messages, list size %d before, %d now"):format(
+        tostring(w.outcome), w.waited or 0, w.events or 0, w.dropped or 0, w.n0 or 0, w.n or 0))
+    end
   end
   ns.Print(("Bundled vendor data: %s, TylesserData: %s"):format(ns.vendorDB and ns.vendorDB.built or "missing",
     ns.VendorDB.HasLive() and "|cff40ff40loaded|r" or "not installed"))
