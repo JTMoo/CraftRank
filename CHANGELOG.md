@@ -2,6 +2,10 @@
 
 Newest first. One short, plain bullet per change, written for players. The section of the version in `CraftRank.toc` becomes the release notes.
 
+## Unreleased
+
+- Min listed now starts at 500 for new installs.
+
 ## 0.26.5 (2026-12-16)
 
 - The auction house scan waits longer for a big auction house instead of giving up after 30 seconds.
