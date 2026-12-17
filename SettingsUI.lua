@@ -21,46 +21,28 @@ local function budgetText(v)
   return b > 0 and ns.MoneyInput(b) or "auto"
 end
 
--- Sections in the order shown. check: { key, label, tip, level = true when a Leveling setting }; box: { key, label, tip, ... }.
+-- Sections in the order shown. check: the setting's key (level = true for a Leveling setting); box: the key and how to
+-- read and write it. Labels and tooltips come from ns.SETTING_TEXT (Options.lua), shared with the options page.
 local SECTIONS = {
-  { title = "Crafts and vendor flips", items = {
-    { check = "onlyProfitable", label = "Only profitable",
-      tip = "Hide everything that does not earn anything." },
-    { check = "hideRare", label = function(s) return ("Hide rarely seen (under %d)"):format(s.minSeen or 5) end,
-      tip = "Hide items the price source saw only a few times: their price may be a fluke. Click the hidden count in the status line to show them for now." },
-  } },
+  { title = "Crafts and vendor flips", items = { { check = "onlyProfitable" }, { check = "hideRare" } } },
   { title = "Crafts", items = {
-    { check = "useSubCrafts", label = "Use sub-crafts",
-      tip = "Count a material you can craft yourself at its crafting cost when that is cheaper than buying it." },
-    { check = "includeUnlearned", label = "Include unlearned",
-      tip = "Also rank recipes you could still learn in your professions (the recipe price is shown, not subtracted). Unlearned: all professions adds the other professions." },
-    { check = "unlearnedAll", label = "Unlearned: all professions",
-      tip = "Off (the default for new installs): the unlearned recipes of the professions your characters have. On: also those of every other profession, to see what would be worth learning. Needs Include unlearned." },
-    { check = "useAlts", label = "Use alts' recipes",
-      tip = "Include the recipes of your other characters on this realm." },
-    { check = "matsInBags", label = "Mats in bags",
-      tip = "Only crafts you can make right now from your bags and bank." },
+    { check = "useSubCrafts" }, { check = "includeUnlearned" }, { check = "unlearnedAll" }, { check = "useAlts" }, { check = "matsInBags" },
   } },
   { title = "Vendor flips", items = {
-    { check = "flipContinent", label = "My continent only",
-      tip = "Hide flips whose vendors are on another continent." },
-    { box = "flipMinProfit", label = "Min profit", width = 76, letters = 14, parse = function(t) return ns.ParseMoney(t) end, format = function(v) return ns.MoneyInput(v) end,
-      tip = "Hide flips that earn less than this per item. Type money like 1g 50s, 30c or 2g; a plain number counts as silver (50 = 50 silver). 0 turns it off." },
+    { check = "flipContinent" },
+    { box = "flipMinProfit", width = 76, letters = 14, parse = function(t) return ns.ParseMoney(t) end, format = function(v) return ns.MoneyInput(v) end },
   } },
   { title = "Leveling", items = {
-    { check = "levelLearnedOnly", label = "Learned recipes only", level = true,
-      tip = "Off: recipes you could still learn are in the table and the plan, with their price. On: only what the character knows." },
-    { check = "levelCheapest", label = "Cheapest gold-wise", level = true,
-      tip = "Off: the route spends the least on materials; the table lists the fewest crafts per skill point first. On: counts what the crafts sell for too (net gold per skill point), even from a craft that rarely raises the skill." },
-    { box = "levelBudget", label = "Budget per craft", width = 70, letters = 14, parse = budgetParse, format = budgetText, level = true,
-      tip = "The most the materials of one craft may cost, like 5g or 50s. Dearer crafts rank last. auto: over 4x the cheapest craft per skill point, and over 1g. Press Enter to apply." },
+    { check = "levelLearnedOnly", level = true },
+    { check = "levelCheapest", level = true },
+    { box = "levelBudget", width = 70, letters = 14, parse = budgetParse, format = budgetText, level = true },
   } },
 }
 
-local function tooltip(widget, title, text)
+local function tooltip(widget, key)
   ns.OnHover(widget, function(tt)
-    tt:AddLine(title, 1, 1, 1)
-    tt:AddLine(text, 0.8, 0.8, 0.8, true)
+    tt:AddLine(ns.SettingLabel(key, true), 1, 1, 1)
+    tt:AddLine(ns.SettingTip(key) or "", 0.8, 0.8, 0.8, true)
   end, "ANCHOR_LEFT")
 end
 
@@ -99,7 +81,7 @@ local function build()
         cb:SetPoint("TOPLEFT", 14, y)
         local fs = cb:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         fs:SetPoint("LEFT", cb, "RIGHT", 2, 0)
-        fs:SetText(type(it.label) == "function" and it.label(ns.db.settings) or it.label)
+        fs:SetText(ns.SettingLabel(it.check, true))
         cb.label, cb.key, cb.item = fs, it.check, it
         ns.OnClick(cb, function(self)
           ns.db.settings[it.check] = self:GetChecked() and true or false
@@ -107,12 +89,12 @@ local function build()
           ns.SettingsChanged()
           return self:GetChecked() and "select" or "off"
         end)
-        tooltip(cb, type(it.label) == "function" and "Hide rarely seen" or it.label, it.tip)
+        tooltip(cb, it.check)
         checks[it.check] = cb
       else
         local fs = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         fs:SetPoint("TOPLEFT", 20, y - 5)
-        fs:SetText(it.label)
+        fs:SetText(ns.SettingLabel(it.box, true))
         local box = CreateFrame("EditBox", nil, panel, "InputBoxTemplate")
         box:SetSize(it.width, 20)
         box:SetPoint("LEFT", fs, "RIGHT", 10, 0)
@@ -133,7 +115,7 @@ local function build()
         ns.OnScript(box, "OnEnterPressed", commit)
         ns.OnScript(box, "OnEditFocusLost", commit)
         ns.OnScript(box, "OnEscapePressed", function(self) self:SetText(it.format(ns.db.settings[it.box])); self:ClearFocus() end)
-        tooltip(box, it.label, it.tip)
+        tooltip(box, it.box)
         box.key, box.item = it.box, it
         boxes[it.box] = box
       end
@@ -163,7 +145,7 @@ function ns.RefreshSettings()
   local s = ns.db.settings
   for key, cb in pairs(checks) do
     cb:SetChecked(s[key] and true or false)
-    if type(cb.item.label) == "function" then cb.label:SetText(cb.item.label(s)) end
+    cb.label:SetText(ns.SettingLabel(key, true)) -- some labels follow other settings (Hide rarely seen (under N))
   end
   for key, box in pairs(boxes) do
     if not box:HasFocus() then box:SetText(box.item.format(s[key])) end
