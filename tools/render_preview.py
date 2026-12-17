@@ -2244,7 +2244,9 @@ def s_level_faction_tip(L, ctx):
 
 @state("leveling_quest_recipe", "Leveling tab: a recipe taught by a quest shows 'quest: <title>', the menu pins the quest giver")
 def s_level_quest(L, ctx):
-    L.execute(LEVEL_LUA + LIST_LUA + """PROFS[1].rank = 246; PROFS[1].max = 300; NS.RefreshProfessions(); NS.db.settings.levelTarget = 270; NS.Leveling.Forget()
+    # skill 290: since the exact skill colours (0.26.0) the only quest-taught Tailoring craft that still gives skill-ups
+    # is 19435, gray at 315 (the others turn gray at their learn skill)
+    L.execute(LEVEL_LUA + LIST_LUA + """PROFS[1].rank = 290; PROFS[1].max = 300; NS.RefreshProfessions(); NS.db.settings.levelTarget = 300; NS.Leveling.Forget()
       SlashCmdList.CRAFTRANK("level"); RunTimers()
       for _ = 1, 12 do
         local rows = FindAll(function(f) return f.cells ~= nil and f.data ~= nil and f.data.kind == "level" and f:IsShown() end, CraftRankLevelPanel)

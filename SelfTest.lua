@@ -212,7 +212,7 @@ local function checkMarket(out)
   if M.Available() then
     out("PASS", "market scan: C_AuctionHouse.ReplicateItems / GetNumReplicateItems / GetReplicateItemInfo exist (a full scan may be limited by the game to once in a while)")
   else
-    out("SKIP", "market scan: the replicate functions are missing, Scan market does nothing")
+    out("SKIP", "market scan: the replicate functions are missing, Scan auction house does nothing")
   end
   local st = M.Stats()
   if st.last then

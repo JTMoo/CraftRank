@@ -54,6 +54,8 @@ Cooldowns.lua
 CooldownUI.lua
 Tooltip.lua
 Options.lua
+UIRowTips.lua
+UIStatus.lua
 UI.lua
 SettingsUI.lua
 Tour.lua

@@ -496,7 +496,8 @@ end
 
 -- One per window: { w, c, recipeID, sug (the suggested route uses it), mine (your route uses it), pick (one of your legs), tags = { cheap, fast, profit },
 -- relevant }. Order: the recipes of the route shown, then the other route's, then the tagged ones, then the rest by cost per skill point at
--- their start; pricey ones after those, excluded ones last. `relevant` = the first group plus the best RELEVANT of the rest.
+-- their start; pricey ones after those, excluded ones last. `relevant` = the first group, the excluded ones (so they can be used
+-- again) plus the best RELEVANT of the rest.
 local RELEVANT = 14
 function L.Lanes(st)
   local lanes, by = {}, {}
@@ -549,9 +550,11 @@ function L.Lanes(st)
   for _, ln in ipairs(lanes) do
     if rank[ln] or ln.pick then
       ln.relevant = true
+    elseif ln.w.excl then
+      ln.relevant = true -- never used: kept in view (greyed, last) so "Use again" is one right-click away
     else
       rest = rest + 1
-      ln.relevant = rest <= RELEVANT and not ln.w.excl or nil
+      ln.relevant = rest <= RELEVANT or nil
     end
   end
   return lanes

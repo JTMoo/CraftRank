@@ -91,16 +91,22 @@ function ns.AHTabUpdate()
   widgets.barFill:SetShown(busy and fraction > 0)
   widgets.scan:SetText(busy and M.ButtonText() or "Scan auction house")
   if busy or not M.Available() then widgets.scan:Disable() else widgets.scan:Enable() end
-  widgets.last:SetText(lastScanText())
-  if widgets.auto then
-    local on = ns.db and ns.db.settings.autoScan and true or false
-    widgets.auto:SetChecked(on)
-    widgets.autoText:SetText(M.AutoStatus() or "")
-  end
+  local on = ns.db and ns.db.settings.autoScan and true or false
+  if widgets.auto then widgets.auto:SetChecked(on) end
   widgets.open:SetText((CraftRankFrame and CraftRankFrame:IsShown()) and "Close CraftRank" or "Open CraftRank")
+  -- One line under the bar: the newest thing worth saying. A notice (refused, no answer, empty list) wins; else the last
+  -- scan, followed by what the automatic scan did when it is on (the checkbox already says when it is off).
   local notice = M.Notice()
-  widgets.notice:SetText(notice or "")
-  widgets.notice:SetShown(notice ~= nil)
+  if notice then
+    widgets.last:SetText(notice)
+    widgets.last:SetTextColor(1, 0.6, 0.2)
+  else
+    local text = lastScanText()
+    local auto = on and M.AutoStatus() or nil
+    if auto then text = text .. " " .. auto end
+    widgets.last:SetText(text)
+    widgets.last:SetTextColor(1, 0.82, 0)
+  end
 end
 
 local function selectTab(on)
@@ -200,19 +206,6 @@ local function buildPage(parent)
   last:SetWidth(560)
   last:SetJustifyH("CENTER")
   widgets.last = last
-
-  local autoText = page:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-  autoText:SetPoint("TOP", last, "BOTTOM", 0, -10)
-  autoText:SetWidth(560)
-  autoText:SetJustifyH("CENTER")
-  widgets.autoText = autoText
-
-  local notice = page:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-  notice:SetPoint("TOP", autoText, "BOTTOM", 0, -12)
-  notice:SetWidth(560)
-  notice:SetJustifyH("CENTER")
-  notice:SetTextColor(1, 0.6, 0.2)
-  widgets.notice = notice
 
 
   local open = CreateFrame("Button", "CraftRankAHOpenButton", page, "UIPanelButtonTemplate")

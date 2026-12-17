@@ -83,7 +83,7 @@ s.mode = "flips"; BAGS = {}
 Fire("BAG_UPDATE_DELAYED"); RunTimers()
 s.mode = "crafts"
 -- the options page has the same switch
-ASSERT(FindByText(CraftRankOptionsFrame, "Only crafts I can make") ~= nil, "options page has the Mats in bags switch")
+ASSERT(FindByText(CraftRankOptionsFrame, "Crafts: Mats in bags") ~= nil, "options page has the Mats in bags switch")
 s.matsInBags = false; BAGS = {}
 NS.RefreshUI()
 ASSERT(#NS.Rank() == total, "unticked: everything is back")

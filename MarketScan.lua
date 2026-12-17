@@ -1,6 +1,6 @@
 local _, ns = ...
 
--- Market volume, reading the auction house: the replicate list (the Scan market button, and the passive scan another
+-- Market volume, reading the auction house: the replicate list (the Scan auction house button, and the passive scan another
 -- addon starts), the per-item totals of each auction, and the browse results of searched items. Loaded after
 -- MarketIngest.lua, which provides the snapshot builder.
 
@@ -42,14 +42,14 @@ function M.Available()
     and C_AuctionHouse.GetReplicateItemInfo ~= nil
 end
 
--- Text for the Scan market button.
+-- Text for the Scan auction house button.
 function M.ButtonText()
   if scan then
     if scan.ingest then return "Storing prices..." end
     return ("Scanning %d%%"):format(floor(100 * (scan.pass > 1 and scan.n or scan.i) / max(1, scan.n)))
   end
   if waiting then return "Waiting for the AH..." end
-  return "Scan market"
+  return "Scan auction house"
 end
 
 -- A running scan moved on a frame: only the buttons and the AH tab need to know (the data did not change).
@@ -211,7 +211,7 @@ startFromWait = function(how)
   end
 end
 
--- The Scan market button / /crank scanmarket: asks the game for the whole list. User click only.
+-- The Scan auction house button / /crank scanmarket: asks the game for the whole list. User click only.
 function M.RequestScan()
   if not M.Available() then
     setNotice("This client has no full auction scan (C_AuctionHouse.ReplicateItems).")

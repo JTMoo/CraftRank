@@ -752,6 +752,7 @@ fixture 60, first craft excluded.stages[2].from = 75
 fixture 60, first craft excluded.stages[2].tags = {}
 fixture 60, first craft excluded.stages[2].to = 85
 fixture 60, first craft excluded.lanes[1].recipeID = 9006
+fixture 60, first craft excluded.lanes[1].relevant = true
 fixture 60, first craft excluded.lanes[1].tags = {}
 fixture 60, first craft excluded.lanes[1].w.excl = true
 fixture 60, first craft excluded.lanes[1].w.hi = 85

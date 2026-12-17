@@ -114,8 +114,8 @@ local function checkFor(key) for _, c in ipairs(FindAll(function(f) return f.key
 NS.ShowSettings() -- the flip filters are in the settings panel; the page itself keeps the search only
 local setBoxes = CraftRankSettingsFrame.boxes
 ASSERT(checkFor("flipFaction") == nil and checkFor("flipContinent"):IsShown() and checkFor("onlyProfitable"):IsShown() and checkFor("hideRare"):IsShown(), "flip filters and the shared ones are in the settings panel")
-ASSERT(not frame.minListedBox:IsShown() and not frame.profDropdown:IsShown() and frame.searchBox:IsShown(), "the Vendor flips page keeps the search only")
-ASSERT(setBoxes.flipMinProfit:IsShown() and setBoxes.flipMinListed:IsShown(), "Min profit and Min listed boxes are in the settings panel")
+ASSERT(frame.minListedBox:IsShown() and not frame.minListedHint:IsShown() and not frame.profDropdown:IsShown() and frame.searchBox:IsShown(), "the Vendor flips page keeps the search and its own Min listed")
+ASSERT(setBoxes.flipMinProfit:IsShown() and setBoxes.flipMinListed == nil, "Min profit is in the settings panel, Min listed on the page")
 checkFor("flipContinent"):SetChecked(true); checkFor("flipContinent"):Click()
 ASSERT(s.flipContinent == true and rowOf(5) == nil, "ticking My continent only is stored and applied")
 s.flipContinent = false; NS.RefreshUI()
@@ -139,9 +139,11 @@ ASSERT(s.flipMinProfit == 0 and mp:GetText() == "0", "empty means 0 (off)")
 mp._focus = true; mp:SetText("typi"); NS.Refilter()
 ASSERT(mp:GetText() == "typi", "a refresh never overwrites what is being typed")
 mp._focus = false; mp:SetText("0"); mp._scripts.OnEnterPressed(mp)
-local fl = setBoxes.flipMinListed
+local fl = frame.minListedBox
+local craftsMin = s.minListed
+ASSERT(fl:GetText() == tostring(s.flipMinListed), "on Vendor flips the page box shows the flips value")
 fl:SetText("100"); fl._scripts.OnEnterPressed(fl)
-ASSERT(s.flipMinListed == 100 and s.minListed == 100 and rowOf(3) == nil and rowOf(5) ~= nil, "flips Min listed is its own setting")
+ASSERT(s.flipMinListed == 100 and s.minListed == craftsMin and rowOf(3) == nil and rowOf(5) ~= nil, "flips Min listed is its own setting")
 fl:SetText("0"); fl._scripts.OnEnterPressed(fl)
 local function status() return NS.StatusText() end
 s.flipMinProfit = 200; NS.RefreshUI()
