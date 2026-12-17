@@ -81,9 +81,9 @@ ASSERT(NS.db.tourDone, "and counts as seen")
 -- a scan arrives: the list comes by itself, in the same window, without any button
 local rowsBefore = #shown()
 NS.Market.Ingest({
-  [1] = { n = 150, q = 150, ns = 3, low = 50, sellers = { A = 1 } }, [2] = { n = 150, q = 150, ns = 3, low = 40, sellers = { A = 1 } },
-  [3] = { n = 150, q = 150, ns = 3, low = 300, sellers = { A = 1 } }, [4] = { n = 150, q = 150, ns = 3, low = 250, sellers = { A = 1 } },
-  [5] = { n = 150, q = 150, ns = 3, low = 900, sellers = { A = 1 } },
+  [1] = { n = 600, q = 600, ns = 3, low = 50, sellers = { A = 1 } }, [2] = { n = 600, q = 600, ns = 3, low = 40, sellers = { A = 1 } },
+  [3] = { n = 600, q = 600, ns = 3, low = 300, sellers = { A = 1 } }, [4] = { n = 600, q = 600, ns = 3, low = 250, sellers = { A = 1 } },
+  [5] = { n = 600, q = 600, ns = 3, low = 900, sellers = { A = 1 } },
 }, { [1] = true, [2] = true, [3] = true, [4] = true, [5] = true }, 1000000)
 NS.Prices.ClearCache(); NS.RefreshUI()
 ASSERT(NS.Prices.SourceName() == "CraftRank scan", "prices come from the scan")

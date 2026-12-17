@@ -1305,7 +1305,7 @@ def s_first_crafts_scanned(L, ctx):
     L.execute(FIRST_PROFESSION_OPEN + """SlashCmdList.CRAFTRANK('')
       local items = {}
       for id, low in pairs({ [1] = 50, [2] = 40, [3] = 300, [4] = 250, [5] = 900 }) do
-        items[id] = { n = 150, q = 150, ns = 3, low = low, sellers = { A = 1 } }
+        items[id] = { n = 600, q = 600, ns = 3, low = low, sellers = { A = 1 } }
       end
       NS.Market.Ingest(items, { [1] = true, [2] = true, [3] = true, [4] = true, [5] = true }, 1000000)
       NS.Prices.ClearCache(); NS.RefreshUI(); RunTimers()""")

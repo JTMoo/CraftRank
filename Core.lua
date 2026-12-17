@@ -21,7 +21,7 @@ local defaults = {
     includeUnlearned = true, -- also list recipes nobody has learned (the bundled ones; see Bundled.lua)
     unlearnedAll = false, -- with includeUnlearned: recipes of every profession, not only those of your characters (new installs: off)
     sortKey = "profit", -- column to sort by: item, prof, cost, sell, seen, listed, profit, margin
-    minListed = 100, -- Crafts mode: hide crafts with fewer than this many listed on the AH (0 = off; no data = shown)
+    minListed = 500, -- Crafts mode: hide crafts with fewer than this many listed on the AH (0 = off; no data = shown)
     sortDesc = true,
     profFilter = "",    -- profession shown in Crafts mode, "" = all
     mode = "crafts",   -- the selected tab: "crafts" | "flips" | "level" | "cooldowns"
@@ -72,7 +72,7 @@ local function applyDefaults(dst, src)
 end
 
 -- What Listed means and why Min listed exists (the Min listed hint, its tooltip and the tour say the same).
-ns.MIN_LISTED_HELP = "Listed = how many are on the AH now. Few listed usually means few buyers: such items may not sell. Min listed hides crafts below that number (default 100). A row tooltip also says how fast it sells."
+ns.MIN_LISTED_HELP = "Listed = how many are on the AH now. Few listed usually means few buyers: such items may not sell. Min listed hides crafts below that number (default 500). A row tooltip also says how fast it sells."
 
 function ns.Print(...)
   print("|cff33ff99CraftRank|r:", ...)

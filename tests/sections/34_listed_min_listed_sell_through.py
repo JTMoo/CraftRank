@@ -6,7 +6,7 @@ Fire("ADDON_LOADED", "CraftRank")
 CRAFTRANK_RAISE = true
 local s = NS.db.settings
 s.mode = "crafts"; s.hideRare = false; s.onlyProfitable = false; s.includeUnlearned = false; s.profFilter = ""
-ASSERT(s.minListed == 100 and s.sortKey == "profit", "defaults: Min listed 100, sort by profit")
+ASSERT(s.minListed == 500 and s.sortKey == "profit", "defaults: Min listed 500, sort by profit")
 ASSERT(s.hideLowVolume == nil and s.minPerDay == nil, "the volume settings are gone")
 Fire("TRADE_SKILL_SHOW"); RunTimers()
 local M = NS.Market
@@ -241,7 +241,7 @@ CraftRankDB = { settings = { sortKey = "gold", sortDesc = true, hideLowVolume = 
 Fire("ADDON_LOADED", "CraftRank")
 ASSERT(NS.db.settings.sortKey == "profit", "Gold/day sort moves to profit")
 ASSERT(NS.db.settings.hideLowVolume == nil and NS.db.settings.minPerDay == nil and NS.db.marketSortDone == nil, "the volume settings are removed")
-ASSERT(NS.db.settings.minListed == 100, "Min listed default added")
+ASSERT(NS.db.settings.minListed == 500, "Min listed default added")
 NS.db.settings.sortKey = "profit"
 NS.db.market = nil
 Fire("ADDON_LOADED", "CraftRank")

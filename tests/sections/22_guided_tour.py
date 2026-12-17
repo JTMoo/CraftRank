@@ -69,7 +69,7 @@ end
 goTo("Prices")
 ASSERT(CraftRankTour.body._text:find("Scan auction house", 1, true) and CraftRankTour.body._text:find("Right now: prices from", 1, true), "prices step: scan instruction and live state")
 goTo("Listed and Min listed")
-ASSERT(CraftRankTour.body._text == NS.MIN_LISTED_HELP and NS.MIN_LISTED_HELP:find("Min listed hides crafts below that number (default 100).", 1, true) and NS.MIN_LISTED_HELP:find("how fast it sells", 1, true), "the Min listed step: " .. CraftRankTour.body._text)
+ASSERT(CraftRankTour.body._text == NS.MIN_LISTED_HELP and NS.MIN_LISTED_HELP:find("Min listed hides crafts below that number (default 500).", 1, true) and NS.MIN_LISTED_HELP:find("how fast it sells", 1, true), "the Min listed step: " .. CraftRankTour.body._text)
 goTo("Shopping list")
 ASSERT(CraftRankShopFrame:IsShown() and CraftRankTour.body._text:find("Next item", 1, true) and CraftRankTour.body._text:find("Pin route", 1, true), "shopping list step opens the list")
 goTo("Settings")
