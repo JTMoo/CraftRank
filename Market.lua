@@ -4,7 +4,7 @@ local _, ns = ...
 --
 -- Where the data comes from (all of it only while the auction house or mailbox is open; the only thing that starts
 -- by itself is the scan a second after the auction house opens, if setting autoScan is on (off by default), see below):
---   * Scan market (button, /crank scanmarket): C_AuctionHouse.ReplicateItems, then the whole list is read
+--   * Scan auction house (button, /crank scanmarket): C_AuctionHouse.ReplicateItems, then the whole list is read
 --     with GetNumReplicateItems / GetReplicateItemInfo when REPLICATE_ITEM_LIST_UPDATE arrives. A scan
 --     another addon (Auctioneer) starts is picked up the same way.
 --   * AUCTION_HOUSE_BROWSE_RESULTS_UPDATED/ADDED: the totalQuantity of searched items (fallback "listed").

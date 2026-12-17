@@ -17019,6 +17019,7 @@ tailoring 1 to 300, first craft excluded.lanes[101].w.nPricey = 10
 tailoring 1 to 300, first craft excluded.lanes[101].w.pricey = true
 tailoring 1 to 300, first craft excluded.lanes[101].w.recipeID = 23662
 tailoring 1 to 300, first craft excluded.lanes[102].recipeID = 3915
+tailoring 1 to 300, first craft excluded.lanes[102].relevant = true
 tailoring 1 to 300, first craft excluded.lanes[102].tags = {}
 tailoring 1 to 300, first craft excluded.lanes[102].w.excl = true
 tailoring 1 to 300, first craft excluded.lanes[102].w.hi = 54

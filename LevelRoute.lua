@@ -424,6 +424,11 @@ function R.Build(panel)
   legend(FILL.green[1], FILL.green[2], FILL.green[3], "sometimes")
   legend(GOLD_RGB[1], GOLD_RGB[2], GOLD_RGB[3], "suggested", true)
   legend(BLUE_RGB[1], BLUE_RGB[2], BLUE_RGB[3], "your pick", true)
+  -- how to make your own route: the one thing the map does not show by itself
+  route.hint = route:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+  route.hint:SetPoint("TOPLEFT", route, "TOPLEFT", LABEL_X + 110, -393)
+  route.hint:SetJustifyH("LEFT")
+  route.hint:SetText("Click a bar to use that craft from there. Right-click for more.")
   -- the route on the right
   local line = tex(route, "ARTWORK", 0.5, 0.45, 0.25, 0.6)
   pin(line, route, RX - 12, LANE_Y + 14, 1, 380)
@@ -443,7 +448,7 @@ function R.Build(panel)
   route.sum:SetJustifyH("LEFT")
   route.sum:SetJustifyV("TOP")
   route.cmp = route:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-  route.cmp:SetPoint("TOPLEFT", route, "TOPLEFT", RX, sumY - 40)
+  route.cmp:SetPoint("TOPLEFT", route.sum, "TOPLEFT", 0, -40)
   route.cmp:SetWidth(RW)
   route.cmp:SetHeight(26)
   route.cmp:SetJustifyH("LEFT")
@@ -730,6 +735,10 @@ local function drawSteps()
     end
   end
   route.more:SetText(#steps > STEP_ROWS and ("%d-%d of %d"):format(stepOff + 1, math.min(#steps, stepOff + STEP_ROWS), #steps) or "")
+  -- the totals sit right under the last step shown, not at the bottom of an empty list
+  local rows = math.max(1, math.min(STEP_ROWS, #steps - stepOff))
+  route.sum:ClearAllPoints()
+  route.sum:SetPoint("TOPLEFT", route, "TOPLEFT", RX, STEP_Y - rows * STEP_H - 4)
 end
 
 function R.Scroll(dir)

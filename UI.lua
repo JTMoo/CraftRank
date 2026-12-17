@@ -77,6 +77,7 @@ end
 local frame, rowFrames, data, offset = nil, {}, {}, 0
 local levelOn = false -- a panel tab (Leveling or Cooldowns) is showing (see ns.SetLevelMode)
 local headers, headerButtons, craftOnly, flipOnly, tabs = {}, {}, {}, {}, {}
+local listTabs = {} -- shown on Crafts and Vendor flips, hidden on the panel tabs (the Min listed box)
 local STALE = 2 * 86400 -- prices older than this show in orange
 local scroll, profDropdown, profNamesKey
 local search = "" -- lowercase text of the search box
@@ -825,7 +826,7 @@ local function emptyReason(flips, raw, skipped, hidden, missing, quiet, cut)
   elseif cut and cut.profit > 0 then
     why = ("%d hidden by Min profit (%s). Set it to 0 (Settings) to show them."):format(cut.profit, ns.MoneyInput(ns.db.settings.flipMinProfit))
   elseif cut and cut.listed > 0 then
-    why = ("%d hidden by Min listed (%d). Set it to 0 (Settings) to show them."):format(cut.listed, ns.db.settings.flipMinListed or 0)
+    why = ("%d hidden by Min listed (%d). Set it to 0 to show them."):format(cut.listed, ns.db.settings.flipMinListed or 0)
   elseif (quiet or 0) > 0 then why = ("%d hidden by Min listed (%d). Set it to 0 to show them."):format(quiet, ns.db.settings.minListed or 0)
   elseif ns.IgnoredCount() > 0 and raw == 0 and not ns.tempShow.ignored then
     why = ("%d hidden with Hide this item. /crank unhide shows them again."):format(ns.IgnoredCount())
@@ -943,7 +944,7 @@ local function syncHint()
   hint:SetShown(text ~= nil)
 end
 
--- The Scan market button follows the auction house window and the scan state.
+-- The Scan auction house button follows the auction house window and the scan state.
 function ns.MarketChanged()
   syncHint()
   local b = frame and frame.scanBtn
@@ -1099,8 +1100,9 @@ local function statusParts(flips, skipped, hidden, missing, quiet, cut, ignored)
     "Click: where the prices come from", actPrices)
 
   if skipped > 0 and not early then
-    add(("%d skipped (no price)"):format(skipped), "Skipped",
-      flips and "Vendor items the AH has no price for." or "Recipes that could not be priced: a material or the result has no price.",
+    add(("%d without a price"):format(skipped), "Without a price",
+      (flips and "Vendor items the AH has no price for." or "Recipes that could not be priced: a material or the result has no price.")
+        .. " A scan of the AH prices what is listed now; the rest is not on sale.",
       "Click: the first 10 and why", actSkipped(flips))
   end
   -- what a filter hid: click shows it for now, click again hides it
@@ -1181,7 +1183,9 @@ function refilter()
   if held then data, ignored = {}, 0 end
 
   -- the box follows the setting, but never overwrites what is being typed
-  if frame.minListedBox and not frame.minListedBox:HasFocus() then frame.minListedBox:SetText(tostring(s.minListed or 0)) end
+  if frame.minListedBox and not frame.minListedBox:HasFocus() then
+    frame.minListedBox:SetText(tostring((flips and s.flipMinListed or s.minListed) or 0))
+  end
   syncHint()
   if ns.RefreshSettings then ns.RefreshSettings() end -- the settings panel (SettingsUI.lua) follows the settings too
   offset = math.max(0, math.min(offset, #data - ROWS))
@@ -1192,6 +1196,7 @@ function refilter()
   updateHeaders(flips)
   for _, w in ipairs(craftOnly) do w:SetShown(not flips) end
   for _, w in ipairs(flipOnly) do w:SetShown(flips) end
+  for _, w in ipairs(listTabs) do w:Show() end
   syncTabs(flips and 2 or 1)
   render()
   if not flips then ns.UpdateShoppingList(data) end
@@ -1472,6 +1477,8 @@ function build()
 
   -- The checkboxes and the boxes that are set once (Only profitable, Use sub-crafts, Min profit ...) are in the settings
   -- panel (SettingsUI.lua, the Settings button). The page keeps what is used every time: search, profession, Min listed.
+  -- Min listed is one box on both list tabs: it edits minListed on Crafts and flipMinListed on Vendor flips.
+  local function minKey() return ns.db.settings.mode == "flips" and "flipMinListed" or "minListed" end
   local minLabel = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   minLabel:SetPoint("TOPLEFT", frame, "TOPLEFT", 400, -35)
   minLabel:SetText("Min listed")
@@ -1481,32 +1488,36 @@ function build()
   mbox:SetAutoFocus(false)
   mbox:SetNumeric(true)
   mbox:SetMaxLetters(6)
-  mbox:SetText(tostring(ns.db.settings.minListed or 0))
+  mbox:SetText(tostring(ns.db.settings[minKey()] or 0))
   local function commitMin(self)
-    local st = ns.db.settings
+    local st, key = ns.db.settings, minKey()
     local n = tonumber(self:GetText())
     if n and n >= 0 then
       n = math.min(math.floor(n), 999999)
-      if n ~= st.minListed then
-        st.minListed = n
+      if n ~= st[key] then
+        st[key] = n
         ns.SettingsChanged()
       end
     end
-    self:SetText(tostring(st.minListed or 0)) -- invalid input goes back to the saved value
+    self:SetText(tostring(st[key] or 0)) -- invalid input goes back to the saved value
     self:ClearFocus()
   end
   ns.OnScript(mbox, "OnEnterPressed", commitMin)
   ns.OnScript(mbox, "OnEditFocusLost", commitMin)
-  ns.OnScript(mbox, "OnEscapePressed", function(self) self:SetText(tostring(ns.db.settings.minListed or 0)); self:ClearFocus() end)
+  ns.OnScript(mbox, "OnEscapePressed", function(self) self:SetText(tostring(ns.db.settings[minKey()] or 0)); self:ClearFocus() end)
   ns.OnScript(mbox, "OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_TOP")
     GameTooltip:AddLine("Min listed", 1, 1, 1)
-    GameTooltip:AddLine("Hide crafts with fewer than this many listed on the AH (latest market scan). Few listed usually means few buyers, so such items may not sell. 0 turns it off. Crafts without listing data stay. The Vendor flips tab has its own (Settings).", 0.8, 0.8, 0.8, true)
+    if minKey() == "flipMinListed" then
+      GameTooltip:AddLine("Hide flips with fewer than this many listed on the AH (latest market scan). 0 turns it off. Items without listing data stay. The Crafts tab has its own.", 0.8, 0.8, 0.8, true)
+    else
+      GameTooltip:AddLine("Hide crafts with fewer than this many listed on the AH (latest market scan). Few listed usually means few buyers, so such items may not sell. 0 turns it off. Crafts without listing data stay. The Vendor flips tab has its own.", 0.8, 0.8, 0.8, true)
+    end
     GameTooltip:Show()
   end)
   ns.OnScript(mbox, "OnLeave", function() GameTooltip:Hide() end)
-  craftOnly[#craftOnly + 1] = minLabel
-  craftOnly[#craftOnly + 1] = mbox
+  listTabs[#listTabs + 1] = minLabel
+  listTabs[#listTabs + 1] = mbox
   mbox.labelFS = minLabel
   frame.minListedBox = mbox
   -- A permanent hint next to the box: why Min listed exists (few listed usually means few buyers).
@@ -1643,13 +1654,13 @@ function build()
   hint:Hide()
   frame.nextHint = hint
 
-  buildStatusBar(frame, width + 42 - 14 - 130)
+  buildStatusBar(frame, width + 42 - 14 - 154)
 
-  -- Scan market: only while the auction house is open, and only by clicking it.
+  -- Scan auction house (the same name as the big button on the AH tab): only while the auction house is open, and only by clicking it.
   local scanBtn = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
-  scanBtn:SetSize(112, 20)
+  scanBtn:SetSize(136, 20)
   scanBtn:SetPoint("BOTTOMRIGHT", -12, 6)
-  scanBtn:SetText("Scan market")
+  scanBtn:SetText("Scan auction house")
   ns.OnClick(scanBtn, function() ns.Market.RequestScan() end)
   ns.OnHover(scanBtn, function(tt)
     tt:AddLine("Reads the whole auction house list once to see how much of each item is listed and how it sells between scans.", 1, 1, 1, true)
@@ -1714,6 +1725,7 @@ function ns.SetLevelMode(on)
     if frame.nextHint then frame.nextHint:Hide() end
     for _, w in ipairs(craftOnly) do w:Hide() end
     for _, w in ipairs(flipOnly) do w:Hide() end
+    for _, w in ipairs(listTabs) do w:Hide() end
     if frame.searchBox then frame.searchBox:Hide() end
   else
     if frame.searchBox then frame.searchBox:Show() end

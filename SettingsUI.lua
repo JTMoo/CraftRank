@@ -10,12 +10,6 @@ local panel
 local checks, boxes = {}, {}
 local WIDTH, ROW_H = 290, 24
 
-local function countParse(text)
-  local n = tonumber(text)
-  if n and n >= 0 then return math.min(math.floor(n), 999999) end
-end
-local function asText(v) return tostring(v or 0) end
-
 -- Leveling budget: "auto" (0) or money like 5g.
 local function budgetParse(text)
   text = (text or ""):lower():gsub("%s+", "")
@@ -52,8 +46,6 @@ local SECTIONS = {
       tip = "Hide flips whose vendors are on another continent." },
     { box = "flipMinProfit", label = "Min profit", width = 76, letters = 14, parse = function(t) return ns.ParseMoney(t) end, format = function(v) return ns.MoneyInput(v) end,
       tip = "Hide flips that earn less than this per item. Type money like 1g 50s, 30c or 2g; a plain number counts as silver (50 = 50 silver). 0 turns it off." },
-    { box = "flipMinListed", label = "Min listed", width = 52, numeric = true, letters = 6, parse = countParse, format = asText,
-      tip = "Hide flips with fewer than this many listed on the AH (latest market scan). 0 turns it off. Items without listing data stay." },
   } },
   { title = "Leveling", items = {
     { check = "levelLearnedOnly", label = "Learned recipes only", level = true,

@@ -9,10 +9,11 @@ Every clickable thing highlights under the mouse and gives feedback when pressed
 | Vendor name or "<kind> vendor" (flips) | the three nearest sellers with distance | pin the nearest (again: the next) | menu |
 | Seen, Listed cells | what the number means and this item's scan data | as the row | menu |
 | AH tab: Auto-scan when the AH opens | what it does, the current gap and why the last auto-scan did or did not run | toggles it (the options page follows) | |
+| Scan auction house (AH tab, and the main window while the AH is open) | what the scan reads | starts a full scan; CraftRank never buys, bids or posts | |
 | Row menu (craft) | | Shopping list, Put in AH search box (greyed out with the reason when the AH is closed), Link in chat, Hide this item | |
 | Row menu (flip) | | Pin vendor, Put in AH search box, Link in chat, Hide this item | |
 | Column header | what the column is, and how a click sorts | sort, again: reverse | |
-| Status line: "N skipped (no price)" | what skipped means | prints the first 10 and why | |
+| Status line: "N without a price" | what it means and how to price them | prints the first 10 and why | |
 | Status line: "N hidden (under N listed)" and other hidden counts | what hid them | shows them for now (click again to hide); closes with the tab or the window | |
 | Status line: prices, market scan, vendor data | the source and its age | explains it, or opens CraftRank's AH tab when the AH is open | |
 | Checklist steps (empty list) | what a click does | performs or explains the step | |
