@@ -20,11 +20,11 @@ Every clickable thing highlights under the mouse and gives feedback when pressed
 | Crafts tab before any prices: **Show crafts anyway** (grey line under the checklist) | why the list waits | lists the crafts anyway until the tab changes or the window closes | |
 | **?** button in the title bar | what it does | starts the guided tour again (also `/crank tour`) | |
 | **Settings** button in the title bar | what the panel holds | opens or closes the Settings panel beside the window (also `/crank settings`); it replaces the shopping list while open | |
-| Settings panel: Only profitable, Hide rarely seen, Use sub-crafts, Include unlearned, Unlearned: all professions, Use alts' recipes, Mats in bags, My continent only, Learned recipes only, Cheapest gold-wise | what it does, and the slash command or options entry | toggles it (the list or plan updates, the options page follows) | |
-| Settings panel: Min profit, Min listed (flips), Budget (Leveling) boxes | what it sets | type money or a number and press Enter | |
+| Settings panel and options page (same names and tooltips): Only profitable, Hide rarely seen, Use sub-crafts, Include unlearned, Unlearned: all professions, Use alts' recipes, Mats in bags, My continent only, Learned recipes only, Cheapest gold-wise | what it does, and the slash command or options entry | toggles it (the list or plan updates, the options page follows) | |
+| Settings panel: Min profit, Budget (Leveling) boxes | what it sets | type money or a number and press Enter | |
 | Settings panel: More options | what the options page holds | opens the game's options page for CraftRank (also `/crank options`) | |
 | **(?)** next to the Min listed box | what Listed and Min listed mean | | |
-| Min listed box (Crafts) | what it hides | type a number and press Enter | |
+| Min listed box (Crafts and Vendor flips, each its own setting) | what it hides on this tab | type a number and press Enter | |
 | Tour: Back, Next / Done, Skip tour | what the button does | previous step, next step, end the tour (Escape does not end it: the game menu opens and the tour goes on; other windows opening do not end it) | |
 | Shopping list: AH line | "Click: put the name in the AH search box" (AH closed: "Open the AH to search") | puts the item name in the AH search box while the AH is open (press Search there), otherwise a note to open it | |
 | Shopping list: vendor header or line | "Click: pin vendor" | pin the vendor | |

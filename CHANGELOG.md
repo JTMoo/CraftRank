@@ -5,6 +5,14 @@ Newest first. One short, plain bullet per change, written for players. The secti
 ## Unreleased
 
 - Min listed now defaults to 500. If you never changed it, it moves from 100 to 500 once.
+- The Leveling map says how to pick your own route: click a bar.
+- The route's totals now sit right under its steps.
+- Recipes you set to "Never use" stay visible on the Leveling map, so you can use them again.
+- The scan button in the main window is now called "Scan auction house", like the one on the auction house tab.
+- The CraftRank tab at the auction house shows one status line instead of three.
+- Vendor flips has its own Min listed box on the tab; it is no longer in Settings.
+- The status line says "without a price" instead of "skipped (no price)".
+- The options page uses the same names and tooltips as the Settings panel and is grouped the same way.
 
 ## 0.26.5 (2026-12-16)
 
