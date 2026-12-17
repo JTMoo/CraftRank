@@ -11,7 +11,7 @@ for label, pre, want in (
 ):
     L = mockenv.load()
     L.execute(pre + '\nFire("ADDON_LOADED", "CraftRank")')
-    L.execute('local s = NS.db.settings; ASSERT((s.includeUnlearned == %s) and (s.unlearnedAll == %s) and NS.db.settingsVersion == 6, "defaults and migration: %s")' % (
+    L.execute('local s = NS.db.settings; ASSERT((s.includeUnlearned == %s) and (s.unlearnedAll == %s) and NS.db.settingsVersion == 7, "defaults and migration: %s")' % (
         str(want[0]).lower(), str(want[1]).lower(), label))
     # a second load never migrates again
     L.execute('NS.db.settings.includeUnlearned = false; NS.db.settings.unlearnedAll = false; Fire("ADDON_LOADED", "CraftRank")')
@@ -28,11 +28,28 @@ for label, pre, want in (
 ):
     L = mockenv.load()
     L.execute(pre + '\nFire("ADDON_LOADED", "CraftRank")')
-    L.execute('ASSERT(NS.db.settings.autoScan == %s and NS.db.settingsVersion == 6, "auto-scan default and migration: %s")' % (str(want).lower(), label))
+    L.execute('ASSERT(NS.db.settings.autoScan == %s and NS.db.settingsVersion == 7, "auto-scan default and migration: %s")' % (str(want).lower(), label))
     # ticked again after the migration: kept, and the migration never runs again
     L.execute('NS.db.settings.autoScan = true; Fire("ADDON_LOADED", "CraftRank")')
     L.execute('ASSERT(NS.db.settings.autoScan == true, "a tick made after the migration is kept: %s")' % label)
 print("ok: auto-scan off by default, turned off once for existing profiles, a later tick is kept")
+
+# ---- Min listed starts at 500. A profile still on the old default 100 is moved once (settingsVersion 7); other numbers stay
+for label, pre, want in (
+    ("a fresh install (no saved data)", "CraftRankDB = nil", 500),
+    ("a 0.26 profile on the old default is moved", "CraftRankDB = { settingsVersion = 6, settings = { minListed = 100 } }", 500),
+    ("an old profile without a settings version on the old default is moved", "CraftRankDB = { settings = { minListed = 100 } }", 500),
+    ("a 0.26 profile with its own number keeps it", "CraftRankDB = { settingsVersion = 6, settings = { minListed = 40 } }", 40),
+    ("a 0.26 profile with the filter off keeps it off", "CraftRankDB = { settingsVersion = 6, settings = { minListed = 0 } }", 0),
+    ("a 0.26 profile that never stored it gets the new default", "CraftRankDB = { settingsVersion = 6, settings = {} }", 500),
+):
+    L = mockenv.load()
+    L.execute(pre + '\nFire("ADDON_LOADED", "CraftRank")')
+    L.execute('ASSERT(NS.db.settings.minListed == %d and NS.db.settingsVersion == 7, "Min listed default and migration: %s (" .. tostring(NS.db.settings.minListed) .. ")")' % (want, label))
+    # set back to 100 after the migration: kept, the migration never runs again
+    L.execute('NS.db.settings.minListed = 100; Fire("ADDON_LOADED", "CraftRank")')
+    L.execute('ASSERT(NS.db.settings.minListed == 100, "100 chosen after the migration is kept: %s")' % label)
+print("ok: Min listed 500 by default, the old default 100 moved once, other numbers kept")
 
 L = mockenv.load()
 L.execute(r"""
