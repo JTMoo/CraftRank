@@ -89,6 +89,8 @@ function CAPTURE_DEFAULTS()
   Fire("ADDON_LOADED", "CraftRank")
   DEFAULT_SETTINGS = {}
   for k, v in pairs(NS.db.settings) do DEFAULT_SETTINGS[k] = v end
+  -- the fixture's market lists 100 to 500 of most items: keep the 0.26.5 Min listed so the cases still show those rows
+  DEFAULT_SETTINGS.minListed = 100
 end
 
 local function settings(changes)

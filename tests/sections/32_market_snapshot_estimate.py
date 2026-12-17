@@ -35,8 +35,8 @@ local M = NS.Market
 NS.db.settings.autoScan = false -- the manual scan tests below; auto-scan has its own section
 SlashCmdList.CRAFTRANK("")
 ASSERT(M.Available(), "replicate API found")
-ASSERT(select(1, FindAll(function(f) return f._text == "Scan market" end, CraftRankFrame)[1]) ~= nil, "Scan market button exists")
-local btn = FindAll(function(f) return f._text == "Scan market" end, CraftRankFrame)[1]
+ASSERT(select(1, FindAll(function(f) return f._text == "Scan auction house" end, CraftRankFrame)[1]) ~= nil, "Scan market button exists")
+local btn = FindAll(function(f) return f._text == "Scan auction house" end, CraftRankFrame)[1]
 ASSERT(not btn:IsShown(), "hidden while the auction house is closed")
 local out = {}
 local function printed(fn) local b = #PRINTS; fn(); return table.concat(PRINTS, "\n", b + 1) end
@@ -79,7 +79,7 @@ local z = M.Info(2)
 ASSERT(z and z.listed == 0 and z.auctions == 0 and z.zero and z.t == 1000000, "...but Info says listed 0 at that scan's time (not '?')")
 ASSERT(m.snaps[1].items[3][5] == nil, "the first snapshot has no sales estimate")
 ASSERT(M.Info(3).perDay == nil and M.Info(3).listed == 18 and M.Info(3).scans == 1, "one scan: listed, no sales yet")
-ASSERT(btn:GetText() == "Scan market", "button back to normal")
+ASSERT(btn:GetText() == "Scan auction house", "button back to normal")
 
 -- scan 2, 10 hours later: A sold out, B lost a stack, E listed 20 (an increase counts for nothing)
 REPL = { E(3, 5, 400, "B"), E(3, 2, 300, "C"), E(3, 1, 100, "D"), E(3, 20, 2000, "E"), E(4, 4, 800, "A") }

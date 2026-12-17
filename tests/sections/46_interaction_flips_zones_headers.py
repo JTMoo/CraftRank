@@ -66,10 +66,10 @@ ASSERT(SOUNDS[#SOUNDS] == SOUNDKIT.IG_CHARACTER_INFO_TAB, "with the tab sound")
 
 -- crafts status line: every part explains itself, the clickable ones act
 NS.db.settings.mode = "crafts"; NS.RefreshUI(); RunTimers()
-local sk = statusBtn("skipped (no price)")
+local sk = statusBtn("without a price")
 ASSERT(sk, "skipped part is clickable")
 t = tip(sk)
-ASSERT(t:find("Skipped", 1, true), "its tooltip has a title: " .. t)
+ASSERT(t:find("Without a price", 1, true), "its tooltip has a title: " .. t)
 local out = printed(function() sk:Click("LeftButton") end)
 ASSERT(out:find("recipes skipped for a missing price", 1, true) and out:find("no price for", 1, true), "the skipped part prints which recipes and why: " .. out)
 local _, total = NS.SkippedReport(10)

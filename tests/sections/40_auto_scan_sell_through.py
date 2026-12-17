@@ -143,7 +143,7 @@ openAH(); AuctionHouseFrame:Show(); tab._scripts.OnClick(tab)
 cb:SetChecked(false); cb:Click("LeftButton") -- the client flips the box before OnClick
 ASSERT(s.autoScan == false, "the checkbox turns it off")
 ASSERT(optBox:GetParent() ~= nil and (FindAll(function(f) return f.key == "autoScan" end, CraftRankOptionsFrame)[1]:GetChecked() == false), "options page follows")
-ASSERT(FindByText(page, "Auto-scan off.") ~= nil, "page says it is off")
+ASSERT(FindByText(page, "Auto-scan off.") == nil and not cb:GetChecked(), "off: the checkbox says it, the status line does not repeat it")
 Advance(2)
 ASSERT(REPLCALLS == calls + 1, "off: no scan when opening")
 closeAH()

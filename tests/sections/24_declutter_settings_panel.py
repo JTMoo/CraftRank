@@ -52,7 +52,7 @@ ASSERT(panel.checks.hideRare.label:GetText() == "Hide rarely seen (under 5)", "t
 s.minSeen = 9; NS.SettingsChanged()
 ASSERT(panel.checks.hideRare.label:GetText() == "Hide rarely seen (under 9)", "and follows it")
 s.minSeen = 5; NS.SettingsChanged()
-for _, key in ipairs({ "flipMinProfit", "flipMinListed", "levelBudget" }) do ASSERT(panel.boxes[key] and panel.boxes[key]:IsVisible(), "settings panel box: " .. key) end
+for _, key in ipairs({ "flipMinProfit", "levelBudget" }) do ASSERT(panel.boxes[key] and panel.boxes[key]:IsVisible(), "settings panel box: " .. key) end
 -- every tooltip says what the control does
 for _, key in ipairs(KEYS) do
   local cb = panel.checks[key]

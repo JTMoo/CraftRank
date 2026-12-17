@@ -353,7 +353,7 @@ tg.list:Click(); RunTimers()
 ASSERT(NS.db.settings.levelView == nil and frame:IsShown() and #tableRows() == 0, "Route map: back on the map")
 
 -- ---- declutter round: what the map no longer says
-ASSERT(not frame.hint, "no prose hint line under the legend (the bar tooltips end with their clicks)")
+ASSERT(frame.hint and frame.hint:GetText():find("Click a bar", 1, true), "one grey line under the legend says how to pick your own route")
 for _, ln in ipairs(R.Lanes()) do
   ASSERT(not plain(ln.sub:GetText()):find("learn", 1, true) and plain(ln.sub:GetText()):find("/craft", 1, true), "lane sub line: the cost per craft only: " .. plain(ln.sub:GetText()))
 end

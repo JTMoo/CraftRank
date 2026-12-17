@@ -21,7 +21,7 @@ local defaults = {
     includeUnlearned = true, -- also list recipes nobody has learned (the bundled ones; see Bundled.lua)
     unlearnedAll = false, -- with includeUnlearned: recipes of every profession, not only those of your characters (new installs: off)
     sortKey = "profit", -- column to sort by: item, prof, cost, sell, seen, listed, profit, margin
-    minListed = 100, -- Crafts mode: hide crafts with fewer than this many listed on the AH (0 = off; no data = shown)
+    minListed = 500, -- Crafts mode: hide crafts with fewer than this many listed on the AH (0 = off; no data = shown)
     sortDesc = true,
     profFilter = "",    -- profession shown in Crafts mode, "" = all
     mode = "crafts",   -- the selected tab: "crafts" | "flips" | "level" | "cooldowns"
@@ -46,7 +46,7 @@ local defaults = {
   ignored = {},      -- [itemID] = true: items hidden with "Hide this item" in the row menu (/crank unhide, options page)
   colorGray = {},    -- [recipeID] = skill at which the craft turns gray, as the client reports it (maxTrivialLevel; Leveling.lua ns.NoteGray)
   colorSeen = {},    -- [recipeID] = { yLo, yHi, gLo, gHi, tLo, tHi }: colour edges narrowed by what this account saw in its profession windows (Leveling.lua ns.NoteColor; 0 = no bound)
-  settingsVersion = 6, -- one-time settings migrations done (see ADDON_LOADED)
+  settingsVersion = 7, -- one-time settings migrations done (see ADDON_LOADED)
   errors = {},       -- last 20 caught errors, see /crank errors
   introSeen = false, -- true once the window was opened (stops the login hint)
   tourDone = false, -- the guided tour was finished or skipped once (the ? button and /crank tour replay it)
@@ -72,7 +72,7 @@ local function applyDefaults(dst, src)
 end
 
 -- What Listed means and why Min listed exists (the Min listed hint, its tooltip and the tour say the same).
-ns.MIN_LISTED_HELP = "Listed = how many are on the AH now. Few listed usually means few buyers: such items may not sell. Min listed hides crafts below that number (default 100). A row tooltip also says how fast it sells."
+ns.MIN_LISTED_HELP = "Listed = how many are on the AH now. Few listed usually means few buyers: such items may not sell. Min listed hides crafts below that number (default 500). A row tooltip also says how fast it sells."
 
 function ns.Print(...)
   print("|cff33ff99CraftRank|r:", ...)
@@ -270,6 +270,12 @@ ns.OnScript(f, "OnEvent", function(self, event, name)
   if priorVersion < 6 then
     st.autoScan = false
     CraftRankDB.settingsVersion = 6
+  end
+  -- Unreleased: Min listed starts at 500. A profile still on the old default (100) is moved once; any other number
+  -- someone typed is theirs and stays.
+  if priorVersion < 7 then
+    if st.minListed == 100 then st.minListed = 500 end
+    CraftRankDB.settingsVersion = 7
   end
   ns.db = CraftRankDB
   self:UnregisterEvent("ADDON_LOADED")

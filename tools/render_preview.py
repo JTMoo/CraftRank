@@ -1305,7 +1305,7 @@ def s_first_crafts_scanned(L, ctx):
     L.execute(FIRST_PROFESSION_OPEN + """SlashCmdList.CRAFTRANK('')
       local items = {}
       for id, low in pairs({ [1] = 50, [2] = 40, [3] = 300, [4] = 250, [5] = 900 }) do
-        items[id] = { n = 150, q = 150, ns = 3, low = low, sellers = { A = 1 } }
+        items[id] = { n = 600, q = 600, ns = 3, low = low, sellers = { A = 1 } }
       end
       NS.Market.Ingest(items, { [1] = true, [2] = true, [3] = true, [4] = true, [5] = true }, 1000000)
       NS.Prices.ClearCache(); NS.RefreshUI(); RunTimers()""")
@@ -2244,7 +2244,9 @@ def s_level_faction_tip(L, ctx):
 
 @state("leveling_quest_recipe", "Leveling tab: a recipe taught by a quest shows 'quest: <title>', the menu pins the quest giver")
 def s_level_quest(L, ctx):
-    L.execute(LEVEL_LUA + LIST_LUA + """PROFS[1].rank = 246; PROFS[1].max = 300; NS.RefreshProfessions(); NS.db.settings.levelTarget = 270; NS.Leveling.Forget()
+    # skill 290: since the exact skill colours (0.26.0) the only quest-taught Tailoring craft that still gives skill-ups
+    # is 19435, gray at 315 (the others turn gray at their learn skill)
+    L.execute(LEVEL_LUA + LIST_LUA + """PROFS[1].rank = 290; PROFS[1].max = 300; NS.RefreshProfessions(); NS.db.settings.levelTarget = 300; NS.Leveling.Forget()
       SlashCmdList.CRAFTRANK("level"); RunTimers()
       for _ = 1, 12 do
         local rows = FindAll(function(f) return f.cells ~= nil and f.data ~= nil and f.data.kind == "level" and f:IsShown() end, CraftRankLevelPanel)
