@@ -2,7 +2,7 @@
 
 Newest first. One short, plain bullet per change, written for players. The section of the version in `CraftRank.toc` becomes the release notes.
 
-## Unreleased
+## 0.27.0 (2026-12-17)
 
 - Min listed now defaults to 500. If you never changed it, it moves from 100 to 500 once.
 - The Leveling map says how to pick your own route: click a bar.
