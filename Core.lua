@@ -46,7 +46,7 @@ local defaults = {
   ignored = {},      -- [itemID] = true: items hidden with "Hide this item" in the row menu (/crank unhide, options page)
   colorGray = {},    -- [recipeID] = skill at which the craft turns gray, as the client reports it (maxTrivialLevel; Leveling.lua ns.NoteGray)
   colorSeen = {},    -- [recipeID] = { yLo, yHi, gLo, gHi, tLo, tHi }: colour edges narrowed by what this account saw in its profession windows (Leveling.lua ns.NoteColor; 0 = no bound)
-  settingsVersion = 6, -- one-time settings migrations done (see ADDON_LOADED)
+  settingsVersion = 7, -- one-time settings migrations done (see ADDON_LOADED)
   errors = {},       -- last 20 caught errors, see /crank errors
   introSeen = false, -- true once the window was opened (stops the login hint)
   tourDone = false, -- the guided tour was finished or skipped once (the ? button and /crank tour replay it)
@@ -270,6 +270,12 @@ ns.OnScript(f, "OnEvent", function(self, event, name)
   if priorVersion < 6 then
     st.autoScan = false
     CraftRankDB.settingsVersion = 6
+  end
+  -- Unreleased: Min listed starts at 500. A profile still on the old default (100) is moved once; any other number
+  -- someone typed is theirs and stays.
+  if priorVersion < 7 then
+    if st.minListed == 100 then st.minListed = 500 end
+    CraftRankDB.settingsVersion = 7
   end
   ns.db = CraftRankDB
   self:UnregisterEvent("ADDON_LOADED")

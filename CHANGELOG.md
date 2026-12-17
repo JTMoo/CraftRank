@@ -4,7 +4,7 @@ Newest first. One short, plain bullet per change, written for players. The secti
 
 ## Unreleased
 
-- Min listed now starts at 500 for new installs.
+- Min listed now defaults to 500. If you never changed it, it moves from 100 to 500 once.
 
 ## 0.26.5 (2026-12-16)
 
